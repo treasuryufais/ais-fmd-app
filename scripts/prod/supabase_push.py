@@ -358,6 +358,23 @@ def staging_target(pasted: str, staging_ref: str, live_ref: str) -> tuple[str, s
     return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment)), password
 
 
+# Every Supabase project is created with these. They are locked ("reserved"):
+# replaying live's ALTER ROLE for them into another project fails, and there is
+# nothing to copy, because the new project already has them.
+_BUILT_IN_ROLES = {
+    "anon", "authenticated", "authenticator", "service_role", "dashboard_user", "pgbouncer",
+    "postgres", "cli_login_postgres", "pgsodium_keyholder", "pgsodium_keyiduser", "pgsodium_keymaker",
+}
+_ROLE_STATEMENT = re.compile(r'^\s*(?:CREATE|ALTER)\s+ROLE\s+"?([A-Za-z0-9_]+)"?', re.IGNORECASE | re.MULTILINE)
+
+
+def custom_roles(roles_sql: str) -> list[str]:
+    """Roles in a role dump that a fresh Supabase project would not already have."""
+    names = {m.group(1) for m in _ROLE_STATEMENT.finditer(roles_sql)}
+    return sorted(n for n in names if n.lower() not in _BUILT_IN_ROLES
+                  and not n.lower().startswith(("supabase_", "pg_")))
+
+
 def _psql_ok(result: subprocess.CompletedProcess, what: str) -> str:
     if result.returncode != 0:
         tail = "\n".join(((result.stderr or "") + (result.stdout or "")).strip().splitlines()[-15:])
@@ -369,6 +386,7 @@ def _psql_ok(result: subprocess.CompletedProcess, what: str) -> str:
 class Options:
     expected_ref: str = EXPECTED_REF
     staging_ref: str = STAGING_REF
+    from_backup: str | None = None
     confirm_ref: str | None = None
     treasurer_approved: bool = False
     repo_root: Path = REPO_ROOT
@@ -492,19 +510,33 @@ def cmd_confirm_safe(run: Runner, opts: Options, ask: Ask = input, say=print) ->
 
 def cmd_seed_staging(run: Runner, opts: Options, ask: Ask = input, say=print, *,
                      secret: Ask = getpass.getpass, psql: Psql = default_psql) -> int:
-    check_link(opts.repo_root, opts.expected_ref)  # the copy is read from live
+    if opts.from_backup is None:
+        check_link(opts.repo_root, opts.expected_ref)  # the copy is read from live
     url, password = staging_target(secret(
         "Paste FMD Staging's connection string (Connect > Session pooler), with its password\n"
         "in place of [YOUR-DATABASE-PASSWORD]. What you paste stays hidden: "
     ), opts.staging_ref, opts.expected_ref)
     env = {"PGPASSWORD": password}
 
-    folder = take_backup(run, opts.backups, "staging-seed", repo_root=opts.repo_root, now=opts.now)
-    say(f"Live copied and checked: {folder} (LATEST unchanged).")
+    if opts.from_backup is None:
+        folder = take_backup(run, opts.backups, "staging-seed", repo_root=opts.repo_root, now=opts.now)
+        say(f"Live copied and checked: {folder} (LATEST unchanged).")
+    else:
+        # A backup this script already took and checked: the manifest is only written after that.
+        folder = opts.backups / Path(opts.from_backup).name
+        if not (folder / "manifest.json").is_file():
+            raise PushRefused(f"{folder} is not a finished backup (no manifest.json). Nothing was loaded.")
+        say(f"Loading the existing backup {folder.name}; live is not contacted.")
 
+    extra = custom_roles((folder / "roles.sql").read_text(encoding="utf-8", errors="replace"))
+    if extra:
+        raise PushRefused(
+            f"Live has database roles a new project doesn't: {', '.join(extra)}. Copying roles needs a "
+            "person to check them first, so nothing was loaded into staging."
+        )
+    # roles.sql lists only Supabase's built-in roles, which staging already has.
     _psql_ok(psql([
         "--single-transaction", "--variable", "ON_ERROR_STOP=1", "--quiet",
-        "--file", str(folder / "roles.sql"),
         "--file", str(folder / "schema.sql"),
         "--command", "SET session_replication_role = replica",
         "--file", str(folder / "data.sql"),
@@ -529,8 +561,11 @@ def main(argv: list[str] | None = None, run: Runner | None = None) -> int:
                         help="the typed confirmation, for a run the user approved in chat (push / confirm-safe)")
     parser.add_argument("--treasurer-approved", action="store_true",
                         help="allow a migration that rewrites transactions.budget_category or purpose")
+    parser.add_argument("--from-backup", metavar="FOLDER",
+                        help="seed-staging: load this finished backup instead of taking a new one")
     args = parser.parse_args(argv)
-    opts = Options(confirm_ref=args.confirm_ref, treasurer_approved=args.treasurer_approved)
+    opts = Options(confirm_ref=args.confirm_ref, treasurer_approved=args.treasurer_approved,
+                   from_backup=args.from_backup)
     try:
         return COMMANDS[args.command](run or with_live_password(default_runner), opts)
     except PushRefused as refusal:

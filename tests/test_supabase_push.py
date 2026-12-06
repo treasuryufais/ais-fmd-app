@@ -336,7 +336,7 @@ def test_seed_staging_dumps_live_and_loads_it_in_one_transaction(repo, tmp_path)
     args, env = load
     assert args[:2] == ["--single-transaction", "--variable"] and "ON_ERROR_STOP=1" in args
     files = [Path(args[i + 1]).name for i, a in enumerate(args) if a == "--file"]
-    assert files == ["roles.sql", "schema.sql", "data.sql"]
+    assert files == ["schema.sql", "data.sql"]  # roles.sql held only built-in roles
     assert args[args.index("--dbname") + 1] == (
         f"postgresql://postgres.{STAGING}@aws-0-us-east-2.pooler.supabase.com:5432/postgres")
     assert env == {"PGPASSWORD": "s3cret!pw"}  # unquoted, and only ever in the environment
@@ -411,3 +411,58 @@ def test_no_password_runs_nothing(monkeypatch):
     run = sp.with_live_password(lambda args, env: pytest.fail("should not run"), secret=lambda prompt: "")
     with pytest.raises(sp.PushRefused, match="No live database password"):
         run(["db", "dump", "--remote"])
+
+
+BUILT_IN_ONLY = """
+ALTER ROLE "anon" WITH NOSUPERUSER INHERIT NOCREATEROLE;
+ALTER ROLE "supabase_admin" WITH SUPERUSER;
+CREATE ROLE "supabase_storage_admin";
+ALTER ROLE "postgres" SET search_path TO public;
+"""
+
+
+def test_built_in_roles_are_not_custom():
+    assert sp.custom_roles(BUILT_IN_ONLY) == []
+
+
+def test_a_custom_role_stops_the_load(repo, tmp_path):
+    cli = FakeCli(repo / "supabase" / "migrations")
+    real = cli.__call__
+
+    def with_custom_role(args):
+        result = real(args)
+        if "--role-only" in args:
+            Path(args[args.index("-f") + 1]).write_text(BUILT_IN_ONLY + 'CREATE ROLE "reporting_reader";\n')
+        return result
+
+    psql = FakePsql()
+    with pytest.raises(sp.PushRefused, match="reporting_reader"):
+        sp.cmd_seed_staging(with_custom_role, options(repo, tmp_path), say=quiet,
+                            secret=lambda _p: STAGING_URL, psql=psql)
+    assert psql.calls == []
+
+
+def test_seed_staging_can_reuse_a_finished_backup_without_contacting_live(repo, tmp_path):
+    cli = FakeCli(repo / "supabase" / "migrations")
+    first = sp.take_backup(cli, tmp_path / "supabase-backups", "staging-seed", repo_root=repo,
+                           now=datetime(2026, 12, 6, 6, 5, tzinfo=timezone.utc))
+    cli.calls.clear()
+    (repo / "supabase" / ".temp" / "project-ref").unlink()  # not even linked: live is never asked
+    psql = FakePsql()
+    sp.cmd_seed_staging(cli, options(repo, tmp_path, from_backup=first.name), say=quiet,
+                        secret=lambda _p: STAGING_URL, psql=psql)
+    assert cli.calls == []
+    load_args, _ = psql.calls[0]
+    assert str(first / "data.sql") in load_args
+
+
+def test_an_unfinished_backup_is_not_loaded(repo, tmp_path):
+    half = tmp_path / "supabase-backups" / "2026-12-06-050623-staging-seed"
+    half.mkdir(parents=True)
+    (half / "schema.sql").write_text("")
+    psql = FakePsql()
+    with pytest.raises(sp.PushRefused, match="not a finished backup"):
+        sp.cmd_seed_staging(FakeCli(repo / "supabase" / "migrations"),
+                            options(repo, tmp_path, from_backup=half.name), say=quiet,
+                            secret=lambda _p: STAGING_URL, psql=psql)
+    assert psql.calls == []
