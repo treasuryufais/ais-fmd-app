@@ -67,6 +67,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -375,6 +376,41 @@ def custom_roles(roles_sql: str) -> list[str]:
                   and not n.lower().startswith(("supabase_", "pg_")))
 
 
+_CAN_LOG_IN = re.compile(r"(?<![A-Za-z])LOGIN\b|\bPASSWORD\b", re.IGNORECASE)
+
+
+def role_statements(roles_sql: str, names: set[str]) -> list[str]:
+    """The CREATE/ALTER ROLE lines for these roles, one statement per line as pg_dump writes them."""
+    out = []
+    for line in roles_sql.splitlines():
+        match = _ROLE_STATEMENT.match(line)
+        if match and match.group(1) in names:
+            out.append(line.strip())
+    return out
+
+
+_CREATE_EXTENSION = re.compile(r'^CREATE EXTENSION IF NOT EXISTS "?([A-Za-z0-9_-]+)"?[^\n]*\n', re.MULTILINE)
+
+
+def drop_unavailable_extensions(schema_sql: str, available: set[str]) -> tuple[str, list[str]]:
+    """
+    Remove CREATE EXTENSION lines for extensions the target doesn't offer (a
+    Postgres 17 project has no pgjwt, say), but only where nothing else in the
+    schema mentions the extension. If something uses it, refuse instead.
+    """
+    dropped = []
+    for match in list(_CREATE_EXTENSION.finditer(schema_sql)):
+        name = match.group(1)
+        if name in available:
+            continue
+        rest = schema_sql.replace(match.group(0), "")
+        if name in rest:
+            raise PushRefused(f"Staging doesn't offer the {name} extension, and live's schema uses it. "
+                              "Nothing was loaded into staging.")
+        schema_sql, dropped = rest, [*dropped, name]
+    return schema_sql, dropped
+
+
 def _psql_ok(result: subprocess.CompletedProcess, what: str) -> str:
     if result.returncode != 0:
         tail = "\n".join(((result.stderr or "") + (result.stdout or "")).strip().splitlines()[-15:])
@@ -528,20 +564,41 @@ def cmd_seed_staging(run: Runner, opts: Options, ask: Ask = input, say=print, *,
             raise PushRefused(f"{folder} is not a finished backup (no manifest.json). Nothing was loaded.")
         say(f"Loading the existing backup {folder.name}; live is not contacted.")
 
-    extra = custom_roles((folder / "roles.sql").read_text(encoding="utf-8", errors="replace"))
-    if extra:
+    # Staging already has Supabase's built-in roles and may not alter them, so
+    # only live's own roles are copied -- and only ones nobody can log in as:
+    # copying a login role would copy a working credential.
+    roles_sql = (folder / "roles.sql").read_text(encoding="utf-8", errors="replace")
+    extra = custom_roles(roles_sql)
+    statements = role_statements(roles_sql, set(extra))
+    can_log_in = sorted({_ROLE_STATEMENT.match(s).group(1) for s in statements if _CAN_LOG_IN.search(s)})
+    if can_log_in:
         raise PushRefused(
-            f"Live has database roles a new project doesn't: {', '.join(extra)}. Copying roles needs a "
-            "person to check them first, so nothing was loaded into staging."
+            f"Live has roles that can log in: {', '.join(can_log_in)}. Copying them would copy a "
+            "credential, so nothing was loaded into staging. A person needs to decide about them."
         )
-    # roles.sql lists only Supabase's built-in roles, which staging already has.
-    _psql_ok(psql([
-        "--single-transaction", "--variable", "ON_ERROR_STOP=1", "--quiet",
-        "--file", str(folder / "schema.sql"),
-        "--command", "SET session_replication_role = replica",
-        "--file", str(folder / "data.sql"),
-        "--dbname", url,
-    ], env), "Loading the copy into staging (staging was left as it was)")
+    if extra:
+        say(f"Copying live's own no-login role(s): {', '.join(extra)}.")
+
+    offered = _psql_ok(psql(["--tuples-only", "--no-align", "--command",
+                             "select name from pg_available_extensions", "--dbname", url], env),
+                       "Asking staging which extensions it offers")
+    schema_sql, dropped = drop_unavailable_extensions(
+        (folder / "schema.sql").read_text(encoding="utf-8"), {n.strip() for n in offered.splitlines() if n.strip()})
+    if dropped:
+        say(f"Skipping extension(s) staging doesn't offer and live's schema doesn't use: {', '.join(dropped)}.")
+
+    # The backup itself is never edited: an adjusted schema goes to a private temp file.
+    with tempfile.TemporaryDirectory() as scratch:
+        schema_file = Path(scratch) / "schema.sql"
+        schema_file.write_text(schema_sql, encoding="utf-8")
+        _psql_ok(psql([
+            "--single-transaction", "--variable", "ON_ERROR_STOP=1", "--quiet",
+            *[arg for statement in statements for arg in ("--command", statement)],
+            "--file", str(schema_file),
+            "--command", "SET session_replication_role = replica",
+            "--file", str(folder / "data.sql"),
+            "--dbname", url,
+        ], env), "Loading the copy into staging (staging was left as it was)")
 
     counted = _psql_ok(psql(["--tuples-only", "--no-align", "--command",
                              "select count(*) from public.transactions", "--dbname", url], env),

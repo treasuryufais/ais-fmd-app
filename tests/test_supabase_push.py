@@ -320,6 +320,8 @@ class FakePsql:
         self.calls.append((args, env))
         if self.fail and "--single-transaction" in args:
             return subprocess.CompletedProcess(args, 3, "", "ERROR:  relation already exists")
+        if "select name from pg_available_extensions" in args:
+            return subprocess.CompletedProcess(args, 0, "pgcrypto\nuuid-ossp\npg_graphql\n", "")
         return subprocess.CompletedProcess(args, 0, "42\n" if "--tuples-only" in args else "", "")
 
 
@@ -332,11 +334,13 @@ def seed(repo, tmp_path, pasted, psql=None, cli=None):
 
 def test_seed_staging_dumps_live_and_loads_it_in_one_transaction(repo, tmp_path):
     cli, psql = seed(repo, tmp_path, STAGING_URL)
-    load, _count = psql.calls
+    _offered, load, _count = psql.calls
     args, env = load
     assert args[:2] == ["--single-transaction", "--variable"] and "ON_ERROR_STOP=1" in args
     files = [Path(args[i + 1]).name for i, a in enumerate(args) if a == "--file"]
     assert files == ["schema.sql", "data.sql"]  # roles.sql held only built-in roles
+    schema_path = Path(args[args.index("--file") + 1])
+    assert "staging-seed" not in str(schema_path)  # an adjusted temp copy; the backup is never edited
     assert args[args.index("--dbname") + 1] == (
         f"postgresql://postgres.{STAGING}@aws-0-us-east-2.pooler.supabase.com:5432/postgres")
     assert env == {"PGPASSWORD": "s3cret!pw"}  # unquoted, and only ever in the environment
@@ -425,21 +429,39 @@ def test_built_in_roles_are_not_custom():
     assert sp.custom_roles(BUILT_IN_ONLY) == []
 
 
-def test_a_custom_role_stops_the_load(repo, tmp_path):
+def _seed_with_roles(repo, tmp_path, roles_sql):
     cli = FakeCli(repo / "supabase" / "migrations")
     real = cli.__call__
 
-    def with_custom_role(args):
+    def runner(args):
         result = real(args)
         if "--role-only" in args:
-            Path(args[args.index("-f") + 1]).write_text(BUILT_IN_ONLY + 'CREATE ROLE "reporting_reader";\n')
+            Path(args[args.index("-f") + 1]).write_text(roles_sql)
         return result
 
     psql = FakePsql()
-    with pytest.raises(sp.PushRefused, match="reporting_reader"):
-        sp.cmd_seed_staging(with_custom_role, options(repo, tmp_path), say=quiet,
-                            secret=lambda _p: STAGING_URL, psql=psql)
-    assert psql.calls == []
+    sp.cmd_seed_staging(runner, options(repo, tmp_path), say=quiet, secret=lambda _p: STAGING_URL, psql=psql)
+    return psql
+
+
+NO_LOGIN_ROLE = ('CREATE ROLE "treasury_user";\n'
+                 'ALTER ROLE "treasury_user" WITH INHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOBYPASSRLS;\n')
+
+
+def test_a_no_login_role_of_live_is_recreated_before_the_schema(repo, tmp_path):
+    psql = _seed_with_roles(repo, tmp_path, BUILT_IN_ONLY + NO_LOGIN_ROLE)
+    args, _ = psql.calls[1]
+    commands = [args[i + 1] for i, a in enumerate(args) if a == "--command"]
+    assert commands[:2] == NO_LOGIN_ROLE.strip().splitlines()
+    assert not any("supabase_admin" in c or '"anon"' in c for c in commands)
+    assert args.index("--command") < args.index("--file")  # roles exist before the GRANTs run
+
+
+@pytest.mark.parametrize("attrs", ["LOGIN", "NOINHERIT LOGIN", "NOLOGIN PASSWORD 'SCRAM-SHA-256$x'"])
+def test_a_role_that_can_log_in_stops_the_load(repo, tmp_path, attrs):
+    roles = BUILT_IN_ONLY + f'CREATE ROLE "reporter";\nALTER ROLE "reporter" WITH {attrs};\n'
+    with pytest.raises(sp.PushRefused, match="reporter"):
+        _seed_with_roles(repo, tmp_path, roles)
 
 
 def test_seed_staging_can_reuse_a_finished_backup_without_contacting_live(repo, tmp_path):
@@ -452,7 +474,7 @@ def test_seed_staging_can_reuse_a_finished_backup_without_contacting_live(repo, 
     sp.cmd_seed_staging(cli, options(repo, tmp_path, from_backup=first.name), say=quiet,
                         secret=lambda _p: STAGING_URL, psql=psql)
     assert cli.calls == []
-    load_args, _ = psql.calls[0]
+    load_args, _ = psql.calls[1]
     assert str(first / "data.sql") in load_args
 
 
@@ -466,3 +488,19 @@ def test_an_unfinished_backup_is_not_loaded(repo, tmp_path):
                             options(repo, tmp_path, from_backup=half.name), say=quiet,
                             secret=lambda _p: STAGING_URL, psql=psql)
     assert psql.calls == []
+
+
+SCHEMA = ('CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA "extensions";\n'
+          'CREATE EXTENSION IF NOT EXISTS "pgjwt" WITH SCHEMA "extensions";\n'
+          'CREATE TABLE IF NOT EXISTS "public"."terms" ("termid" bigint);\n')
+
+
+def test_an_unused_extension_staging_lacks_is_left_out():
+    out, dropped = sp.drop_unavailable_extensions(SCHEMA, {"pgcrypto"})
+    assert dropped == ["pgjwt"]
+    assert "pgjwt" not in out and "pgcrypto" in out and "terms" in out
+
+
+def test_an_extension_staging_lacks_but_live_uses_is_refused():
+    with pytest.raises(sp.PushRefused, match="pgjwt"):
+        sp.drop_unavailable_extensions(SCHEMA + "-- uses pgjwt: select extensions.sign('{}', 'k');\n", {"pgcrypto"})
