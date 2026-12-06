@@ -25,6 +25,7 @@ import streamlit as st
 from .. import auth
 from ..config.categories import current_booking
 from .backend import Backend, TransactionChange, UpdateResult, UploadReceipt, get_backend
+from .fold import fold_budgets, fold_transactions, retired_budgets_to_clear
 
 
 @st.cache_resource(show_spinner=False)
@@ -69,12 +70,14 @@ def _terms(version: int) -> pd.DataFrame:
 
 @st.cache_data(ttl=300, show_spinner=False)
 def _budgets(version: int) -> pd.DataFrame:
-    return backend().fetch_budgets()
+    # Retired lines read as their committee until migration 017 runs (data/fold.py).
+    return fold_budgets(backend().fetch_budgets())
 
 
 @st.cache_data(ttl=300, show_spinner=False)
 def _transactions(version: int) -> pd.DataFrame:
-    return backend().fetch_transactions()
+    # Retired lines read as their committee until migration 017 runs (data/fold.py).
+    return fold_transactions(backend().fetch_transactions())
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -256,6 +259,10 @@ def update_transactions(changes: list[TransactionChange], actor: str) -> UpdateR
 
 @_blocked_when_read_only(_update_refusal)
 def upsert_budgets(term_id: str, allocations: dict[int, float], actor: str) -> UpdateResult:
+    # The form shows each committee's folded total, so a saved figure replaces
+    # its retired lines' amounts too: they go to 0 rather than being added on
+    # top again at the next read. A no-op once migration 017 has run.
+    allocations = {**allocations, **retired_budgets_to_clear(backend().fetch_budgets(), term_id, allocations)}
     result = backend().upsert_budgets(term_id, allocations, actor)
     if result.updated:
         invalidate()
