@@ -2,7 +2,10 @@
 
 ## The live database
 
-- Merging to `sandbox/mvp-rebuild` deploys to production. Mason merges.
+- Merging to `main` deploys to production (aisfmd.streamlit.app). Mason merges.
+- Changes go to the `staging` branch first. It deploys to aisfmd-staging.streamlit.app,
+  which reads the FMD Staging project (`fwvrnluxkechvhitsgyu`), a copy of live.
+  A PR from `staging` to `main` is what ships.
 - Backend schema changes go to live only through
   `scripts/prod/supabase_push.py` (see `supabase/README.md`):
   - `status` and `backup` are fine to run when asked.

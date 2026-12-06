@@ -6,7 +6,7 @@ name: tests
 
 on:
   push:
-    branches: [main, sandbox/mvp-rebuild]
+    branches: [main, staging, sandbox/mvp-rebuild]
   pull_request:
   workflow_dispatch:
 

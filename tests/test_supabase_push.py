@@ -303,3 +303,78 @@ def test_the_cli_link_is_gitignored():
         ["git", "check-ignore", "-q", "supabase/.temp/project-ref"], cwd=REPO
     ).returncode == 0
     assert ignored
+
+
+# --- seed-staging -------------------------------------------------------------------
+
+STAGING = sp.STAGING_REF
+STAGING_URL = f"postgresql://postgres.{STAGING}:s3cret%21pw@aws-0-us-east-2.pooler.supabase.com:5432/postgres"
+
+
+class FakePsql:
+    def __init__(self, fail: bool = False):
+        self.fail = fail
+        self.calls: list[tuple[list[str], dict]] = []
+
+    def __call__(self, args, env):
+        self.calls.append((args, env))
+        if self.fail and "--single-transaction" in args:
+            return subprocess.CompletedProcess(args, 3, "", "ERROR:  relation already exists")
+        return subprocess.CompletedProcess(args, 0, "42\n" if "--tuples-only" in args else "", "")
+
+
+def seed(repo, tmp_path, pasted, psql=None, cli=None):
+    cli = cli or FakeCli(repo / "supabase" / "migrations")
+    psql = psql or FakePsql()
+    sp.cmd_seed_staging(cli, options(repo, tmp_path), say=quiet, secret=lambda _prompt: pasted, psql=psql)
+    return cli, psql
+
+
+def test_seed_staging_dumps_live_and_loads_it_in_one_transaction(repo, tmp_path):
+    cli, psql = seed(repo, tmp_path, STAGING_URL)
+    load, _count = psql.calls
+    args, env = load
+    assert args[:2] == ["--single-transaction", "--variable"] and "ON_ERROR_STOP=1" in args
+    files = [Path(args[i + 1]).name for i, a in enumerate(args) if a == "--file"]
+    assert files == ["roles.sql", "schema.sql", "data.sql"]
+    assert args[args.index("--dbname") + 1] == (
+        f"postgresql://postgres.{STAGING}@aws-0-us-east-2.pooler.supabase.com:5432/postgres")
+    assert env == {"PGPASSWORD": "s3cret!pw"}  # unquoted, and only ever in the environment
+    assert not any("s3cret" in a for call, _ in psql.calls for a in call)
+    assert not cli.pushed()
+
+
+def test_seed_staging_leaves_latest_alone(repo, tmp_path):
+    backups = tmp_path / "supabase-backups"
+    backups.mkdir()
+    (backups / "LATEST").write_text("2026-12-05-confirmed\n")
+    seed(repo, tmp_path, STAGING_URL)
+    assert (backups / "LATEST").read_text() == "2026-12-05-confirmed\n"
+    assert [p.name.endswith("-staging-seed") for p in backups.iterdir() if p.is_dir()] == [True]
+
+
+@pytest.mark.parametrize("pasted, why", [
+    (f"postgresql://postgres.{REF}:pw@aws-0-us-east-2.pooler.supabase.com:5432/postgres", "LIVE"),
+    ("postgresql://postgres.someoneelse:pw@aws-0-us-east-2.pooler.supabase.com:5432/postgres", "not for FMD Staging"),
+    (f"postgresql://postgres.{STAGING}:[YOUR-PASSWORD]@aws-0-us-east-2.pooler.supabase.com:5432/postgres",
+     "YOUR-PASSWORD"),
+    (f"https://{STAGING}.supabase.co", "postgresql://"),
+])
+def test_seed_staging_refuses_anything_but_staging_before_touching_anything(repo, tmp_path, pasted, why):
+    cli, psql = FakeCli(repo / "supabase" / "migrations"), FakePsql()
+    with pytest.raises(sp.PushRefused, match=why):
+        seed(repo, tmp_path, pasted, psql=psql, cli=cli)
+    assert cli.calls == [] and psql.calls == []
+    assert not (tmp_path / "supabase-backups").exists()
+
+
+def test_seed_staging_needs_the_live_link(repo, tmp_path):
+    (repo / "supabase" / ".temp" / "project-ref").write_text(STAGING)
+    with pytest.raises(sp.PushRefused, match="not the live project"):
+        seed(repo, tmp_path, STAGING_URL)
+
+
+def test_a_failed_load_is_reported_and_the_backup_kept(repo, tmp_path):
+    with pytest.raises(sp.PushRefused, match="staging was left as it was"):
+        seed(repo, tmp_path, STAGING_URL, psql=FakePsql(fail=True))
+    assert any((tmp_path / "supabase-backups").glob("*-staging-seed/data.sql"))

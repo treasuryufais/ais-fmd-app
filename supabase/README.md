@@ -1,6 +1,6 @@
 # `supabase/`: pushing backend changes to live
 
-Merging to `sandbox/mvp-rebuild` deploys the app. A migration in
+Merging to `main` deploys the app (aisfmd.streamlit.app). A migration in
 `supabase/migrations/` goes to the live database ("FMD Database",
 `tcdzceodgsftvfdczjpt`) only when someone runs
 `scripts/prod/supabase_push.py push`. That script refuses to run until it has a
@@ -42,6 +42,35 @@ supabase link --project-ref tcdzceodgsftvfdczjpt
 `link` asks for the database password. Type it there, never in a chat. It
 writes `supabase/.temp/` (gitignored). `supabase db dump`, which the backups
 use, needs Docker Desktop running.
+
+## Staging
+
+FMD Staging (`fwvrnluxkechvhitsgyu`) is a copy of live that the
+aisfmd-staging app reads. The `staging` branch deploys there. Check a change on
+staging first, then open a PR from `staging` to `main` to ship it.
+
+To refresh staging with a fresh copy of live (needs the live link above,
+Docker running, and `psql`):
+
+```bash
+brew install libpq
+```
+
+```bash
+.venv/bin/python scripts/prod/supabase_push.py seed-staging
+```
+
+It asks for FMD Staging's connection string: in the dashboard, open FMD Staging
+→ **Connect** → **Session pooler**, copy the string, and put staging's database
+password in place of `[YOUR-PASSWORD]`. What you paste stays hidden. The script
+refuses a string that names the live project, and it loads the copy in one
+transaction, so a failure leaves staging as it was. A fresh project is the
+easy case: to reload over an existing copy, reset staging's database first
+(dashboard → Database settings → reset) or the load stops at the first table
+that already exists.
+
+Staging holds the same member names and amounts as live. Restrict the staging
+app to E-board viewers.
 
 ## Making a backend change
 

@@ -5,8 +5,9 @@ Push reviewed backend changes to the LIVE Supabase project, gated and backed up.
     python scripts/prod/supabase_push.py backup          # a verified backup, nothing else
     python scripts/prod/supabase_push.py push            # backup -> confirm -> push -> verify
     python scripts/prod/supabase_push.py confirm-safe    # after checking the live app: new backup becomes LATEST
+    python scripts/prod/supabase_push.py seed-staging    # copy live (schema + data) into FMD Staging
 
-Merging to `sandbox/mvp-rebuild` deploys the app to production, and this pushes
+Merging to `main` deploys the app to production, and this pushes
 schema to the production database. Both are live the moment they happen, so
 every push goes through the same steps, in this order:
 
@@ -39,11 +40,22 @@ CREDENTIALS. This script never reads, prints or passes the database password.
 Run `supabase login` and `supabase link --project-ref <ref>` yourself, once, in
 your own terminal; the CLI keeps what it needs itself. `supabase db dump`
 needs Docker running.
+
+STAGING. `seed-staging` fills the FMD Staging project (`STAGING_REF`) with a
+copy of live, so the aisfmd-staging app shows exactly what production shows.
+It dumps live with the same checked backup as a push (LATEST is not touched),
+then loads it into staging with `psql` in ONE transaction: if any statement
+fails, staging is left as it was. It asks for staging's connection string
+with the input hidden, refuses any string that names the live project, and
+hands the password to psql through PGPASSWORD, never on a command line. It
+needs `psql` (`brew install libpq`). Staging holds the same member data as
+live, so it gets the same care.
 """
 
 from __future__ import annotations
 
 import argparse
+import getpass
 import hashlib
 import json
 import os
@@ -55,6 +67,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS = REPO_ROOT / "supabase" / "migrations"
@@ -63,9 +76,14 @@ MIGRATIONS = REPO_ROOT / "supabase" / "migrations"
 # but it is the one thing that must match before anything is pushed.
 EXPECTED_REF = "tcdzceodgsftvfdczjpt"
 
+# The staging project ("FMD Staging"): a copy of live that the aisfmd-staging
+# app reads, for checking a change before it reaches production.
+STAGING_REF = "fwvrnluxkechvhitsgyu"
+
 MIGRATION_NAME = re.compile(r"^(\d{14})_([a-z0-9_]+)\.sql$")
 
 Runner = Callable[[list[str]], subprocess.CompletedProcess]
+Psql = Callable[[list[str], dict], subprocess.CompletedProcess]
 Ask = Callable[[str], str]
 
 
@@ -265,9 +283,66 @@ def latest(root: Path) -> str | None:
 # --- The commands -----------------------------------------------------------------
 
 
+# --- Staging ------------------------------------------------------------------------
+
+
+def find_psql() -> str | None:
+    """psql on PATH, or Homebrew's keg-only libpq, which is not on PATH by default."""
+    found = shutil.which("psql")
+    if found:
+        return found
+    for candidate in ("/opt/homebrew/opt/libpq/bin/psql", "/usr/local/opt/libpq/bin/psql"):
+        if Path(candidate).is_file():
+            return candidate
+    return None
+
+
+def default_psql(args: list[str], env: dict) -> subprocess.CompletedProcess:
+    binary = find_psql()
+    if binary is None:
+        raise PushRefused("psql is not installed. In your own terminal run:\n    brew install libpq")
+    return subprocess.run([binary, *args], env={**os.environ, **env},
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+
+def staging_target(pasted: str, staging_ref: str, live_ref: str) -> tuple[str, str]:
+    """
+    Split a pasted connection string into (the URL without its password, the
+    password). Refuses anything that is not the staging project, and above all
+    anything that names live: this command writes to whatever it is given.
+    """
+    url = (pasted or "").strip()
+    if live_ref in url:
+        raise PushRefused("That connection string is for the LIVE project. Nothing was copied.")
+    if staging_ref not in url:
+        raise PushRefused(f"That connection string is not for FMD Staging ({staging_ref}). Nothing was copied.")
+    if "YOUR-PASSWORD" in url.upper():  # before parsing: the brackets read as an IPv6 address
+        raise PushRefused("Put the FMD Staging database password in place of [YOUR-PASSWORD]. Nothing was copied.")
+    try:
+        parts = urlsplit(url)
+        parts.port  # noqa: B018 - raises on a malformed host or port
+    except ValueError:
+        raise PushRefused("That doesn't look like a postgresql:// connection string. Nothing was copied.") from None
+    if parts.scheme not in ("postgres", "postgresql") or not parts.hostname or not parts.username:
+        raise PushRefused("That doesn't look like a postgresql:// connection string. Nothing was copied.")
+    password = unquote(parts.password or "")
+    if not password:
+        raise PushRefused("That connection string has no password in it. Nothing was copied.")
+    netloc = f"{parts.username}@{parts.hostname}" + (f":{parts.port}" if parts.port else "")
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment)), password
+
+
+def _psql_ok(result: subprocess.CompletedProcess, what: str) -> str:
+    if result.returncode != 0:
+        tail = "\n".join(((result.stderr or "") + (result.stdout or "")).strip().splitlines()[-15:])
+        raise PushRefused(f"{what} failed (exit {result.returncode}):\n{tail}")
+    return result.stdout or ""
+
+
 @dataclass
 class Options:
     expected_ref: str = EXPECTED_REF
+    staging_ref: str = STAGING_REF
     confirm_ref: str | None = None
     treasurer_approved: bool = False
     repo_root: Path = REPO_ROOT
@@ -389,7 +464,36 @@ def cmd_confirm_safe(run: Runner, opts: Options, ask: Ask = input, say=print) ->
     return 0
 
 
-COMMANDS = {"status": cmd_status, "backup": cmd_backup, "push": cmd_push, "confirm-safe": cmd_confirm_safe}
+def cmd_seed_staging(run: Runner, opts: Options, ask: Ask = input, say=print, *,
+                     secret: Ask = getpass.getpass, psql: Psql = default_psql) -> int:
+    check_link(opts.repo_root, opts.expected_ref)  # the copy is read from live
+    url, password = staging_target(secret(
+        "Paste FMD Staging's connection string (Connect > Session pooler), with its password\n"
+        "in place of [YOUR-PASSWORD]. What you paste stays hidden: "
+    ), opts.staging_ref, opts.expected_ref)
+    env = {"PGPASSWORD": password}
+
+    folder = take_backup(run, opts.backups, "staging-seed", repo_root=opts.repo_root, now=opts.now)
+    say(f"Live copied and checked: {folder} (LATEST unchanged).")
+
+    _psql_ok(psql([
+        "--single-transaction", "--variable", "ON_ERROR_STOP=1", "--quiet",
+        "--file", str(folder / "roles.sql"),
+        "--file", str(folder / "schema.sql"),
+        "--command", "SET session_replication_role = replica",
+        "--file", str(folder / "data.sql"),
+        "--dbname", url,
+    ], env), "Loading the copy into staging (staging was left as it was)")
+
+    counted = _psql_ok(psql(["--tuples-only", "--no-align", "--command",
+                             "select count(*) from public.transactions", "--dbname", url], env),
+                       "Counting staging's transactions").strip()
+    say(f"FMD Staging ({opts.staging_ref}) now holds a copy of live: {counted} transactions.")
+    return 0
+
+
+COMMANDS = {"status": cmd_status, "backup": cmd_backup, "push": cmd_push, "confirm-safe": cmd_confirm_safe,
+            "seed-staging": cmd_seed_staging}
 
 
 def main(argv: list[str] | None = None, run: Runner = default_runner) -> int:
