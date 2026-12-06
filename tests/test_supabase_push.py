@@ -380,3 +380,34 @@ def test_a_failed_load_is_reported_and_the_backup_kept(repo, tmp_path):
     with pytest.raises(sp.PushRefused, match="staging was left as it was"):
         seed(repo, tmp_path, STAGING_URL, psql=FakePsql(fail=True))
     assert any((tmp_path / "supabase-backups").glob("*-staging-seed/data.sql"))
+
+
+# --- Live's database password (CLI 3.x no longer keeps it at link time) -------------
+
+
+def test_the_live_password_is_asked_once_and_only_ever_passed_in_the_environment(monkeypatch):
+    monkeypatch.delenv("SUPABASE_DB_PASSWORD", raising=False)
+    asked, seen = [], []
+    run = sp.with_live_password(lambda args, env: seen.append((args, env)) or subprocess.CompletedProcess(args, 0, "", ""),
+                                secret=lambda prompt: asked.append(prompt) or "hunter2")
+    run(["db", "dump", "--remote"])
+    run(["db", "push", "--remote", "--dry-run"])
+    assert len(asked) == 1
+    assert all(env == {"SUPABASE_DB_PASSWORD": "hunter2"} for _, env in seen)
+    assert not any("hunter2" in a for args, _ in seen for a in args)
+
+
+def test_a_password_already_in_the_environment_is_not_asked_for(monkeypatch):
+    monkeypatch.setenv("SUPABASE_DB_PASSWORD", "from-env")
+    seen = []
+    run = sp.with_live_password(lambda args, env: seen.append(env) or subprocess.CompletedProcess(args, 0, "", ""),
+                                secret=lambda prompt: pytest.fail("should not ask"))
+    run(["db", "dump", "--remote"])
+    assert seen == [{"SUPABASE_DB_PASSWORD": "from-env"}]
+
+
+def test_no_password_runs_nothing(monkeypatch):
+    monkeypatch.delenv("SUPABASE_DB_PASSWORD", raising=False)
+    run = sp.with_live_password(lambda args, env: pytest.fail("should not run"), secret=lambda prompt: "")
+    with pytest.raises(sp.PushRefused, match="No live database password"):
+        run(["db", "dump", "--remote"])

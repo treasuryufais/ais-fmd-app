@@ -36,10 +36,14 @@ Backups are never deleted by this script. They hold member names against
 payment amounts: they live outside the repo (see `backup_root`) and must never
 be committed.
 
-CREDENTIALS. This script never reads, prints or passes the database password.
-Run `supabase login` and `supabase link --project-ref <ref>` yourself, once, in
-your own terminal; the CLI keeps what it needs itself. `supabase db dump`
-needs Docker running.
+CREDENTIALS. Run `supabase login` and `supabase link --project-ref <ref>`
+yourself, once, in your own terminal. Since CLI 3.x, `link` no longer stores
+the database password, and without one the CLI logs in through a temporary
+role that live's connection pooler refuses ("EAUTHQUERY ... invalid secret
+format"). So the first command that reaches live asks for live's database
+password, hidden, unless SUPABASE_DB_PASSWORD is already set, and hands it to
+the CLI through that environment variable: never printed, never on a command
+line, never stored. `supabase db dump` needs Docker running.
 
 STAGING. `seed-staging` fills the FMD Staging project (`STAGING_REF`) with a
 copy of live, so the aisfmd-staging app shows exactly what production shows.
@@ -183,11 +187,32 @@ def lint_sql(name: str, sql: str) -> list[Finding]:
 # --- Talking to the CLI ---------------------------------------------------------
 
 
-def default_runner(args: list[str]) -> subprocess.CompletedProcess:
-    """The Supabase CLI, from the repo root. Prompts (a password, say) still reach the terminal."""
+def default_runner(args: list[str], env: dict | None = None) -> subprocess.CompletedProcess:
+    """The Supabase CLI, from the repo root. Prompts still reach the terminal."""
     binary = shutil.which("supabase")
-    command = [binary, *args] if binary else ["npx", "--yes", "supabase@2", *args]
-    return subprocess.run(command, cwd=REPO_ROOT, stdout=subprocess.PIPE, text=True)
+    command = [binary, *args] if binary else ["npx", "--yes", "supabase@latest", *args]
+    return subprocess.run(command, cwd=REPO_ROOT, stdout=subprocess.PIPE, text=True,
+                          env={**os.environ, **(env or {})})
+
+
+def with_live_password(run: Callable[[list[str], dict], subprocess.CompletedProcess],
+                       secret: Ask = getpass.getpass) -> Runner:
+    """
+    A runner that hands the CLI live's database password via SUPABASE_DB_PASSWORD.
+    Asked for once, hidden, at the first CLI call, so a command refused before
+    it reaches live never asks.
+    """
+    password = os.environ.get("SUPABASE_DB_PASSWORD") or None
+
+    def runner(args: list[str]) -> subprocess.CompletedProcess:
+        nonlocal password
+        if password is None:
+            password = secret("FMD Database (live) database password. What you type stays hidden: ") or None
+            if password is None:
+                raise PushRefused("No live database password given. Nothing was run.")
+        return run(args, {"SUPABASE_DB_PASSWORD": password})
+
+    return runner
 
 
 def _ok(result: subprocess.CompletedProcess, what: str) -> str:
@@ -497,7 +522,7 @@ COMMANDS = {"status": cmd_status, "backup": cmd_backup, "push": cmd_push, "confi
             "seed-staging": cmd_seed_staging}
 
 
-def main(argv: list[str] | None = None, run: Runner = default_runner) -> int:
+def main(argv: list[str] | None = None, run: Runner | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=list(COMMANDS))
     parser.add_argument("--confirm-ref",
@@ -507,7 +532,7 @@ def main(argv: list[str] | None = None, run: Runner = default_runner) -> int:
     args = parser.parse_args(argv)
     opts = Options(confirm_ref=args.confirm_ref, treasurer_approved=args.treasurer_approved)
     try:
-        return COMMANDS[args.command](run, opts)
+        return COMMANDS[args.command](run or with_live_password(default_runner), opts)
     except PushRefused as refusal:
         print(f"\nREFUSED: {refusal}", file=sys.stderr)
         return 2

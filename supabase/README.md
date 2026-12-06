@@ -39,7 +39,7 @@ supabase login
 supabase link --project-ref tcdzceodgsftvfdczjpt
 ```
 
-`link` asks for the database password. Type it there, never in a chat. It
+`link` no longer asks for the database password (CLI 3.x). The script asks for it, hidden, each time it reaches live; type it there, never in a chat. `link` still
 writes `supabase/.temp/` (gitignored). `supabase db dump`, which the backups
 use, needs Docker Desktop running.
 
