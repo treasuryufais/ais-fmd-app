@@ -1,171 +1,154 @@
-# UF AIS Financial Management System
+# UF AIS Financial Management System — sandbox rebuild
 
-A modern, streamlined financial management application for the University of Florida's Association for Information Systems (AIS) organization.
-
-## 🚀 Features
-
-### 📊 Consolidated Financial Dashboard
-- **Single Dashboard**: All committee financials in one place with powerful filtering
-- **Interactive Filters**: Filter by semester, committee, and date range
-- **Real-time Metrics**: Key financial indicators at a glance
-- **Visual Analytics**: Beautiful charts and graphs for budget vs spending analysis
-- **Export Capabilities**: Download filtered data as CSV
-
-### 🏛️ Treasury Management Portal
-- **Password Protected**: Secure access for treasury committee members only
-- **Excel Upload**: Bulk upload transaction data via Excel files
-- **Term Management**: Add and manage academic terms
-- **Budget Management**: Set and update committee budgets
-- **Database Tools**: Export data and validate database integrity
-
-## 🛠️ Technology Stack
-
-- **Frontend**: Streamlit
-- **Backend**: Python
-- **Database**: Supabase (PostgreSQL)
-- **Data Processing**: Pandas
-- **Visualization**: Plotly
-
-## 📋 Prerequisites
-
-- Python 3.8+
-- Supabase account and database
-- Streamlit Cloud account (for deployment)
-
-## 🚀 Installation
-
-1. **Clone the repository**
-   ```bash
-   git clone <repository-url>
-   cd AIS-FMD
-   ```
-
-2. **Install dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-3. **Configure secrets**
-   - Copy `secrets.toml.example` to `.streamlit/secrets.toml`
-   - Fill in your Supabase credentials and treasury password:
-   ```toml
-   [supabase]
-   url = "your_supabase_url"
-   key = "your_supabase_anon_key"
-   service_key = "your_supabase_service_role_key"
-   
-   [treasury]
-   password = "your_treasury_password"
-   ```
-
-4. **Run the application**
-   ```bash
-   streamlit run app.py
-   ```
-
-## 📊 Database Schema
-
-The application uses the following Supabase tables:
-
-### `committees`
-- `CommitteeID` (Primary Key)
-- `Committee_Name`
-- `Committee_Type`
-
-### `terms`
-- `TermID` (Primary Key)
-- `Semester`
-- `start_date`
-- `end_date`
-
-### `committeebudgets`
-- `committeebudgetid` (Primary Key)
-- `termid` (Foreign Key to terms)
-- `committeeid` (Foreign Key to committees)
-- `budget_amount`
-
-### `transactions`
-- `transactionid` (Primary Key)
-- `transaction_date`
-- `amount`
-- `details`
-- `budget_category` (Foreign Key to committees)
-- `purpose`
-- `account`
-
-## 🎯 Usage Guide
-
-### For General Members
-1. **Access the Dashboard**: Navigate to the "Financial Dashboard" tab
-2. **Filter Data**: Use the sidebar filters to view specific committees, semesters, or date ranges
-3. **Analyze Spending**: View budget vs spending analysis with interactive charts
-4. **Export Data**: Download filtered transaction data as needed
-
-### For Treasury Committee
-1. **Access Treasury Portal**: Navigate to "Treasury Management" and enter the password
-2. **Upload Transactions**: Use the Excel upload feature to update transaction data
-3. **Manage Terms**: Add new academic terms with start and end dates
-4. **Set Budgets**: Allocate budgets to committees for each term
-5. **Monitor Data**: Use database tools to export data and check integrity
-
-## 📤 Excel Upload Format
-
-When uploading transaction data via Excel, ensure your file contains these columns:
-
-| Column | Type | Description |
-|--------|------|-------------|
-| `transaction_date` | Date | Transaction date (YYYY-MM-DD) |
-| `amount` | Number | Transaction amount (positive for income, negative for expenses) |
-| `details` | Text | Transaction details/description |
-| `budget_category` | Number | Committee ID (from committees table) |
-| `purpose` | Text | Transaction purpose/category |
-| `account` | Text | Account information |
-
-## 🔒 Security
-
-- **Authentication**: User authentication via Supabase Auth
-- **Treasury Access**: Password-protected treasury portal
-- **Data Validation**: Input validation and data integrity checks
-- **Secure Storage**: Credentials stored in Streamlit secrets
-
-## 🚀 Deployment
-
-### Streamlit Cloud
-1. Push your code to GitHub
-2. Connect your repository to Streamlit Cloud
-3. Add your secrets in the Streamlit Cloud dashboard
-4. Deploy!
-
-### Local Development
-```bash
-streamlit run app.py --server.port 8501
-```
-
-## 📈 Future Enhancements
-
-- [ ] Real-time notifications for budget overruns
-- [ ] Advanced reporting and analytics
-- [ ] Integration with banking APIs
-- [ ] Mobile-responsive design improvements
-- [ ] Multi-user role management
-- [ ] Audit trail and change logging
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Test thoroughly
-5. Submit a pull request
-
-## 📞 Support
-
-For technical support or questions, contact the Treasury Committee or create an issue in the repository.
-
-## 📄 License
-
-This project is proprietary to the University of Florida AIS organization.
+A rebuilt version of the AIS treasury app, running against a **local SQLite
+database with fake data**. It is a place to try the changes without any risk to
+the real system.
 
 ---
 
-**Made with ❤️ by the UF AIS Treasury Committee**
+## Safety
+
+This is a test environment. Three independent guarantees, layered so that no
+single mistake is enough to reach anything real.
+
+**1. It cannot reach your database or an LLM API — the libraries are not installed.**
+
+The sandbox virtualenv deliberately omits `supabase` and `anthropic`. There is
+no code path that can contact Supabase or the Claude API because the clients do
+not exist on disk. Verify it yourself:
+
+```bash
+.venv/Scripts/python -c "import importlib.util as u; print('anthropic:', u.find_spec('anthropic')); print('supabase:', u.find_spec('supabase'))"
+```
+
+Both print `None`.
+
+**2. Sandbox mode is the default and fails closed.**
+
+`AIS_FMD_ENV` must equal exactly `production` to leave sandbox mode. Unset,
+empty, misspelled, `prod`, `1`, `true` — all resolve to sandbox. In sandbox mode
+`assert_external_call_allowed()` raises on any attempted outbound call, and
+constructing the Supabase backend raises before it reads a single credential.
+
+**3. It is a separate directory with its own git repository and no remote.**
+
+Nothing here shares a `.git` directory with `ais-fmd-app`. `git remote -v` is
+empty, so `git push` has nowhere to push. Your GitHub repository cannot be
+affected by anything in this folder.
+
+Additionally: even a stray `ANTHROPIC_API_KEY` in your environment will not cause
+spending. `settings.llm_enabled()` returns `False` in sandbox mode regardless of
+what keys are present. There is a test asserting exactly that.
+
+All of the above is enforced by `tests/test_sandbox_safety.py`. If any of it
+stops being true, those tests fail.
+
+---
+
+## Running it
+
+First-time setup (clone, virtual environment, install) is in
+[CONTRIBUTING.md](CONTRIBUTING.md). Once installed:
+
+```bash
+# Windows: .venv\Scripts\python   macOS/Linux: .venv/bin/python
+.venv/Scripts/python -m streamlit run app.py
+```
+
+Then open <http://localhost:8501>. The database seeds itself on first run.
+
+Run the tests:
+
+```bash
+.venv/Scripts/python -m pytest
+```
+
+**Reset the data** at any time from the sidebar ("Reset & reseed data"), or
+delete the `sandbox_data/` folder — it is regenerated on next launch.
+
+---
+
+## What the seed data contains
+
+Four semesters of plausible activity, plus deliberate imperfections so the
+diagnostic pages have genuine findings rather than an artificially clean
+database:
+
+| Planted problem | Surfaces on |
+| --- | --- |
+| One statement period out by $124.80 | Reconciliation |
+| Four rows with the legacy `Wells` account label | Data Quality |
+| Two $0.00 rows (fingerprint of a parse failure) | Data Quality |
+| ~14% of transactions uncategorized | Review Queue |
+| Two genuine same-day, same-amount purchases | Exercises the dedupe fix |
+
+---
+
+## Structure
+
+```
+ais_fmd/
+  settings.py              environment detection and the sandbox guard
+  auth.py                  roles (replaces the shared treasury password)
+  config/categories.py     committees, purposes, accounts — one source of truth
+  data/
+    backend.py             the interface both backends implement
+    sqlite_backend.py      sandbox: local file, real transactions, audit trail
+    supabase_backend.py    production: per-session auth, batched writes
+    repositories.py        the single caching layer
+    schema_postgres.sql    production migration, including the atomic import RPC
+    seed.py                fake data generator
+  domain/                  business logic — no Streamlit imports below this line
+    money.py               Decimal at the boundary
+    terms.py               vectorised date → semester
+    budgets.py             budget vs actual, burn rate
+    dedupe.py              natural keys with occurrence ordinals
+    reconcile.py           M1
+    quality.py             M13
+    assistant.py           M15 — tools, not a keyword router
+    categorize/            card roster, predicates, scoring, LLM, pipeline
+    parsers/               validated Venmo and Wells Fargo parsers
+  ui/                      theme, chart factories, page shell
+  views/                   Streamlit pages — layout and wiring only
+tests/                     104 tests
+```
+
+The rule that keeps it honest: **nothing under `domain/` imports Streamlit.**
+That is what makes the business logic testable without a browser.
+
+---
+
+## Where the token savings come from
+
+The original pipeline sent every transaction to GPT-4.1, then overrode most of
+the model's answers with Python rules that ran afterwards — paying for answers
+it discarded. The order is now inverted:
+
+1. **The card roster** — a purchase on a card confirmed for the current officer
+   cohort is that card's committee (`config/card_roster.json`)
+2. **Deterministic rules** — free, exact, covers the well-understood cases
+3. **Scoring** — weekday, merchant-type and amount evidence, gated on confidence
+4. **The model** — only what genuinely remains
+
+Merchant memory used to sit between the rules and scoring. Treasury took it out
+on 2026-09-23: too many merchants serve more than one committee for a
+merchant's history to predict the next purchase, and it could override the
+card. On the real Fall 2026 statement the card roster plus the rules resolve
+166 of 171 rows without a model.
+
+---
+
+## Notes on production
+
+`supabase_backend.py` and `schema_postgres.sql` contain the production
+implementations of the fixes, but they are **not exercised by the sandbox**.
+Before running against real data:
+
+1. Apply `schema_postgres.sql` to a *non-production* Supabase project first.
+2. Backfill `natural_key` on existing transactions (see the note at the end of
+   the schema file) — deduplication does not work on rows that lack one.
+3. Canonicalise the `Wells` → `Wells Fargo` account values.
+4. Decide the two disputed purpose mappings flagged on the Data Quality page.
+   The original behaviour was preserved deliberately so that historical figures
+   did not shift; changing them is a decision, not a bug fix.
+5. Only then set `AIS_FMD_ENV=production`.

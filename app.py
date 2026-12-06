@@ -1,185 +1,140 @@
-from utils import register_nav_pages, get_supabase
+"""
+UF AIS Financial Management System -- entry point.
+
+Run:
+    streamlit run app.py
+
+Defaults to sandbox mode: a local SQLite database, no network calls, no real
+money. See README.md for the safety guarantees.
+"""
+
+from __future__ import annotations
+
 import streamlit as st
-from supabase import Client
-from components import animated_typing_title, apply_nav_title
-import pandas as pd
-import os
-import plotly.express as px
 
-# run if you're getting key error "'supbase'"
-# st.cache_data.clear()
-# st.cache_resource.clear()
+from ais_fmd import auth, nav, settings
+from ais_fmd.ui import shell
 
-st.set_page_config(
-    page_title="UF AIS Financial Management System",
-    layout="wide",                # ← forces wide mode
-    initial_sidebar_state="auto"   # or "expanded" if you want the sidebar open
+shell.bootstrap()
+
+# --- Sandbox bootstrap -------------------------------------------------------
+# Seed on first run so the app has something to show immediately.
+
+if settings.is_sandbox():
+    from ais_fmd.data.sqlite_backend import SqliteBackend
+
+    if "sandbox_ready" not in st.session_state:
+        backend = SqliteBackend()
+        if backend.fetch_transactions().empty:
+            with st.spinner("Preparing the sandbox database…"):
+                from ais_fmd.data.seed import seed
+
+                seed(backend, reset=False)
+        st.session_state.sandbox_ready = True
+
+# --- Authentication ----------------------------------------------------------
+# Sandbox is open and switches roles from the profile menu. Production requires the
+# operator password before any page renders.
+
+auth.login_gate()
+
+# --- Navigation --------------------------------------------------------------
+#
+# PEBBLE CONSOLIDATION: sixteen entries -> eleven. Eight primary pages sit in
+# the top pill bar; three admin pages sit in the profile menu (top right) since
+# 2026-11-08, when it replaced the sidebar and the "More" section. Merged pages are hubs
+# (views/*Hub.py) that run the original, unchanged view files one at a time:
+#
+#   Dues          = Dues + Roster
+#   Transactions  = Import + Transactions + Review Queue
+#   Assistant     = Assistant + Runbook (as "Help")
+#   Alerts & Data Quality = Alerts & Reports + Data Quality
+#   Settings      = Officer Access + Audit Log
+#
+# MVP SCOPE. Reimbursements is commented out rather than deleted: the page, its
+# domain module, its tests and its SQLite tables all still exist and still
+# pass, and the Postgres side is waiting in migrations/002_deferred_features.sql.
+#
+# Officer Access, the VP portal's admin page, was deferred 2026-09-08 and turned
+# back on 2026-10-26. It maps an email to a role and a committee, which is what
+# Google sign-in looks up in `profiles`. In production that table comes from
+# migration 013.
+#
+# `Officer.py` ("My Committee") is deliberately a primary page -- it is a
+# read-only committee view that a treasurer outranks, and it stays available.
+
+PROFILE_SECTION = "Profile"
+
+PAGES = {
+    "": [
+        ("ais_fmd/views/Home.py", "Home", ":material/home:", auth.Role.MEMBER),
+        # Dashboard merged into Home on 2026-11-08 ("This term in detail").
+        ("ais_fmd/views/DuesHub.py", "Dues", ":material/groups:", auth.Role.MEMBER),
+        ("ais_fmd/views/TransactionsHub.py", "Transactions", ":material/table_rows:", auth.Role.MEMBER),
+        ("ais_fmd/views/EventsHub.py", "Events", ":material/calendar_month:", auth.Role.MEMBER),
+        ("ais_fmd/views/Planner.py", "Planner", ":material/insights:", auth.Role.TREASURER),
+        ("ais_fmd/views/AssistantHub.py", "Assistant", ":material/smart_toy:", auth.Role.MEMBER),
+        ("ais_fmd/views/Officer.py", "My Committee", ":material/badge:", auth.Role.OFFICER),
+        # ("ais_fmd/views/Reimbursements.py", "Reimbursements", ":material/receipt_long:", auth.Role.MEMBER),  # MVP: deferred
+        ("ais_fmd/views/Treasury.py", "Treasury", ":material/account_balance:", auth.Role.TREASURER),
+    ],
+    # Kept out of the top bar and opened from the profile menu (top right).
+    # Still registered with st.navigation, as hidden pages, so links, alerts
+    # and URLs reach them and each page's own role gate still applies.
+    PROFILE_SECTION: [
+        ("ais_fmd/views/AlertsHub.py", "Alerts & Data Quality", ":material/notifications:", auth.Role.MEMBER),
+        ("ais_fmd/views/Reconciliation.py", "Reconciliation", ":material/balance:", auth.Role.MEMBER),
+        ("ais_fmd/views/SettingsHub.py", "Settings", ":material/settings:", auth.Role.TREASURER),
+    ],
+}
+
+identity = auth.current_user()
+
+# A VP sees a short, committee-scoped navigation instead of the full list; see
+# `ais_fmd/nav.py` for why hiding pages is what actually keeps other committees'
+# data out of their reach.
+visible = nav.visible_pages(identity, PAGES)
+profile_pages = [
+    st.Page(path, title=title, icon=icon, visibility="hidden")
+    for path, title, icon, required in visible.get(PROFILE_SECTION, [])
+]
+pages = [
+    st.Page(path, title=title, icon=icon, default=(title == "Home"))
+    for section, entries in visible.items()
+    if section != PROFILE_SECTION
+    for path, title, icon, required in entries
+]
+navigation = st.navigation(pages + profile_pages, position="top")
+
+# Light or dark follows the device unless chosen in the profile menu; the
+# helper writes the choice for every page above (ui/appearance.py).
+shell.appearance_sync(
+    pages + profile_pages,
+    auth.person_label(identity) if settings.is_sandbox() and not settings.sandbox_login_enabled() else None,
 )
 
-
-# Initialize Supabase client
-supabase: Client = get_supabase()
-
-# Utility functions for user session management
-def get_user_session_data(key, default=None):
-    """Get user-specific session data safely"""
-    if "current_user_key" in st.session_state:
-        user_key = st.session_state.current_user_key
-        if "user_specific_data" in st.session_state and user_key in st.session_state.user_specific_data:
-            return st.session_state.user_specific_data[user_key].get(key, default)
-    return default
-
-def set_user_session_data(key, value):
-    """Set user-specific session data safely"""
-    if "current_user_key" in st.session_state:
-        user_key = st.session_state.current_user_key
-        if "user_specific_data" in st.session_state and user_key in st.session_state.user_specific_data:
-            st.session_state.user_specific_data[user_key][key] = value
-
-def clear_user_cache():
-    """Clear cache for current user only"""
-    if "current_user_key" in st.session_state:
-        # Clear specific user's cached data
-        st.cache_data.clear()
-
-def sign_up(email: str, password: str):
-    try:
-        user = supabase.auth.sign_up({"email": email, "password": password})
-        return user
-    except Exception as e:
-        st.error(f"Registration failed: {e}")
+# --- Profile menu ------------------------------------------------------------
+# Replaced the sidebar on 2026-11-08: who you are, the admin pages, and in the
+# sandbox the role switcher and reseed button.
 
 
-def sign_in(email: str, password: str):
-    try:
-        user = supabase.auth.sign_in_with_password({"email": email, "password": password})
-        return user
-    except Exception as e:
-        st.error(f"Login failed: {e}")
+def _sandbox_controls() -> None:
+    if st.button(
+        "Reset & reseed data",
+        icon=":material/restart_alt:",
+        width="stretch",
+        help="Wipes and regenerates the local SQLite file. Nothing outside this folder is touched.",
+    ):
+        from ais_fmd.data.seed import seed
+        from ais_fmd.data import repositories as repo
 
-
-def sign_out():
-    try:
-        supabase.auth.sign_out()
-        
-        # Clean up user-specific session data
-        if "current_user_key" in st.session_state:
-            user_key = st.session_state.current_user_key
-            if "user_specific_data" in st.session_state and user_key in st.session_state.user_specific_data:
-                del st.session_state.user_specific_data[user_key]
-            del st.session_state.current_user_key
-        
-        # Reset main user email
-        st.session_state.user_email = None
-        
-        # Clear all caches to ensure fresh start for next user
-        st.cache_data.clear()
-        st.cache_resource.clear()
-        
+        with st.spinner("Rebuilding the sandbox database…"):
+            summary = seed()
+            repo.invalidate()
+        st.toast(f"Reseeded {summary['transactions']} transactions.")
         st.rerun()
-    except Exception as e:
-        st.error(f"Logout failed: {e}")
 
 
-def main_app(user_email: str):
-    # Initialize user-specific session state
-    if "user_specific_data" not in st.session_state:
-        st.session_state.user_specific_data = {}
-    
-    # Create unique user session key
-    user_session_key = f"user_{hash(user_email)}"
-    
-    # Initialize user-specific session data if it doesn't exist
-    if user_session_key not in st.session_state.user_specific_data:
-        st.session_state.user_specific_data[user_session_key] = {
-            "selected_semester": None,
-            "selected_committee": "All Committees",
-            "last_page": "Homepage",
-            "dashboard_filters": {},
-            "treasury_authenticated": False
-        }
-    
-    # Store current user session key for easy access
-    st.session_state.current_user_key = user_session_key
-    
-    # Page registration and navigation only after authentication
-    PAGE_DEFS = [
-        {"page": "views/Homepage.py",                "title": "Homepage",                                    "icon": ":material/home:",         "default": True},
-        {"page": "views/Financial_Dashboard.py",     "title": "Financial Dashboard",                          "icon": ":material/analytics:"},
-        {"page": "views/Transaction_Editor.py",      "title": "Transaction Editor",                           "icon": ":material/edit:"},
-        {"page": "views/AI_Assistant.py",            "title": "AI Assistant",                                 "icon": ":material/smart_toy:"},
-        {"page": "views/Treasury_Management.py",     "title": "Treasury Management",                           "icon": ":material/account_balance:"},
-    ]
+shell.profile_menu(profile_pages, _sandbox_controls if settings.is_sandbox() else None)
 
-    pages = register_nav_pages(PAGE_DEFS)
-    pg = st.navigation(pages=pages)
-
-    # Sidebar content - place this BEFORE the logo to ensure proper positioning
-    st.sidebar.text("Made by the Treasury Committee")
-    
-    # Sign out button in sidebar
-    st.sidebar.divider()
-    if st.sidebar.button("🚪 Sign Out"):
-        sign_out()
-
-    # Shared header/logo - place this AFTER sidebar content
-    st.logo("assets/AIS_logo.png", size="large")
-
-    # Run the selected page
-    pg.run()
-
-
-def auth_screen():
-    st.title("Authentication Page")
-    option = st.selectbox("Choose an action:", ["Login", "Sign Up"], key="auth_option")
-
-    email    = st.text_input("Email", key="auth_email")
-    password = st.text_input("Password", type="password", key="auth_pwd")
-
-    if option == "Sign Up":
-        confirm = st.text_input("Confirm Password", type="password", key="auth_confirm")
-
-        if st.button("Register"):
-            # 1. validate locally
-            if not email or not password or not confirm:
-                st.error("All fields are required.")
-                return
-            if password != confirm:
-                st.error("Passwords do not match.")
-                return
-            if len(password) < 6:
-                st.error("Password must be at least 6 characters.")
-                return
-
-            # 2. call your existing sign_up()
-            user = sign_up(email, password)
-            if hasattr(user, "error") and user.error:
-                st.error(f"Registration failed: {user.error.message}")
-            elif hasattr(user, "user") and user.user:
-                st.success("Registration successful! Please check your email to confirm.")
-                # force a rerun so they can switch to Login
-                st.rerun()
-
-    else:  # Login flow
-        if st.button("Login"):
-            if not email or not password:
-                st.error("Enter both email and password.")
-                return
-
-            user = sign_in(email, password)
-            if hasattr(user, "error") and user.error:
-                st.error(f"Login failed: {user.error.message}")
-            elif hasattr(user, "user") and user.user:
-                st.session_state.user_email = user.user.email
-                st.success("Logged in successfully.")
-                st.rerun()
-
-# Initialize session state for user_email
-if "user_email" not in st.session_state:
-    st.session_state.user_email = None
-
-# Branch to auth or main app
-if st.session_state.user_email:
-    main_app(st.session_state.user_email)
-else:
-    auth_screen()
+navigation.run()
