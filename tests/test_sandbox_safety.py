@@ -91,7 +91,18 @@ def test_network_clients_are_absent_from_the_sandbox_venv():
     import importlib.util
 
     for module in ("anthropic", "openai", "supabase"):
-        if importlib.util.find_spec(module) is not None:
+        spec = importlib.util.find_spec(module)
+        # No origin = a namespace package, i.e. the repo's supabase/ CLI folder
+        # (supabase/README.md), not the client library.
+        if spec is not None and spec.origin is not None:
             pytest.skip(
                 f"{module} is installed in this environment; runtime guards still apply"
             )
+
+
+def test_the_supabase_cli_folder_does_not_pass_for_the_client_library():
+    """supabase/ holds CLI config; it must stay a bare folder, never an importable package."""
+    from pathlib import Path
+
+    folder = Path(__file__).resolve().parents[1] / "supabase"
+    assert not (folder / "__init__.py").exists()
