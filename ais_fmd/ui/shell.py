@@ -67,9 +67,9 @@ def environment_banner() -> None:
     """Impossible to mistake the sandbox for the real system."""
     from html import escape
 
-    sandbox = settings.is_sandbox()
-    label = "SANDBOX" if sandbox else "PRODUCTION"
-    css_class = "ais-banner" if sandbox else "ais-banner ais-banner-prod"
+    label = settings.environment_label()
+    # Only the real database gets the dark production bar.
+    css_class = "ais-banner ais-banner-prod" if label == "PRODUCTION" else "ais-banner"
     # banner_text() opens with the label itself; drawing both read "SANDBOX — SANDBOX —".
     text = settings.banner_text()
     for prefix in (f"{label} — ", f"{label} - ", label):
