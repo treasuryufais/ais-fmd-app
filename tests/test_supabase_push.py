@@ -1,0 +1,305 @@
+"""
+scripts/prod/supabase_push.py: the gates in front of a push to live.
+
+The Supabase CLI is replaced by a fake that keeps a set of applied migrations
+and writes dump files, so every gate can be tried without a network, Docker or
+credentials. What must hold:
+
+  * nothing runs against a checkout linked to another project, or not linked;
+  * no push without a verified backup taken first;
+  * no push without the exact typed confirmation; a destructive migration
+    needs the longer one; a categorization rewrite needs --treasurer-approved;
+  * after a push, LATEST is unchanged until confirm-safe, which takes a fresh
+    backup and points LATEST at it; a second push waits for that;
+  * backups are never overwritten or deleted.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "prod" / "supabase_push.py"
+spec = importlib.util.spec_from_file_location("supabase_push", SCRIPT)
+sp = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = sp  # dataclasses look the module up while it loads
+spec.loader.exec_module(sp)
+
+REF = sp.EXPECTED_REF
+GOOD_DATA = 'COPY "public"."transactions" ("transactionid", "amount") FROM stdin;\n1\t-5\n\\.\n'
+
+
+class FakeCli:
+    def __init__(self, migrations: Path, *, data: str = GOOD_DATA, fail: set[str] = frozenset()):
+        self.migrations, self.data, self.fail = migrations, data, set(fail)
+        self.applied: set[str] = set()
+        self.calls: list[list[str]] = []
+
+    def __call__(self, args):
+        self.calls.append(args)
+        verb = " ".join(args[:2])
+        if verb in self.fail:
+            return subprocess.CompletedProcess(args, 1, "", f"{verb} broke")
+        if args[:2] == ["db", "dump"]:
+            target = Path(args[args.index("-f") + 1])
+            target.write_text(self.data if "--data-only" in args else "-- dump\n", encoding="utf-8")
+            return subprocess.CompletedProcess(args, 0, "Dumped\n", "")
+        if args[:2] == ["db", "push"]:
+            todo = [p.name for p in sorted(self.migrations.glob("*.sql")) if p.name not in self.applied]
+            if "--dry-run" in args:
+                text = ("Would push these migrations:\n" + "".join(f" • {n}\n" for n in todo)) if todo \
+                    else "Remote database is up to date.\n"
+                return subprocess.CompletedProcess(args, 0, text, "")
+            self.applied.update(todo)
+            return subprocess.CompletedProcess(args, 0, "Finished supabase db push.\n", "")
+        raise AssertionError(f"unexpected CLI call {args}")
+
+    def pushed(self) -> bool:
+        return any(a[:2] == ["db", "push"] and "--dry-run" not in a for a in self.calls)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    root = tmp_path / "repo"
+    (root / "supabase" / "migrations").mkdir(parents=True)
+    (root / "supabase" / ".temp").mkdir()
+    (root / "supabase" / ".temp" / "project-ref").write_text(REF + "\n")
+    return root
+
+
+def options(repo: Path, tmp_path: Path, **extra) -> "sp.Options":
+    moments = iter(datetime(2026, 12, 6, 10, minute, tzinfo=timezone.utc) for minute in range(60))
+    opts = sp.Options(repo_root=repo, migrations_dir=repo / "supabase" / "migrations",
+                      backups=tmp_path / "supabase-backups", **extra)
+    opts.now = next(moments)
+    return opts
+
+
+def add(repo: Path, name: str, sql: str) -> Path:
+    path = repo / "supabase" / "migrations" / name
+    path.write_text(sql, encoding="utf-8")
+    return path
+
+
+def quiet(*_):
+    pass
+
+
+# --- The link ---------------------------------------------------------------------
+
+
+def test_an_unlinked_checkout_is_refused(repo, tmp_path):
+    (repo / "supabase" / ".temp" / "project-ref").unlink()
+    cli = FakeCli(repo / "supabase" / "migrations")
+    with pytest.raises(sp.PushRefused, match="not linked"):
+        sp.cmd_status(cli, options(repo, tmp_path), say=quiet)
+    assert cli.calls == []
+
+
+def test_a_checkout_linked_to_another_project_is_refused(repo, tmp_path):
+    (repo / "supabase" / ".temp" / "project-ref").write_text("someotherproject")
+    add(repo, "20261206000000_add_thing.sql", "create table x (id int);")
+    cli = FakeCli(repo / "supabase" / "migrations")
+    with pytest.raises(sp.PushRefused, match="not the live project"):
+        sp.cmd_push(cli, options(repo, tmp_path, confirm_ref=f"push {REF}"), say=quiet)
+    assert cli.calls == []
+
+
+# --- A clean push, then confirm-safe ------------------------------------------------
+
+
+def test_backup_then_confirm_then_push_then_confirm_safe(repo, tmp_path):
+    add(repo, "20261206000000_add_thing.sql", "create table public.thing (id int);")
+    cli = FakeCli(repo / "supabase" / "migrations")
+    opts = options(repo, tmp_path)
+    backups = opts.backups
+    backups.mkdir()
+    (backups / "LATEST").write_text("2026-12-05-before-migrations\n")
+
+    asked = []
+    assert sp.cmd_push(cli, opts, ask=lambda q: asked.append(q) or f"push {REF}", say=quiet) == 0
+    assert cli.applied == {"20261206000000_add_thing.sql"}
+    dump_index = next(i for i, c in enumerate(cli.calls) if c[:2] == ["db", "dump"])
+    push_index = next(i for i, c in enumerate(cli.calls) if c[:2] == ["db", "push"] and "--dry-run" not in c)
+    assert dump_index < push_index  # the backup is taken before the push
+    before = next(backups.glob("*-before-add_thing"))
+    assert {p.name for p in before.iterdir()} == {"schema.sql", "data.sql", "roles.sql", "manifest.json"}
+    manifest = json.loads((before / "manifest.json").read_text())
+    assert manifest["project_ref"] == REF and len(manifest["files"]["data.sql"]["sha256"]) == 64
+    assert sp.latest(backups) == "2026-12-05-before-migrations"  # not until someone confirms
+    assert (backups / "PENDING.json").exists()
+
+    # A second push waits for confirm-safe.
+    add(repo, "20261207000000_next.sql", "create table public.next (id int);")
+    with pytest.raises(sp.PushRefused, match="not been confirmed safe"):
+        sp.cmd_push(cli, opts, ask=lambda q: f"push {REF}", say=quiet)
+
+    opts.now = datetime(2026, 12, 6, 11, 0, tzinfo=timezone.utc)
+    assert sp.cmd_confirm_safe(cli, opts, ask=lambda q: "safe", say=quiet) == 0
+    after = next(backups.glob("*-after-add_thing"))
+    assert sp.latest(backups) == after.name
+    assert (after / "push.json").exists() and not (backups / "PENDING.json").exists()
+    assert before.exists()  # never deleted
+
+
+def test_nothing_pending_pushes_nothing_and_takes_no_backup(repo, tmp_path):
+    cli = FakeCli(repo / "supabase" / "migrations")
+    assert sp.cmd_push(cli, options(repo, tmp_path), ask=lambda q: f"push {REF}", say=quiet) == 0
+    assert not cli.pushed() and not any(c[:2] == ["db", "dump"] for c in cli.calls)
+
+
+# --- Gates that refuse --------------------------------------------------------------
+
+
+def test_a_wrong_confirmation_pushes_nothing_but_keeps_the_backup(repo, tmp_path):
+    add(repo, "20261206000000_add_thing.sql", "create table public.thing (id int);")
+    cli = FakeCli(repo / "supabase" / "migrations")
+    opts = options(repo, tmp_path)
+    with pytest.raises(sp.PushRefused, match="Not confirmed"):
+        sp.cmd_push(cli, opts, ask=lambda q: "yes", say=quiet)
+    assert not cli.pushed() and list(opts.backups.glob("*-before-*"))
+
+
+def test_a_failed_backup_means_no_push(repo, tmp_path):
+    add(repo, "20261206000000_add_thing.sql", "create table public.thing (id int);")
+    cli = FakeCli(repo / "supabase" / "migrations", fail={"db dump"})
+    with pytest.raises(sp.PushRefused, match="Dumping schema.sql failed"):
+        sp.cmd_push(cli, options(repo, tmp_path, confirm_ref=f"push {REF}"), say=quiet)
+    assert not cli.pushed()
+
+
+def test_a_backup_without_transaction_rows_means_no_push(repo, tmp_path):
+    add(repo, "20261206000000_add_thing.sql", "create table public.thing (id int);")
+    cli = FakeCli(repo / "supabase" / "migrations", data="-- empty\n")
+    with pytest.raises(sp.PushRefused, match="no transaction rows"):
+        sp.cmd_push(cli, options(repo, tmp_path, confirm_ref=f"push {REF}"), say=quiet)
+    assert not cli.pushed()
+
+
+def test_a_categorization_rewrite_needs_the_treasurer(repo, tmp_path):
+    add(repo, "20261206000000_fold_lines.sql",
+        "-- update transactions set purpose = 'x' (a comment does not count)\n"
+        "UPDATE public.transactions t SET budget_category = 6 WHERE budget_category = 8;")
+    cli = FakeCli(repo / "supabase" / "migrations")
+    with pytest.raises(sp.PushRefused, match="treasurer"):
+        sp.cmd_push(cli, options(repo, tmp_path, confirm_ref=f"push {REF}"), say=quiet)
+    assert not cli.pushed() and not any(c[:2] == ["db", "dump"] for c in cli.calls)
+
+    approved = options(repo, tmp_path, confirm_ref=f"push {REF}", treasurer_approved=True)
+    approved.now = datetime(2026, 12, 6, 10, 5, tzinfo=timezone.utc)
+    assert sp.cmd_push(cli, approved, say=quiet) == 0 and cli.pushed()
+
+
+def test_a_destructive_migration_needs_the_longer_confirmation(repo, tmp_path):
+    add(repo, "20261206000000_drop_old.sql", "DROP TABLE public.stagingtransactions;")
+    cli = FakeCli(repo / "supabase" / "migrations")
+    with pytest.raises(sp.PushRefused, match=f"push {REF} destructive"):
+        sp.cmd_push(cli, options(repo, tmp_path, confirm_ref=f"push {REF}"), say=quiet)
+    assert not cli.pushed()
+    again = options(repo, tmp_path, confirm_ref=f"push {REF} destructive")
+    again.now = datetime(2026, 12, 6, 10, 5, tzinfo=timezone.utc)  # the refused run's backup is kept
+    assert sp.cmd_push(cli, again, say=quiet) == 0
+
+
+def test_a_badly_named_migration_is_refused(repo, tmp_path):
+    add(repo, "020_add_thing.sql", "create table x (id int);")
+    cli = FakeCli(repo / "supabase" / "migrations")
+    with pytest.raises(sp.PushRefused, match="14-digit timestamp"):
+        sp.cmd_push(cli, options(repo, tmp_path, confirm_ref=f"push {REF}"), say=quiet)
+
+
+def test_confirm_safe_needs_a_pending_push_and_the_word(repo, tmp_path):
+    cli = FakeCli(repo / "supabase" / "migrations")
+    opts = options(repo, tmp_path)
+    with pytest.raises(sp.PushRefused, match="No push is waiting"):
+        sp.cmd_confirm_safe(cli, opts, ask=lambda q: "safe", say=quiet)
+    opts.backups.mkdir()
+    (opts.backups / "PENDING.json").write_text(json.dumps({"migrations": ["x.sql"], "before_backup": "b"}))
+    with pytest.raises(sp.PushRefused, match="LATEST is unchanged"):
+        sp.cmd_confirm_safe(cli, opts, ask=lambda q: "looks ok", say=quiet)
+    assert sp.latest(opts.backups) is None
+
+
+def test_a_backup_folder_is_never_overwritten(repo, tmp_path):
+    cli = FakeCli(repo / "supabase" / "migrations")
+    root = tmp_path / "b"
+    when = datetime(2026, 12, 6, 9, 0, tzinfo=timezone.utc)
+    sp.take_backup(cli, root, "manual", repo_root=repo, now=when)
+    with pytest.raises(sp.PushRefused, match="refusing to overwrite"):
+        sp.take_backup(cli, root, "manual", repo_root=repo, now=when)
+
+
+def test_a_manual_backup_becomes_latest_unless_a_push_is_pending(repo, tmp_path):
+    cli = FakeCli(repo / "supabase" / "migrations")
+    opts = options(repo, tmp_path)
+    sp.cmd_backup(cli, opts, say=quiet)
+    first = sp.latest(opts.backups)
+    assert first and first.endswith("-manual")
+    (opts.backups / "PENDING.json").write_text("{}")
+    opts.now = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
+    sp.cmd_backup(cli, opts, say=quiet)
+    assert sp.latest(opts.backups) == first
+
+
+# --- The SQL check --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("sql, severity", [
+    ("UPDATE transactions SET purpose = 'Merch' WHERE transactionid = 3", "blocked"),
+    ("update public.\"transactions\" as t set budget_category = 2 from x where t.id = x.id", "blocked"),
+    ("ALTER TABLE public.events DROP COLUMN owner", "destructive"),
+    ("TRUNCATE public.event_links", "destructive"),
+    ("DELETE FROM public.members WHERE term_id = 'FA25'", "destructive"),
+    ("ALTER TABLE public.terms ALTER COLUMN dues_rates TYPE jsonb USING dues_rates::jsonb", "destructive"),
+    ("ALTER TABLE public.events DISABLE ROW LEVEL SECURITY", "destructive"),
+    ("GRANT SELECT ON public.transactions TO anon", "destructive"),
+])
+def test_dangerous_sql_is_found(sql, severity):
+    assert severity in {f.severity for f in sp.lint_sql("m.sql", sql)}
+
+
+@pytest.mark.parametrize("sql", [
+    "CREATE TABLE IF NOT EXISTS public.thing (id int PRIMARY KEY)",
+    "ALTER TABLE public.events ADD COLUMN IF NOT EXISTS notes text",
+    "UPDATE public.events SET status = 'done' WHERE event_id = 1",
+    "-- DROP TABLE public.transactions\nCREATE INDEX IF NOT EXISTS i ON public.events (term_id)",
+    "GRANT ALL ON public.thing TO service_role",
+])
+def test_additive_sql_passes(sql):
+    assert sp.lint_sql("m.sql", sql) == []
+
+
+# --- The repo's own setup ------------------------------------------------------------
+
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def test_only_timestamped_new_migrations_are_pushable():
+    """001-019 were applied by hand; putting them here would make db push re-run them (017 included)."""
+    names = [p.name for p in (REPO / "supabase" / "migrations").glob("*.sql")]
+    assert all(sp.MIGRATION_NAME.match(n) for n in names), names
+    hand_applied = {p.read_text() for p in (REPO / "ais_fmd" / "data" / "migrations").glob("*.sql")}
+    assert not any((REPO / "supabase" / "migrations" / n).read_text() in hand_applied for n in names)
+
+
+def test_claude_is_asked_before_a_push_and_denied_the_raw_cli():
+    settings = json.loads((REPO / ".claude" / "settings.json").read_text())
+    ask, deny = settings["permissions"]["ask"], settings["permissions"]["deny"]
+    assert "Bash(.venv/bin/python scripts/prod/supabase_push.py push:*)" in ask
+    assert "Bash(.venv/bin/python scripts/prod/supabase_push.py confirm-safe:*)" in ask
+    for command in ("db push", "db reset", "link", "migration repair"):
+        assert f"Bash(supabase {command}:*)" in deny
+
+
+def test_the_cli_link_is_gitignored():
+    ignored = subprocess.run(
+        ["git", "check-ignore", "-q", "supabase/.temp/project-ref"], cwd=REPO
+    ).returncode == 0
+    assert ignored

@@ -1,0 +1,412 @@
+"""
+Push reviewed backend changes to the LIVE Supabase project, gated and backed up.
+
+    python scripts/prod/supabase_push.py status          # read-only: link check + dry run
+    python scripts/prod/supabase_push.py backup          # a verified backup, nothing else
+    python scripts/prod/supabase_push.py push            # backup -> confirm -> push -> verify
+    python scripts/prod/supabase_push.py confirm-safe    # after checking the live app: new backup becomes LATEST
+
+Merging to `sandbox/mvp-rebuild` deploys the app to production, and this pushes
+schema to the production database. Both are live the moment they happen, so
+every push goes through the same steps, in this order:
+
+  1. The CLI must be linked to the expected project (`EXPECTED_REF`). A push
+     to the wrong project is refused before anything else runs.
+  2. `supabase db push --dry-run` says exactly which files would run. Only
+     files in `supabase/migrations/` can run; nothing else in the repo is
+     ever pushed (see supabase/README.md for why 001-019 are not there).
+  3. Each pending file is read for statements that destroy or rewrite data
+     (DROP, TRUNCATE, DELETE, retyping a column, opening access). Anything
+     that writes a charge's committee or purpose is BLOCKED unless
+     `--treasurer-approved` is passed: stored categorizations are the record.
+  4. A full backup is taken into `supabase-backups/<date>-before-<names>/`
+     (schema, data and roles via `supabase db dump`) and checked to contain
+     real transaction rows. If it fails, nothing is pushed.
+  5. A person types the confirmation (or passes `--confirm-ref`, which Claude
+     does only after the user approves that push in chat). A destructive
+     migration needs a longer confirmation.
+  6. `supabase db push` runs, and a second dry run must show nothing pending.
+  7. The push is recorded as PENDING. Once someone has checked the live app,
+     `confirm-safe` takes a fresh backup and makes it the LATEST known-good
+     copy. Until then LATEST still names the last confirmed backup, and a
+     second push is refused.
+
+Backups are never deleted by this script. They hold member names against
+payment amounts: they live outside the repo (see `backup_root`) and must never
+be committed.
+
+CREDENTIALS. This script never reads, prints or passes the database password.
+Run `supabase login` and `supabase link --project-ref <ref>` yourself, once, in
+your own terminal; the CLI keeps what it needs itself. `supabase db dump`
+needs Docker running.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+MIGRATIONS = REPO_ROOT / "supabase" / "migrations"
+
+# The live project ("FMD Database"). Not a secret -- it is in every API URL --
+# but it is the one thing that must match before anything is pushed.
+EXPECTED_REF = "tcdzceodgsftvfdczjpt"
+
+MIGRATION_NAME = re.compile(r"^(\d{14})_([a-z0-9_]+)\.sql$")
+
+Runner = Callable[[list[str]], subprocess.CompletedProcess]
+Ask = Callable[[str], str]
+
+
+class PushRefused(Exception):
+    """A gate said no. Nothing after it has run."""
+
+
+# --- Where things live --------------------------------------------------------
+
+
+def backup_root(repo_root: Path = REPO_ROOT) -> Path:
+    """
+    `supabase-backups/` beside the main checkout -- the folder the 2026-12-05
+    pre-migration backup is already in. Worktrees resolve to the same place
+    through git's common directory. Override with AIS_FMD_BACKUP_DIR.
+    """
+    override = os.environ.get("AIS_FMD_BACKUP_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    try:
+        common = subprocess.run(
+            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            cwd=repo_root, capture_output=True, text=True, check=True,
+        ).stdout.strip()
+        main_checkout = Path(common).parent
+    except (OSError, subprocess.CalledProcessError):
+        main_checkout = repo_root
+    return main_checkout.parent / "supabase-backups"
+
+
+def linked_ref(repo_root: Path = REPO_ROOT) -> str | None:
+    """The project `supabase link` connected this checkout to, if any."""
+    try:
+        return (repo_root / "supabase" / ".temp" / "project-ref").read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+def local_migrations(directory: Path = MIGRATIONS) -> list[Path]:
+    if not directory.is_dir():
+        return []
+    return sorted(p for p in directory.iterdir() if p.suffix == ".sql")
+
+
+# --- Reading SQL for danger -----------------------------------------------------
+
+
+@dataclass
+class Finding:
+    file: str
+    severity: str  # "blocked" or "destructive"
+    what: str
+    statement: str
+
+
+_CATEGORIZATION = re.compile(
+    r"\bupdate\s+(?:public\.)?\"?transactions\"?\b[^;]*?\bset\b[^;]*?\b(budget_category|purpose)\b",
+    re.IGNORECASE | re.DOTALL,
+)
+_DESTRUCTIVE = [
+    (re.compile(r"\bdrop\s+(table|schema|column|view|function|type|policy|index)\b", re.I), "drops a {0}"),
+    (re.compile(r"\btruncate\b", re.I), "truncates a table"),
+    (re.compile(r"\bdelete\s+from\b", re.I), "deletes rows"),
+    (re.compile(r"\balter\s+column\s+\S+\s+(?:set\s+data\s+)?type\b", re.I), "retypes a column"),
+    (re.compile(r"\bdrop\s+constraint\b", re.I), "drops a constraint"),
+    (re.compile(r"\bdisable\s+row\s+level\s+security\b", re.I), "turns off row level security"),
+    (re.compile(r"\bgrant\b[^;]*\bto\s+(anon|authenticated|public)\b", re.I), "grants access to {0}"),
+]
+
+
+def _strip_comments(sql: str) -> str:
+    sql = re.sub(r"/\*.*?\*/", " ", sql, flags=re.DOTALL)
+    return re.sub(r"--[^\n]*", " ", sql)
+
+
+def lint_sql(name: str, sql: str) -> list[Finding]:
+    """What in this file could lose, rewrite or expose live data. Comments are ignored."""
+    findings: list[Finding] = []
+    for statement in (s.strip() for s in _strip_comments(sql).split(";")):
+        if not statement:
+            continue
+        short = " ".join(statement.split())[:160]
+        match = _CATEGORIZATION.search(statement)
+        if match:
+            findings.append(Finding(
+                name, "blocked",
+                f"rewrites transactions.{match.group(1).lower()} -- stored categorizations are the record",
+                short,
+            ))
+        for pattern, label in _DESTRUCTIVE:
+            hit = pattern.search(statement)
+            if hit:
+                findings.append(Finding(name, "destructive", label.format(*(g.lower() for g in hit.groups())), short))
+    return findings
+
+
+# --- Talking to the CLI ---------------------------------------------------------
+
+
+def default_runner(args: list[str]) -> subprocess.CompletedProcess:
+    """The Supabase CLI, from the repo root. Prompts (a password, say) still reach the terminal."""
+    binary = shutil.which("supabase")
+    command = [binary, *args] if binary else ["npx", "--yes", "supabase@2", *args]
+    return subprocess.run(command, cwd=REPO_ROOT, stdout=subprocess.PIPE, text=True)
+
+
+def _ok(result: subprocess.CompletedProcess, what: str) -> str:
+    output = (result.stdout or "") + (getattr(result, "stderr", None) or "")
+    if result.returncode != 0:
+        raise PushRefused(f"{what} failed (exit {result.returncode}):\n{output.strip()}")
+    return output
+
+
+def check_link(repo_root: Path, expected: str) -> None:
+    ref = linked_ref(repo_root)
+    if ref is None:
+        raise PushRefused(
+            "This checkout is not linked. In your own terminal run:\n"
+            f"    supabase login\n    supabase link --project-ref {expected}"
+        )
+    if ref != expected:
+        raise PushRefused(f"Linked to {ref}, not the live project {expected}. Refusing to touch it.")
+
+
+def pending(run: Runner, migrations: list[Path]) -> tuple[list[Path], str]:
+    """The local files the dry run says would be pushed, and its full output."""
+    output = _ok(run(["db", "push", "--linked", "--dry-run"]), "The dry run")
+    return [p for p in migrations if p.name in output], output
+
+
+# --- Backups ---------------------------------------------------------------------
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _git_head(repo_root: Path) -> str | None:
+    try:
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_root, capture_output=True,
+                              text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def take_backup(run: Runner, root: Path, label: str, *, repo_root: Path = REPO_ROOT,
+                now: datetime | None = None) -> Path:
+    """
+    schema.sql, data.sql and roles.sql via `supabase db dump`, checked, with a
+    manifest. Raises (leaving the half-made folder for inspection) if a dump
+    fails or data.sql holds no transaction rows.
+    """
+    stamp = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%d-%H%M%S")
+    folder = root / f"{stamp}-{label}"
+    if folder.exists():
+        raise PushRefused(f"{folder} already exists; refusing to overwrite a backup.")
+    folder.mkdir(parents=True)
+    for name, extra in (("schema.sql", []), ("data.sql", ["--data-only"]), ("roles.sql", ["--role-only"])):
+        _ok(run(["db", "dump", "--linked", *extra, "-f", str(folder / name)]), f"Dumping {name}")
+        if not (folder / name).is_file():
+            raise PushRefused(f"`supabase db dump` reported success but wrote no {name}.")
+
+    data = (folder / "data.sql").read_text(encoding="utf-8", errors="replace")
+    if not re.search(r'^(COPY|INSERT INTO) "?public"?\."?transactions"?', data, re.MULTILINE):
+        raise PushRefused(
+            f"{folder / 'data.sql'} has no transaction rows -- the backup did not capture the data. "
+            "Nothing was pushed."
+        )
+    manifest = {
+        "taken_at": datetime.now(timezone.utc).isoformat(),
+        "label": label,
+        "project_ref": linked_ref(repo_root),
+        "git_commit": _git_head(repo_root),
+        "files": {p.name: {"bytes": p.stat().st_size, "sha256": _sha256(p)} for p in sorted(folder.glob("*.sql"))},
+        "restore": 'psql "$DB_URL" -f roles.sql && psql "$DB_URL" -f schema.sql && psql "$DB_URL" -f data.sql',
+    }
+    (folder / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return folder
+
+
+def set_latest(root: Path, folder: Path) -> None:
+    """Name the backup someone has confirmed is good."""
+    (root / "LATEST").write_text(folder.name + "\n", encoding="utf-8")
+
+
+def latest(root: Path) -> str | None:
+    try:
+        return (root / "LATEST").read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+# --- The commands -----------------------------------------------------------------
+
+
+@dataclass
+class Options:
+    expected_ref: str = EXPECTED_REF
+    confirm_ref: str | None = None
+    treasurer_approved: bool = False
+    repo_root: Path = REPO_ROOT
+    migrations_dir: Path = MIGRATIONS
+    backups: Path = field(default_factory=backup_root)
+    now: datetime | None = None
+
+
+def _report(findings: list[Finding], say) -> None:
+    for finding in findings:
+        say(f"  [{finding.severity}] {finding.file}: {finding.what}\n      {finding.statement}")
+
+
+def cmd_status(run: Runner, opts: Options, ask: Ask = input, say=print) -> int:
+    check_link(opts.repo_root, opts.expected_ref)
+    files, output = pending(run, local_migrations(opts.migrations_dir))
+    say(output.strip())
+    say(f"\nLinked to {opts.expected_ref}. {len(files)} migration(s) would run: "
+        f"{', '.join(p.name for p in files) or 'none'}.")
+    _report([f for p in files for f in lint_sql(p.name, p.read_text(encoding="utf-8"))], say)
+    say(f"LATEST confirmed backup: {latest(opts.backups) or 'none recorded'}")
+    if (opts.backups / "PENDING.json").exists():
+        say("A push is waiting for confirm-safe.")
+    return 0
+
+
+def cmd_backup(run: Runner, opts: Options, ask: Ask = input, say=print) -> int:
+    check_link(opts.repo_root, opts.expected_ref)
+    folder = take_backup(run, opts.backups, "manual", repo_root=opts.repo_root, now=opts.now)
+    say(f"Backup written and checked: {folder}")
+    if (opts.backups / "PENDING.json").exists():
+        say("A push is waiting for confirm-safe, so LATEST was left as it was.")
+    else:
+        set_latest(opts.backups, folder)
+        say("It is now LATEST.")
+    return 0
+
+
+def cmd_push(run: Runner, opts: Options, ask: Ask = input, say=print) -> int:
+    root = opts.backups
+    if (root / "PENDING.json").exists():
+        raise PushRefused(
+            f"The last push has not been confirmed safe ({root / 'PENDING.json'}). Check the live app, "
+            "then run confirm-safe (or restore from its before-backup) first."
+        )
+    check_link(opts.repo_root, opts.expected_ref)
+    files, output = pending(run, local_migrations(opts.migrations_dir))
+    say(output.strip())
+    if not files:
+        say("Nothing to push.")
+        return 0
+    for path in files:
+        if not MIGRATION_NAME.match(path.name):
+            raise PushRefused(f"{path.name} is not named <14-digit timestamp>_<snake_case>.sql.")
+
+    findings = [f for p in files for f in lint_sql(p.name, p.read_text(encoding="utf-8"))]
+    _report(findings, say)
+    if any(f.severity == "blocked" for f in findings) and not opts.treasurer_approved:
+        raise PushRefused(
+            "A pending migration rewrites stored categorizations. That needs the treasurer's explicit "
+            "approval: rerun with --treasurer-approved once they have said yes."
+        )
+
+    names = "-".join(MIGRATION_NAME.match(p.name).group(2) for p in files)[:80]
+    before = take_backup(run, root, f"before-{names}", repo_root=opts.repo_root, now=opts.now)
+    say(f"Backup written and checked: {before}")
+
+    destructive = any(f.severity == "destructive" for f in findings)
+    expected_answer = f"push {opts.expected_ref}" + (" destructive" if destructive else "")
+    answer = opts.confirm_ref if opts.confirm_ref is not None else ask(
+        f"\nAbout to run {len(files)} migration(s) on the LIVE database.\n"
+        f"Type `{expected_answer}` to continue: "
+    )
+    if (answer or "").strip() != expected_answer:
+        raise PushRefused(f"Not confirmed (expected `{expected_answer}`). Nothing was pushed; the backup is kept.")
+
+    _ok(run(["db", "push", "--linked"]), "The push")
+    still, _ = pending(run, files)
+    if still:
+        raise PushRefused(
+            f"The push ran but {', '.join(p.name for p in still)} still show as pending. "
+            f"Check `supabase migration list`. Backup from before: {before}"
+        )
+    (root / "PENDING.json").write_text(json.dumps({
+        "pushed_at": datetime.now(timezone.utc).isoformat(),
+        "migrations": [p.name for p in files],
+        "before_backup": before.name,
+        "previous_latest": latest(root),
+    }, indent=2), encoding="utf-8")
+    say(
+        f"\nPushed {', '.join(p.name for p in files)}.\n"
+        "Now check the live app. When it works, run:\n"
+        "    python scripts/prod/supabase_push.py confirm-safe\n"
+        f"If it doesn't, restore from {before} (its manifest.json has the commands)."
+    )
+    return 0
+
+
+def cmd_confirm_safe(run: Runner, opts: Options, ask: Ask = input, say=print) -> int:
+    root = opts.backups
+    marker = root / "PENDING.json"
+    if not marker.exists():
+        raise PushRefused("No push is waiting for confirmation.")
+    record = json.loads(marker.read_text(encoding="utf-8"))
+    answer = opts.confirm_ref if opts.confirm_ref is not None else ask(
+        f"Has someone checked the live app after {', '.join(record['migrations'])}? Type `safe`: "
+    )
+    if (answer or "").strip().lower() != "safe":
+        raise PushRefused("Not confirmed. LATEST is unchanged.")
+    check_link(opts.repo_root, opts.expected_ref)
+    label = "after-" + "-".join(
+        (MIGRATION_NAME.match(n).group(2) if MIGRATION_NAME.match(n) else n) for n in record["migrations"]
+    )[:80]
+    after = take_backup(run, root, label, repo_root=opts.repo_root, now=opts.now)
+    set_latest(root, after)
+    marker.rename(after / "push.json")
+    say(f"Confirmed. {after} is now the LATEST known-good backup. "
+        f"The before-backup is kept: {record['before_backup']}")
+    return 0
+
+
+COMMANDS = {"status": cmd_status, "backup": cmd_backup, "push": cmd_push, "confirm-safe": cmd_confirm_safe}
+
+
+def main(argv: list[str] | None = None, run: Runner = default_runner) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("command", choices=list(COMMANDS))
+    parser.add_argument("--confirm-ref",
+                        help="the typed confirmation, for a run the user approved in chat (push / confirm-safe)")
+    parser.add_argument("--treasurer-approved", action="store_true",
+                        help="allow a migration that rewrites transactions.budget_category or purpose")
+    args = parser.parse_args(argv)
+    opts = Options(confirm_ref=args.confirm_ref, treasurer_approved=args.treasurer_approved)
+    try:
+        return COMMANDS[args.command](run, opts)
+    except PushRefused as refusal:
+        print(f"\nREFUSED: {refusal}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
