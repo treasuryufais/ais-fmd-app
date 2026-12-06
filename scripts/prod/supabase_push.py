@@ -210,7 +210,7 @@ def check_link(repo_root: Path, expected: str) -> None:
 
 def pending(run: Runner, migrations: list[Path]) -> tuple[list[Path], str]:
     """The local files the dry run says would be pushed, and its full output."""
-    output = _ok(run(["db", "push", "--linked", "--dry-run"]), "The dry run")
+    output = _ok(run(["db", "push", "--remote", "--dry-run"]), "The dry run")
     return [p for p in migrations if p.name in output], output
 
 
@@ -246,7 +246,7 @@ def take_backup(run: Runner, root: Path, label: str, *, repo_root: Path = REPO_R
         raise PushRefused(f"{folder} already exists; refusing to overwrite a backup.")
     folder.mkdir(parents=True)
     for name, extra in (("schema.sql", []), ("data.sql", ["--data-only"]), ("roles.sql", ["--role-only"])):
-        _ok(run(["db", "dump", "--linked", *extra, "-f", str(folder / name)]), f"Dumping {name}")
+        _ok(run(["db", "dump", "--remote", *extra, "-f", str(folder / name)]), f"Dumping {name}")
         if not (folder / name).is_file():
             raise PushRefused(f"`supabase db dump` reported success but wrote no {name}.")
 
@@ -420,7 +420,7 @@ def cmd_push(run: Runner, opts: Options, ask: Ask = input, say=print) -> int:
     if (answer or "").strip() != expected_answer:
         raise PushRefused(f"Not confirmed (expected `{expected_answer}`). Nothing was pushed; the backup is kept.")
 
-    _ok(run(["db", "push", "--linked"]), "The push")
+    _ok(run(["db", "push", "--remote"]), "The push")
     still, _ = pending(run, files)
     if still:
         raise PushRefused(
