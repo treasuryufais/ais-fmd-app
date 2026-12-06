@@ -36,6 +36,12 @@ def normalize_email(value: object) -> str:
     return str(value or "").strip().lower()
 
 
+LINK_REFUSED = (
+    "{count} charge(s) weren't linked: a VP can link only their committee's charges, to their "
+    "committee's events, and not move a link someone has confirmed. Ask the treasurer."
+)
+
+
 @dataclass
 class UploadReceipt:
     """Result of an atomic statement upload."""
@@ -221,7 +227,7 @@ class Backend(ABC):
     ) -> UpdateResult:
         return self._unsupported("Member alias confirmation")
 
-    # Events (domain/events.py). SQLite only for now: see migrations/016.
+    # Events (domain/events.py): migrations 016, 018 and 019.
     def fetch_events(self, term_id: str | None = None) -> pd.DataFrame:
         return pd.DataFrame()
 
@@ -236,7 +242,17 @@ class Backend(ABC):
     def fetch_event_links(self) -> pd.DataFrame:
         return pd.DataFrame()
 
-    def link_transactions_to_events(self, pairs: list[tuple[int, int]], actor: str) -> UpdateResult:
+    def link_transactions_to_events(
+        self,
+        pairs: list[tuple[int, int]],
+        actor: str,
+        allowed_committee_ids: tuple[int, ...] | None = None,
+    ) -> UpdateResult:
+        """
+        Link each (transaction_id, event_id) as confirmed. None = treasurer; a VP
+        passes their budget lines and may link only their committee's charges to
+        their committee's events, never moving a confirmed link (LINK_REFUSED).
+        """
         return self._unsupported("Linking spending to events")
 
     def unlink_transaction_from_event(

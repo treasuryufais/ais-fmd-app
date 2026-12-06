@@ -35,15 +35,32 @@ fail, which is why no code path is left that could fall back to it.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import json
+from datetime import date, datetime, timezone
 
 import pandas as pd
 
 from .. import settings
+from ..config.categories import current_committee_id
 from ..domain import flags as flags_domain
-from .backend import Backend, TransactionChange, UpdateResult, UploadReceipt, normalize_email
+from .backend import LINK_REFUSED, Backend, TransactionChange, UpdateResult, UploadReceipt, normalize_email
 
 PAGE_SIZE = 1000
+
+def _json_value(value):
+    """A value PostgREST can take as JSON: dates as ISO text, NaN/NaT as null."""
+    if value is None:
+        return None
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()[:10] if not isinstance(value, datetime) else value.isoformat()
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        pass
+    if hasattr(value, "item"):  # numpy scalar
+        return value.item()
+    return value
 
 
 def _require_production() -> None:
@@ -1216,6 +1233,846 @@ class SupabaseBackend(Backend):
                 new_value=str(float(amount)),
             )
             result.updated = 1
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
+    # --- Events and the event planner (migrations 016, 018, 019) --------------
+    #
+    # Mirrors sqlite_backend.py. What SQLite does in one transaction is several
+    # requests here, so each multi-step write is ordered so that a failure
+    # halfway leaves something the treasurer can see and finish by hand, never
+    # a silently lost decision. Committee scope is checked here, server-side,
+    # against stored rows -- never taken from what a page shows.
+    #
+    # Retired budget lines (8, 12-16, 18) still hold stored charges on live
+    # until migration 017 runs, and the pages read them folded into their
+    # committee (data/fold.py). Scope checks fold the same way, so a VP can act
+    # on a charge their page shows them as theirs; stored values are never
+    # rewritten.
+
+    EVENT_FIELDS = (
+        "term_id", "event_date", "title", "start_time", "end_time", "location",
+        "owner", "audience", "status", "committee_id", "attendance",
+        "attendance_source", "description", "source", "calendar_id",
+    )
+
+    def _paged(self, build) -> list[dict]:
+        """Every row of `build()` (a fresh filtered query each call), a page at a time."""
+        rows: list[dict] = []
+        offset = 0
+        while True:
+            batch = build().range(offset, offset + PAGE_SIZE - 1).execute().data or []
+            rows.extend(batch)
+            if len(batch) < PAGE_SIZE:
+                return rows
+            offset += PAGE_SIZE
+
+    def _one(self, table: str, columns: str, **equals) -> dict | None:
+        query = self._admin.table(table).select(columns)
+        for column, value in equals.items():
+            query = query.eq(column, value)
+        response = query.maybe_single().execute()
+        return response.data if response is not None else None
+
+    @staticmethod
+    def _in_scope(budget_category, allowed: set[int] | None) -> bool:
+        """None = treasurer. A retired line counts as the committee it folds into."""
+        if allowed is None:
+            return True
+        folded = current_committee_id(budget_category)
+        return folded is not None and folded in allowed
+
+    def fetch_events(self, term_id: str | None = None) -> pd.DataFrame:
+        def build():
+            query = self._admin.table("events").select("*")
+            if term_id:
+                query = query.eq("term_id", term_id)
+            return query.order("event_date").order("start_time").order("event_id")
+
+        return pd.DataFrame(self._paged(build))
+
+    def sync_events(self, events: list[dict], actor: str) -> UpdateResult:
+        """
+        Add new events and update known ones, matched on external_key. Never
+        deletes; attendance already recorded is kept when the incoming row has
+        none (sqlite_backend.py's COALESCE, done here before the upsert because
+        a PostgREST upsert overwrites every column it is sent).
+
+        `events.term_id` references `terms`, and one unknown term would make
+        Postgres refuse the whole batch. Rows for a term that is not set up are
+        skipped and named in `error`, so the treasurer adds the term and syncs
+        again; the rest are stored.
+        """
+        result = UpdateResult()
+        if not events:
+            return result
+        try:
+            existing = {
+                row["external_key"]: row
+                for row in self._paged(
+                    lambda: self._admin.table("events")
+                    .select("external_key,attendance,attendance_source")
+                    .order("event_id")
+                )
+            }
+            terms = {str(row.get("TermID")) for row in self._paged(
+                lambda: self._admin.table("terms").select("TermID").order("TermID")
+            )}
+
+            rows: dict[str, dict] = {}
+            missing_terms: dict[str, int] = {}
+            for event in events:
+                term = event.get("term_id")
+                if term is not None and str(term) not in terms:
+                    missing_terms[str(term)] = missing_terms.get(str(term), 0) + 1
+                    continue
+                row = {"external_key": event["external_key"]}
+                for column in self.EVENT_FIELDS:
+                    row[column] = _json_value(event.get(column))
+                before = existing.get(event["external_key"])
+                if before is not None and row["attendance"] is None:
+                    row["attendance"] = before.get("attendance")
+                    row["attendance_source"] = before.get("attendance_source")
+                elif before is not None and row["attendance_source"] is None:
+                    row["attendance_source"] = before.get("attendance_source")
+                row["synced_by"] = actor
+                row["synced_at"] = _now()
+                rows[row["external_key"]] = row  # the last copy of a repeated key wins, as in SQLite
+
+            if rows:
+                self._admin.table("events").upsert(
+                    list(rows.values()), on_conflict="external_key"
+                ).execute()
+            keys = set(rows)
+            result.updated = len(keys - set(existing))
+            result.unchanged = len(keys & set(existing))
+            if missing_terms:
+                named = ", ".join(f"{term} ({count})" for term, count in sorted(missing_terms.items()))
+                result.error = (
+                    f"{sum(missing_terms.values())} event(s) were skipped because their term is not set up: "
+                    f"{named}. Add the term on the Treasury page, then sync again."
+                )
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
+    def set_event_attendance(
+        self, event_id: int, attendance: int | None, source: str, actor: str
+    ) -> UpdateResult:
+        result = UpdateResult()
+        try:
+            response = self._admin.table("events").update(
+                {
+                    "attendance": None if attendance is None else int(attendance),
+                    "attendance_source": source if attendance is not None else None,
+                }
+            ).eq("event_id", int(event_id)).execute()
+            result.updated = len(response.data or [])
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
+    def fetch_event_links(self) -> pd.DataFrame:
+        return pd.DataFrame(self._paged(
+            lambda: self._admin.table("event_links").select("*").order("linked_at").order("transaction_id")
+        ))
+
+    def _write_confirmed_link(self, transaction_id: int, event_id: int, actor: str) -> None:
+        """Insert or replace one charge's link as confirmed by `actor`."""
+        now = _now()
+        self._admin.table("event_links").upsert(
+            {
+                "transaction_id": int(transaction_id),
+                "event_id": int(event_id),
+                "linked_by": actor,
+                "linked_at": now,
+                "status": "confirmed",
+                "confidence": None,
+                "reason": None,
+                "confirmed_by": actor,
+                "confirmed_at": now,
+            },
+            on_conflict="transaction_id",
+        ).execute()
+
+    def _linked_title(self, transaction_id: int) -> str | None:
+        link = self._one("event_links", "event_id", transaction_id=int(transaction_id))
+        if link is None:
+            return None
+        event = self._one("events", "title", event_id=int(link["event_id"]))
+        return event.get("title") if event else None
+
+    def link_transactions_to_events(
+        self,
+        pairs: list[tuple[int, int]],
+        actor: str,
+        allowed_committee_ids: tuple[int, ...] | None = None,
+    ) -> UpdateResult:
+        """
+        Record that each (transaction_id, event_id) paid for that event, as
+        confirmed. `allowed_committee_ids` None = treasurer. A VP passes their
+        budget lines, and a pair is refused (listed in `failed`) unless the
+        charge is on those lines, the event is their committee's, and the
+        charge is not already confirmed on an event -- moving a confirmed link
+        is the treasurer's call.
+        """
+        result = UpdateResult()
+        allowed = None if allowed_committee_ids is None else {int(i) for i in allowed_committee_ids}
+        refused = 0
+        try:
+            for transaction_id, event_id in pairs:
+                event = self._one("events", "title,event_date,committee_id", event_id=int(event_id))
+                if event is None:
+                    result.failed.append(int(transaction_id))
+                    continue
+                link = self._one("event_links", "event_id,status", transaction_id=int(transaction_id))
+                if allowed is not None:
+                    charge = self._one("transactions", "budget_category", transactionid=int(transaction_id))
+                    if (
+                        charge is None
+                        or not self._in_scope(charge.get("budget_category"), allowed)
+                        or event.get("committee_id") is None
+                        or int(event["committee_id"]) not in allowed
+                        or (link is not None and link.get("status") == "confirmed")
+                    ):
+                        result.failed.append(int(transaction_id))
+                        refused += 1
+                        continue
+                before = None
+                if link is not None:
+                    old = self._one("events", "title", event_id=int(link["event_id"]))
+                    before = old.get("title") if old else None
+                self._write_confirmed_link(int(transaction_id), int(event_id), actor)
+                self._audit(
+                    transaction_id=int(transaction_id), action="event_link", actor=actor, field="event",
+                    old_value=before, new_value=f"{event['title']} ({event['event_date']})",
+                )
+                result.updated += 1
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+            return result
+        if refused:
+            result.error = LINK_REFUSED.format(count=refused)
+        return result
+
+    def unlink_transaction_from_event(
+        self, transaction_id: int, actor: str, reason: str = ""
+    ) -> UpdateResult:
+        result = UpdateResult()
+        why = (reason or "").strip()[:200]
+        try:
+            link = self._one("event_links", "event_id", transaction_id=int(transaction_id))
+            if link is None:
+                result.unchanged = 1
+                return result
+            event = self._one("events", "title", event_id=int(link["event_id"]))
+            self._admin.table("event_links").delete().eq("transaction_id", int(transaction_id)).execute()
+            self._audit(
+                transaction_id=int(transaction_id), action="event_link", actor=actor, field="event",
+                old_value=event.get("title") if event else None,
+                new_value=f"unlinked: {why}" if why else None,
+            )
+            result.updated = 1
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
+    def _rows_in(self, table: str, columns: str, column: str, values: list[int], **equals) -> list[dict]:
+        """Rows whose `column` is in `values`, asked in chunks so the URL stays short."""
+        rows: list[dict] = []
+        for start in range(0, len(values), 200):
+            chunk = values[start:start + 200]
+
+            def build(chunk=chunk):
+                query = self._admin.table(table).select(columns).in_(column, chunk)
+                for name, value in equals.items():
+                    query = query.is_(name, "null") if value is None else query.eq(name, value)
+                return query.order(column)
+
+            rows.extend(self._paged(build))
+        return rows
+
+    def record_inferred_links(self, links: list[dict], actor: str) -> UpdateResult:
+        """
+        Store rule-matched links as 'inferred'. A charge that already has any
+        link keeps it, an active rejection blocks its pair, and a link to an
+        unknown event is skipped -- as sqlite_backend.py. The insert also
+        ignores duplicates, so a link written meanwhile is never overwritten.
+        """
+        result = UpdateResult()
+        if not links:
+            return result
+        try:
+            transaction_ids = sorted({int(link["transaction_id"]) for link in links})
+            event_ids = sorted({int(link["event_id"]) for link in links})
+            known_events = {int(r["event_id"]) for r in self._rows_in("events", "event_id", "event_id", event_ids)}
+            linked = {
+                int(r["transaction_id"])
+                for r in self._rows_in("event_links", "transaction_id", "transaction_id", transaction_ids)
+            }
+            rejected = {
+                (int(r["transaction_id"]), int(r["event_id"]))
+                for r in self._rows_in(
+                    "event_link_rejections", "transaction_id,event_id", "transaction_id", transaction_ids,
+                    cleared_at=None,
+                )
+            }
+            rows: list[dict] = []
+            for link in links:
+                tid, eid = int(link["transaction_id"]), int(link["event_id"])
+                if tid in linked or eid not in known_events or (tid, eid) in rejected:
+                    result.unchanged += 1
+                    continue
+                confidence = link.get("confidence")
+                rows.append({
+                    "transaction_id": tid,
+                    "event_id": eid,
+                    "linked_by": actor,
+                    "status": "inferred",
+                    "confidence": None if confidence is None else round(min(max(float(confidence), 0.0), 1.0), 3),
+                    "reason": link.get("reason"),
+                })
+                linked.add(tid)  # a later link for the same charge in this batch is skipped
+            for start in range(0, len(rows), 500):
+                self._admin.table("event_links").upsert(
+                    rows[start:start + 500], on_conflict="transaction_id", ignore_duplicates=True
+                ).execute()
+            result.updated = len(rows)
+            self._audit(
+                transaction_id=None, action="event_link", actor=actor,
+                field="inferred links", old_value=None, new_value=f"{result.updated} added",
+            )
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
+    def _scoped_link(self, transaction_id: int, allowed: set[int] | None) -> dict | None:
+        """The link with its event and charge, if it exists and (for a VP) the charge is on their lines."""
+        link = self._one("event_links", "transaction_id,event_id,status", transaction_id=int(transaction_id))
+        if link is None:
+            return None
+        event = self._one("events", "title,event_date", event_id=int(link["event_id"]))
+        charge = self._one("transactions", "budget_category,amount", transactionid=int(transaction_id))
+        if event is None or charge is None:
+            return None
+        if not self._in_scope(charge.get("budget_category"), allowed):
+            return None
+        return {**link, **event, **charge}
+
+    def confirm_event_links(
+        self, transaction_ids: list[int], allowed_committee_ids: tuple[int, ...] | None, actor: str
+    ) -> UpdateResult:
+        result = UpdateResult()
+        allowed = None if allowed_committee_ids is None else {int(i) for i in allowed_committee_ids}
+        confirmed_total = 0.0
+        try:
+            for transaction_id in transaction_ids:
+                row = self._scoped_link(transaction_id, allowed)
+                if row is None:
+                    result.failed.append(int(transaction_id))
+                    continue
+                if row.get("status") == "confirmed":
+                    result.unchanged += 1
+                    continue
+                self._admin.table("event_links").update(
+                    {"status": "confirmed", "confirmed_by": actor, "confirmed_at": _now()}
+                ).eq("transaction_id", int(transaction_id)).execute()
+                self._audit(
+                    transaction_id=int(transaction_id), action="event_link", actor=actor, field="event",
+                    old_value="inferred", new_value=f"confirmed: {row['title']} ({row['event_date']})",
+                )
+                confirmed_total += abs(float(row.get("amount") or 0))
+                result.updated += 1
+            if len(transaction_ids) > 1 and result.updated:
+                self._audit(
+                    transaction_id=None, action="event_link", actor=actor, field="bulk confirm",
+                    new_value=f"bulk confirm: {result.updated} links, ${confirmed_total:,.2f}",
+                )
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
+    def dispute_event_link(
+        self, transaction_id: int, allowed_committee_ids: tuple[int, ...], note: str, actor: str
+    ) -> UpdateResult:
+        """
+        Remove the link and open a flag for the treasurer with the VP's reason.
+
+        Ordered rejection, then flag, then the delete: if a step fails, the
+        treasurer at worst sees a flag on a charge that is still linked, never a
+        link that vanished with no flag saying why.
+        """
+        result = UpdateResult()
+        cleaned, problem = flags_domain.clean_note(note)
+        if problem:
+            result.error = problem
+            return result
+        allowed = {int(i) for i in allowed_committee_ids}
+        try:
+            row = self._scoped_link(transaction_id, allowed)
+            if row is None:
+                result.error = "That charge is not linked to one of your committee's events."
+                return result
+            tid, eid = int(transaction_id), int(row["event_id"])
+            self._admin.table("event_link_rejections").upsert(
+                {
+                    "transaction_id": tid, "event_id": eid, "rejected_by": actor, "reason": cleaned,
+                    "rejected_at": _now(), "cleared_at": None, "cleared_by": None,
+                },
+                on_conflict="transaction_id,event_id",
+            ).execute()
+            flag_note = f"Disputed link to {row['title']} ({row['event_date']}): {cleaned}"[:500]
+            open_flag = (
+                self._admin.table("transaction_flags").select("flag_id")
+                .eq("transaction_id", tid).eq("status", flags_domain.OPEN).execute()
+            )
+            if not open_flag.data:
+                self._admin.table("transaction_flags").insert(
+                    {
+                        "transaction_id": tid,
+                        "booked_to_committee_id": int(row["budget_category"]),
+                        "flagged_by": actor,
+                        "note": flag_note,
+                        "status": flags_domain.OPEN,
+                        "kind": "event_link",
+                        "event_id": eid,
+                    }
+                ).execute()
+            self._admin.table("event_links").delete().eq("transaction_id", tid).execute()
+            self._audit(
+                transaction_id=tid, action="event_link", actor=actor, field="event",
+                old_value=f"{row['title']} ({row['event_date']})", new_value="disputed",
+            )
+            if not open_flag.data:
+                self._audit(
+                    transaction_id=tid, action="flag", actor=actor,
+                    field="disputed event link", new_value=flag_note[:120],
+                )
+            result.updated = 1
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
+    def load_link_rejections(self) -> pd.DataFrame:
+        return pd.DataFrame(self._paged(
+            lambda: self._admin.table("event_link_rejections")
+            .select("transaction_id,event_id,rejected_by,reason,rejected_at")
+            .is_("cleared_at", "null")
+            .order("rejected_at")
+        ))
+
+    def load_link_history(self, transaction_id: int) -> pd.DataFrame:
+        response = (
+            self._admin.table("transaction_audit")
+            .select("changed_at,actor,field,old_value,new_value")
+            .eq("transaction_id", int(transaction_id))
+            .eq("action", "event_link")
+            .order("audit_id", desc=True)
+            .execute()
+        )
+        return pd.DataFrame(response.data or [], columns=["changed_at", "actor", "field", "old_value", "new_value"])
+
+    def resolve_event_dispute(
+        self, flag_id: int, verdict: str, actor: str, *, event_id: int | None = None, note: str = ""
+    ) -> UpdateResult:
+        """
+        "restore", "relink" or "leave", as sqlite_backend.py. The link is
+        written and the rejection cleared before the flag closes, so a failure
+        halfway leaves the flag open to decide again.
+        """
+        result = UpdateResult()
+        if verdict not in ("restore", "relink", "leave"):
+            result.error = f"Unknown verdict {verdict!r}."
+            return result
+        reply = (note or "").strip() or None
+        default_reply = {
+            "restore": "Link restored.", "relink": "Linked to another event.", "leave": "Left unlinked.",
+        }
+        try:
+            flag = self._one("transaction_flags", "status,transaction_id,kind,event_id", flag_id=int(flag_id))
+            if flag is None:
+                result.error = f"Flag {flag_id} does not exist."
+                return result
+            if flag.get("kind") != "event_link":
+                result.error = "That flag is not a disputed event link."
+                return result
+            if flag.get("status") != flags_domain.OPEN:
+                result.unchanged = 1
+                return result
+            transaction_id = int(flag["transaction_id"])
+            target = None
+            if verdict == "restore":
+                target = flag.get("event_id")
+                if target is None:
+                    result.error = "That dispute does not record which event it pointed to."
+                    return result
+            elif verdict == "relink":
+                target = event_id
+                if target is None:
+                    result.error = "Choose the event to link it to."
+                    return result
+            if target is not None:
+                event = self._one("events", "title,event_date", event_id=int(target))
+                if event is None:
+                    result.error = "That event does not exist."
+                    return result
+                before = self._linked_title(transaction_id)
+                self._write_confirmed_link(transaction_id, int(target), actor)
+                self._audit(
+                    transaction_id=transaction_id, action="event_link", actor=actor, field="event",
+                    old_value=before or "disputed",
+                    new_value=f"{verdict}: {event['title']} ({event['event_date']})",
+                )
+            else:
+                self._audit(
+                    transaction_id=transaction_id, action="event_link", actor=actor, field="event",
+                    old_value="disputed", new_value="left unlinked",
+                )
+            if verdict == "restore":
+                self._admin.table("event_link_rejections").update(
+                    {"cleared_at": _now(), "cleared_by": actor}
+                ).eq("transaction_id", transaction_id).eq("event_id", int(target)).is_("cleared_at", "null").execute()
+            self._admin.table("transaction_flags").update(
+                {
+                    "status": "resolved",
+                    "resolved_at": _now(),
+                    "resolved_by": actor,
+                    "resolution_note": reply or default_reply[verdict],
+                }
+            ).eq("flag_id", int(flag_id)).eq("status", flags_domain.OPEN).execute()
+            self._audit(
+                transaction_id=transaction_id, action="flag_resolved", actor=actor,
+                field=f"flag {flag_id}", old_value=flags_domain.OPEN, new_value=f"resolved ({verdict})",
+            )
+            result.updated = 1
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
+    # --- Planned events (018, 019) ---------------------------------------------
+
+    def fetch_planned_events(
+        self, committee_ids: tuple[int, ...] | None = None, semester: str | None = None
+    ) -> pd.DataFrame:
+        if committee_ids is not None and not committee_ids:
+            return pd.DataFrame()
+        frame = pd.DataFrame(
+            self._paged(lambda: self._scoped("planned_events", committee_ids, semester).order("planned_event_id"))
+        )
+        if frame.empty:
+            return frame
+        # committee, dated before undated, then date and title -- matching sqlite_backend.py.
+        frame["_undated"] = frame["event_date"].isna()
+        return (
+            frame.sort_values(["committee_id", "_undated", "event_date", "title"], kind="stable")
+            .drop(columns="_undated")
+            .reset_index(drop=True)
+        )
+
+    @staticmethod
+    def _planned_row(event: dict) -> tuple[dict | None, str | None]:
+        """
+        One planned event's columns, typed and inside 018/019's CHECKs, or an
+        error. Title and text are trimmed to their limits (as SQLite trims the
+        title); an empty title or a negative number is refused instead, because
+        guessing a value there would change the plan.
+        """
+        def blank(value) -> bool:
+            return value is None or (isinstance(value, float) and pd.isna(value)) or str(value).strip() in ("", "NaT", "nan", "None")
+
+        def text(key: str, limit: int | None = None) -> str | None:
+            value = event.get(key)
+            if blank(value):
+                return None
+            value = str(value).strip()
+            return value[:limit] if limit else value
+
+        def number(key: str, *, default: float | None = None) -> float | None:
+            value = event.get(key)
+            return default if blank(value) else round(float(value), 2)
+
+        title = text("title", 120)
+        if not title:
+            return None, "A planned event needs a title."
+        estimated = number("estimated_cost", default=0.0)
+        fixed, per_head = number("fixed_cost"), number("per_head_cost")
+        if any(v is not None and v < 0 for v in (estimated, fixed, per_head)):
+            return None, "Costs can't be negative."
+        attendance = event.get("expected_attendance")
+        attendance = None if blank(attendance) else int(attendance)
+        if attendance is not None and attendance < 0:
+            return None, "Expected attendance can't be negative."
+        when = event.get("event_date")
+        source = text("source") or "manual"
+        return {
+            "event_date": None if blank(when) else str(when)[:10],
+            "title": title,
+            "kind": text("kind"),
+            "estimated_cost": estimated,
+            "expected_attendance": attendance,
+            "note": text("note", 200),
+            "start_time": text("start_time"),
+            "end_time": text("end_time"),
+            "location": text("location", 120),
+            "fixed_cost": fixed,
+            "per_head_cost": per_head,
+            "source": source if source in ("manual", "suggested") else "manual",
+            "suggestion_key": text("suggestion_key"),
+        }, None
+
+    def replace_planned_events(
+        self,
+        committee_id: int,
+        semester: str,
+        events: list[dict],
+        allowed_committee_ids: tuple[int, ...],
+        actor: str,
+    ) -> UpdateResult:
+        """
+        Delete the old plan, then insert the new one. Every row is checked
+        first, so a bad row refuses the save before anything is deleted. Not
+        atomic otherwise: an insert that fails leaves the plan empty until the
+        VP saves again, as replace_plan_lines.
+        """
+        result = UpdateResult()
+        if int(committee_id) not in {int(i) for i in allowed_committee_ids}:
+            result.error = "You can only plan for your own committee."
+            return result
+        rows = []
+        for event in events:
+            row, problem = self._planned_row(event)
+            if problem:
+                result.error = problem
+                return result
+            rows.append({"committee_id": int(committee_id), "semester": semester, **row, "updated_by": actor})
+        try:
+            old = (
+                self._admin.table("planned_events").select("planned_event_id")
+                .eq("committee_id", int(committee_id)).eq("semester", semester).execute()
+            )
+            old_ids = [r["planned_event_id"] for r in (old.data or [])]
+            if old_ids:
+                self._admin.table("planned_events").delete().in_("planned_event_id", old_ids).execute()
+            if rows:
+                self._admin.table("planned_events").insert(rows).execute()
+            self._audit(
+                transaction_id=None, action="event plan", actor=actor,
+                field=f"committee {int(committee_id)} / {semester}",
+                old_value=f"{len(old_ids)} event(s)", new_value=f"{len(rows)} event(s)",
+            )
+            result.updated = len(rows) or 1
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
+    def save_planned_event(
+        self,
+        committee_id: int,
+        semester: str,
+        event: dict,
+        allowed_committee_ids: tuple[int, ...],
+        actor: str,
+    ) -> tuple[UpdateResult, int | None]:
+        result = UpdateResult()
+        if int(committee_id) not in {int(i) for i in allowed_committee_ids}:
+            result.error = "You can only plan for your own committee."
+            return result, None
+        planned_id = event.get("planned_event_id")
+        try:
+            if planned_id is None:
+                row, problem = self._planned_row(event)
+                if problem:
+                    result.error = problem
+                    return result, None
+                response = self._admin.table("planned_events").insert(
+                    {"committee_id": int(committee_id), "semester": semester, **row, "updated_by": actor}
+                ).execute()
+                new_id = int((response.data or [{}])[0]["planned_event_id"])
+                old_value, new_value = None, row["title"]
+            else:
+                before = (
+                    self._admin.table("planned_events").select("*")
+                    .eq("planned_event_id", int(planned_id))
+                    .eq("committee_id", int(committee_id))
+                    .eq("semester", semester)
+                    .maybe_single().execute()
+                )
+                before = before.data if before is not None else None
+                if before is None:
+                    result.error = "That planned event is not in your committee's plan."
+                    return result, None
+                # A partial dict (a drag sends only the new date) changes only those fields.
+                row, problem = self._planned_row({**before, **event})
+                if problem:
+                    result.error = problem
+                    return result, None
+                self._admin.table("planned_events").update(
+                    {**row, "updated_by": actor, "updated_at": _now()}
+                ).eq("planned_event_id", int(planned_id)).eq("committee_id", int(committee_id)).execute()
+                new_id = int(planned_id)
+                old_value = f"{before.get('title')} ({before.get('event_date')})"
+                new_value = f"{row['title']} ({row['event_date']})"
+            self._audit(
+                transaction_id=None, action="event plan", actor=actor,
+                field=f"committee {int(committee_id)} / {semester}",
+                old_value=old_value, new_value=new_value,
+            )
+            result.updated = 1
+            return result, new_id
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+            return result, None
+
+    def delete_planned_event(
+        self, planned_event_id: int, allowed_committee_ids: tuple[int, ...], actor: str
+    ) -> UpdateResult:
+        result = UpdateResult()
+        allowed = [int(i) for i in allowed_committee_ids]
+        if not allowed:
+            result.error = "You can only plan for your own committee."
+            return result
+        try:
+            found = (
+                self._admin.table("planned_events").select("committee_id,semester,title")
+                .eq("planned_event_id", int(planned_event_id)).in_("committee_id", allowed).execute()
+            )
+            if not found.data:
+                result.error = "That planned event is not in your committee's plan."
+                return result
+            row = found.data[0]
+            self._admin.table("planned_events").delete().eq(
+                "planned_event_id", int(planned_event_id)
+            ).in_("committee_id", allowed).execute()
+            self._audit(
+                transaction_id=None, action="event plan", actor=actor,
+                field=f"committee {row['committee_id']} / {row['semester']}",
+                old_value=str(row["title"]), new_value=None,
+            )
+            result.updated = 1
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
+    def fetch_event_plan_settings(self, committee_id: int, semester: str) -> dict:
+        row = self._one(
+            "event_plan_settings", "budget_share,dismissed_keys",
+            committee_id=int(committee_id), semester=semester,
+        )
+        if row is None:
+            return {"budget_share": 0.8, "dismissed_keys": []}
+        keys = row.get("dismissed_keys")
+        if isinstance(keys, str):  # jsonb normally arrives parsed; tolerate a JSON string
+            try:
+                keys = json.loads(keys) if keys else []
+            except ValueError:
+                keys = []
+        return {
+            "budget_share": float(row.get("budget_share") if row.get("budget_share") is not None else 0.8),
+            "dismissed_keys": [str(k) for k in keys] if isinstance(keys, list) else [],
+        }
+
+    def save_event_plan_settings(
+        self,
+        committee_id: int,
+        semester: str,
+        settings: dict,
+        allowed_committee_ids: tuple[int, ...],
+        actor: str,
+    ) -> UpdateResult:
+        result = UpdateResult()
+        if int(committee_id) not in {int(i) for i in allowed_committee_ids}:
+            result.error = "You can only plan for your own committee."
+            return result
+        share = float(settings.get("budget_share", 0.8))
+        if not 0.0 <= share <= 1.0:
+            result.error = "The share of budget for planned events must be between 0% and 100%."
+            return result
+        try:
+            self._admin.table("event_plan_settings").upsert(
+                {
+                    "committee_id": int(committee_id),
+                    "semester": semester,
+                    "budget_share": round(share, 3),
+                    # jsonb: sent as a list, not a JSON string, or it is stored as one string value.
+                    "dismissed_keys": sorted({str(k) for k in settings.get("dismissed_keys") or []}),
+                    "updated_by": actor,
+                    "updated_at": _now(),
+                },
+                on_conflict="committee_id,semester",
+            ).execute()
+            result.updated = 1
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
+    def fetch_game_schedule(self, semester: str) -> pd.DataFrame:
+        columns = ["semester", "game_date", "opponent", "venue", "sport", "note", "source", "fetched_at", "updated_by"]
+        response = (
+            self._admin.table("game_schedule").select(",".join(columns))
+            .eq("semester", semester).order("game_date").order("opponent").execute()  # ascending puts NULL (TBA) last, as SQLite
+        )
+        return pd.DataFrame(response.data or [], columns=columns)
+
+    def save_game_schedule(self, semester: str, rows: list[dict], actor: str) -> UpdateResult:
+        """Replace the semester's games, cleaned as sqlite_backend.py cleans them."""
+        result = UpdateResult()
+        clean: dict[tuple[str, str], dict] = {}
+        for row in rows:
+            opponent = " ".join(str(row.get("opponent") or "").split())[:60]
+            venue = str(row.get("venue") or "home").lower()
+            if not opponent or opponent.lower() in ("nan", "none"):
+                continue
+            if venue not in ("home", "away", "neutral"):
+                result.error = f"{opponent}: venue must be home, away or neutral."
+                return result
+            when = row.get("game_date")
+            when = None if when is None or str(when).strip() in ("", "NaT", "nan", "None") else str(when)[:10]
+            sport = str(row.get("sport") or "football").lower()
+            note = row.get("note")
+            note = None if note is None or str(note).strip() in ("", "nan", "None") else str(note)[:200]
+            source = str(row.get("source") or "manual")
+            clean[(opponent, sport)] = {
+                "semester": semester, "game_date": when, "opponent": opponent, "venue": venue,
+                "sport": sport, "note": note,
+                "source": source if source in ("ai", "manual", "seed") else "manual",
+                "updated_by": actor,
+            }
+        try:
+            self._admin.table("game_schedule").delete().eq("semester", semester).execute()
+            if clean:
+                self._admin.table("game_schedule").insert(list(clean.values())).execute()
+            result.updated = len(clean)
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
+    def fetch_event_ideas(self, committee_id: int, season: str) -> pd.DataFrame:
+        columns = ["committee_id", "season", "idea", "done", "source"]
+        response = (
+            self._admin.table("event_ideas").select(",".join(columns))
+            .eq("committee_id", int(committee_id)).eq("season", season).execute()
+            # No order: SQLite reads these in rowid (sheet) order, and Postgres has no
+            # rowid; a freshly replaced list comes back in insertion order.
+        )
+        return pd.DataFrame(response.data or [], columns=columns)
+
+    def replace_event_ideas(self, committee_id: int, season: str, rows: list[dict], actor: str) -> UpdateResult:
+        result = UpdateResult()
+        ideas: dict[str, dict] = {}
+        for r in rows:
+            idea = str(r.get("idea") or "").strip()
+            if not idea:
+                continue
+            ideas[idea[:200]] = {  # the primary key includes the idea, so a repeat replaces (as INSERT OR REPLACE)
+                "committee_id": int(committee_id), "season": season, "idea": idea[:200],
+                "done": bool(r.get("done")), "source": str(r.get("source") or "seed"),
+            }
+        try:
+            self._admin.table("event_ideas").delete().eq("committee_id", int(committee_id)).eq("season", season).execute()
+            if ideas:
+                self._admin.table("event_ideas").insert(list(ideas.values())).execute()
+            result.updated = len(rows)
         except Exception as exc:  # noqa: BLE001
             result.error = f"{type(exc).__name__}: {exc}"
         return result

@@ -20,6 +20,7 @@ import pandas as pd
 import streamlit as st
 
 from ais_fmd import auth
+from ais_fmd.config import vp_committees
 from ais_fmd.config.categories import (
     committee_dropdown_options,
     committee_label,
@@ -289,7 +290,14 @@ with status_column:
         st.caption("No changes staged.")
 
 if save_clicked and confirmations:
-    linked = repo.link_transactions_to_events(confirmations, identity.email)
+    linked = repo.link_transactions_to_events(
+        confirmations,
+        identity.email,
+        # None = the treasurer; anyone else only their own lines (none, if not a VP).
+        None if can_edit else (
+            tuple(vp_committees.budget_ids_for(identity.committee_id)) if identity.committee_scoped else ()
+        ),
+    )
     if linked.error:
         shell.error_state("Could not confirm event matches", linked.error)
     elif not changes:
