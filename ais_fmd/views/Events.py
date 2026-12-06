@@ -73,6 +73,10 @@ committee_names = dict(zip(committees["CommitteeID"].astype(int), committees["Co
 # Money comes only from transactions this identity may see. For a VP that is
 # their own committee's rows, picked before anything else touches them.
 my_ids = set(vp_committees.budget_ids_for(identity.committee_id)) if scoped else None
+# What the backend lets this identity link: None (the treasurer) or a VP's own
+# lines. The backend checks every pair against stored rows, so editing the
+# page's widgets cannot link another committee's charge.
+link_scope = None if can_edit else tuple(sorted(my_ids or ()))
 money = bundle.transactions
 if scoped:
     money = money[pd.to_numeric(money["budget_category"], errors="coerce").isin(my_ids)]
@@ -370,7 +374,7 @@ def _event_panel(event_id: int) -> None:
                 key=f"events_move_{event_id}_{tid}", label_visibility="collapsed",
             )
             if target is not None:
-                result = repo.link_transactions_to_events([(tid, int(target))], identity.email)
+                result = repo.link_transactions_to_events([(tid, int(target))], identity.email, link_scope)
                 if result.error:
                     shell.notify("warning", result.error)
                 else:
@@ -392,7 +396,7 @@ def _event_panel(event_id: int) -> None:
             cells[2].write(format_currency(-float(row["amount"])))
             cells[3].caption(s.confidence, help=s.reason)
             if can_add and cells[4].button("Link", key=f"events_suggest_{event_id}_{s.transaction_id}"):
-                repo.link_transactions_to_events([(s.transaction_id, event_id)], identity.email)
+                repo.link_transactions_to_events([(s.transaction_id, event_id)], identity.email, link_scope)
                 _changed("Linked.")
         if not can_add:
             shell.say("The treasurer confirms these.", caption=True)
@@ -415,7 +419,7 @@ def _event_panel(event_id: int) -> None:
                   "event yet. To move or unlink a purchase, ask the treasurer."),
         )
         if st.button("Link purchase", disabled=choice is None, key=f"events_add_go_{event_id}"):
-            repo.link_transactions_to_events([(int(choice), event_id)], identity.email)
+            repo.link_transactions_to_events([(int(choice), event_id)], identity.email, link_scope)
             _changed("Linked.")
 
 
@@ -585,7 +589,7 @@ else:
         chosen = edited[edited["Link"] | moved]
         if st.button(f"Link {len(chosen)} purchase(s)", type="primary", disabled=chosen.empty, key="events_link"):
             result = repo.link_transactions_to_events(
-                list(zip(chosen["_transaction"].astype(int), chosen["Event"].astype(int))), identity.email
+                list(zip(chosen["_transaction"].astype(int), chosen["Event"].astype(int))), identity.email, link_scope
             )
             if result.error:
                 shell.notify("error", result.error)
