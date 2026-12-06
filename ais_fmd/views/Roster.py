@@ -7,7 +7,6 @@ import streamlit as st
 
 from ais_fmd import auth
 from ais_fmd.data import repositories as repo
-from ais_fmd.domain import dues as dues_domain
 from ais_fmd.domain import roster as roster_domain
 from ais_fmd.domain.money import format_currency
 from ais_fmd.domain.terms import (
@@ -18,6 +17,12 @@ from ais_fmd.domain.terms import (
 from ais_fmd.ui import shell
 
 identity = auth.require(auth.Role.TREASURER)
+
+# Money right-aligned and formatted the same way on every table.
+_MATCH_CONFIG = {
+    "Date": st.column_config.DateColumn(format="MMM D, YYYY"),
+    "Amount": st.column_config.NumberColumn(format="dollar"),
+}
 
 shell.environment_banner()
 auth.read_only_notice(identity)
@@ -139,44 +144,8 @@ if stored.empty:
     )
     st.stop()
 
-def _text(value: object) -> str:
-    """
-    A DB column value as a string, NULL-safe.
-
-    `value or ""` does not fall back on a pandas NaN -- NaN is truthy, so it
-    returns the NaN, and a caller wrapping that in `str()` gets the literal
-    string "nan" rendered on the page instead of a blank. Every optional TEXT
-    column read from SQLite needs this, not just `value or ""`.
-    """
-    if value is None or (isinstance(value, float) and pd.isna(value)):
-        return ""
-    return str(value)
-
-
-def _stored_member(row: dict) -> roster_domain.Member:
-    alt_keys = tuple(
-        part.strip() for part in _text(row.get("alt_keys")).split(",") if part.strip()
-    )
-    return roster_domain.Member(
-        full_name=_text(row.get("full_name")),
-        match_key=_text(row.get("match_key")),
-        alt_keys=alt_keys,
-        preferred_name=_text(row.get("preferred_name")),
-        claims_paid=bool(row.get("claims_paid") or 0),
-        email=_text(row.get("email")),
-        ufid=_text(row.get("ufid")),
-    )
-
-
-members = [_stored_member(row) for row in stored.to_dict("records")]
-
-schedule = dues_domain.schedule_from_terms(terms)
-paid_rows = dues_domain.dues_transactions(bundle.transactions, schedule)
-if not paid_rows.empty:
-    from ais_fmd.domain.terms import attach_semester
-
-    tagged = attach_semester(paid_rows, terms)
-    paid_rows = tagged[tagged["Semester"].astype(str) == str(selected)]
+members = roster_domain.members_from_rows(stored)
+paid_rows = roster_domain.semester_dues_rows(bundle.transactions, terms, selected)
 
 result = roster_domain.reconcile(paid_rows, members)
 summary = result.summary()
@@ -328,7 +297,7 @@ with paid_tab:
     if matched.empty:
         shell.empty_state("No payments matched to a roster member yet")
     else:
-        shell.dataframe(matched, hide_index=True)
+        shell.dataframe(matched, hide_index=True, column_config=_MATCH_CONFIG)
 
 with unmatched_tab:
     unmatched = roster_domain.matched_frame(result)
@@ -340,7 +309,7 @@ with unmatched_tab:
             "These payments could not be tied to anyone on the roster. Nothing "
             "is wrong with the money — only the attribution is missing."
         )
-        shell.dataframe(unmatched, hide_index=True)
+        shell.dataframe(unmatched, hide_index=True, column_config=_MATCH_CONFIG)
 
 with flags_tab:
     repeats = result.duplicates()
@@ -363,4 +332,8 @@ with flags_tab:
                 ]
             ),
             hide_index=True,
+            column_config={
+                "Payments": st.column_config.NumberColumn(format="%d"),
+                "Total": st.column_config.NumberColumn(format="dollar"),
+            },
         )

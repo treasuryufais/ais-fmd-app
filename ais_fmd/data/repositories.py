@@ -23,7 +23,9 @@ import pandas as pd
 import streamlit as st
 
 from .. import auth
+from ..config.categories import current_booking
 from .backend import Backend, TransactionChange, UpdateResult, UploadReceipt, get_backend
+from .fold import fold_budgets, fold_transactions, retired_budgets_to_clear
 
 
 @st.cache_resource(show_spinner=False)
@@ -68,12 +70,14 @@ def _terms(version: int) -> pd.DataFrame:
 
 @st.cache_data(ttl=300, show_spinner=False)
 def _budgets(version: int) -> pd.DataFrame:
-    return backend().fetch_budgets()
+    # Retired lines read as their committee until migration 017 runs (data/fold.py).
+    return fold_budgets(backend().fetch_budgets())
 
 
 @st.cache_data(ttl=300, show_spinner=False)
 def _transactions(version: int) -> pd.DataFrame:
-    return backend().fetch_transactions()
+    # Retired lines read as their committee until migration 017 runs (data/fold.py).
+    return fold_transactions(backend().fetch_transactions())
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -221,14 +225,32 @@ def _blocked_when_read_only(refusal):
 
 @_blocked_when_read_only(_upload_refusal)
 def insert_transactions(records: list[dict], file_name: str, actor: str) -> UploadReceipt:
+    # Retired budget lines (config/categories.RETIRED_LINES) are stored under
+    # the committee they folded into, whatever the categorizer called them.
+    records = [_current(record) for record in records]
     receipt = backend().insert_transactions(records, file_name, actor)
     if receipt.ok:
         invalidate()
     return receipt
 
 
+def _current(record: dict) -> dict:
+    if record.get("budget_category") is None or record.get("budget_category") != record.get("budget_category"):
+        return record
+    committee_id, purpose = current_booking(record.get("budget_category"), record.get("purpose"))
+    return {**record, "budget_category": committee_id, "purpose": purpose}
+
+
+def _current_change(change: TransactionChange) -> TransactionChange:
+    if change.budget_category is None:
+        return change
+    committee_id, purpose = current_booking(change.budget_category, change.purpose)
+    return TransactionChange(change.transaction_id, purpose=purpose, budget_category=committee_id)
+
+
 @_blocked_when_read_only(_update_refusal)
 def update_transactions(changes: list[TransactionChange], actor: str) -> UpdateResult:
+    changes = [_current_change(c) for c in changes]
     result = backend().update_transactions(changes, actor)
     if result.updated:
         invalidate()
@@ -237,6 +259,10 @@ def update_transactions(changes: list[TransactionChange], actor: str) -> UpdateR
 
 @_blocked_when_read_only(_update_refusal)
 def upsert_budgets(term_id: str, allocations: dict[int, float], actor: str) -> UpdateResult:
+    # The form shows each committee's folded total, so a saved figure replaces
+    # its retired lines' amounts too: they go to 0 rather than being added on
+    # top again at the next read. A no-op once migration 017 has run.
+    allocations = {**allocations, **retired_budgets_to_clear(backend().fetch_budgets(), term_id, allocations)}
     result = backend().upsert_budgets(term_id, allocations, actor)
     if result.updated:
         invalidate()
@@ -333,6 +359,24 @@ def set_term_dues_rates(
 ) -> UpdateResult:
     """Record what a term charged for dues. Invalidates so the schedule rebuilds."""
     result = backend().set_term_dues_rates(term_id, rates, verified, actor)
+    if result.updated:
+        invalidate()
+    return result
+
+
+@_blocked_when_read_only(_update_refusal)
+def set_term_dues_schedule(
+    term_id: str,
+    early_price: float | None,
+    late_price: float | None,
+    increase_date: str | None,
+    late_cutoff: str | None,
+    actor: str,
+) -> UpdateResult:
+    """Record a term's dues price change and late cutoff (see domain/dues_checks.py)."""
+    result = backend().set_term_dues_schedule(
+        term_id, early_price, late_price, increase_date, late_cutoff, actor
+    )
     if result.updated:
         invalidate()
     return result
@@ -579,6 +623,115 @@ def add_member_alias(term_id: str, match_key: str, alias_key: str, actor: str) -
     return backend().add_member_alias(term_id, match_key, alias_key, actor)
 
 
+# --- Events (domain/events.py) ---------------------------------------------------
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _events(version: int, term_id: str | None) -> pd.DataFrame:
+    return backend().fetch_events(term_id)
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _event_links(version: int) -> pd.DataFrame:
+    return backend().fetch_event_links()
+
+
+def load_events(term_id: str | None = None) -> pd.DataFrame:
+    return _events(data_version(), term_id)
+
+
+def load_event_links() -> pd.DataFrame:
+    return _event_links(data_version())
+
+
+@_blocked_when_read_only(_update_refusal)
+def sync_events(events: list[dict], actor: str) -> UpdateResult:
+    result = backend().sync_events(events, actor)
+    if result.updated or result.unchanged:
+        invalidate()
+    return result
+
+
+@_blocked_when_read_only(_update_refusal)
+def set_event_attendance(event_id: int, attendance: int | None, source: str, actor: str) -> UpdateResult:
+    result = backend().set_event_attendance(event_id, attendance, source, actor)
+    if result.updated:
+        invalidate()
+    return result
+
+
+@_blocked_when_read_only(_update_refusal)
+def link_transactions_to_events(pairs: list[tuple[int, int]], actor: str) -> UpdateResult:
+    result = backend().link_transactions_to_events(pairs, actor)
+    if result.updated:
+        invalidate()
+    return result
+
+
+@_blocked_when_read_only(_update_refusal)
+def unlink_transaction_from_event(transaction_id: int, actor: str, reason: str = "") -> UpdateResult:
+    result = backend().unlink_transaction_from_event(transaction_id, actor, reason)
+    if result.updated:
+        invalidate()
+    return result
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _link_rejections(version: int) -> pd.DataFrame:
+    return backend().load_link_rejections()
+
+
+def load_link_rejections() -> pd.DataFrame:
+    """Active (not cleared) VP rejections of a charge-to-event link."""
+    return _link_rejections(data_version())
+
+
+def load_link_history(transaction_id: int) -> pd.DataFrame:
+    """One charge's event-link audit rows, newest first. Not cached: read when a dialog opens."""
+    return backend().load_link_history(int(transaction_id))
+
+
+@_blocked_when_read_only(_update_refusal)
+def resolve_event_dispute(
+    flag_id: int, verdict: str, actor: str, *, event_id: int | None = None, note: str = ""
+) -> UpdateResult:
+    """Treasurer's verdict on a disputed link: 'restore', 'relink' (to event_id) or 'leave'."""
+    result = backend().resolve_event_dispute(flag_id, verdict, actor, event_id=event_id, note=note)
+    if result.updated:
+        invalidate()
+    return result
+
+
+
+@_blocked_when_read_only(_update_refusal)
+def record_inferred_links(links: list[dict], actor: str) -> UpdateResult:
+    """Rule-matched links from seeding history; never overwrite an existing link."""
+    result = backend().record_inferred_links(links, actor)
+    if result.updated:
+        invalidate()
+    return result
+
+
+@_blocked_when_read_only(_update_refusal)
+def confirm_event_links(
+    transaction_ids: list[int], allowed_committee_ids: tuple[int, ...] | None, actor: str
+) -> UpdateResult:
+    """Mark links confirmed. None = treasurer (any charge); a VP passes their budget lines."""
+    result = backend().confirm_event_links(transaction_ids, allowed_committee_ids, actor)
+    if result.updated:
+        invalidate()
+    return result
+
+
+@_blocked_when_read_only(_update_refusal)
+def dispute_event_link(
+    transaction_id: int, allowed_committee_ids: tuple[int, ...], note: str, actor: str
+) -> UpdateResult:
+    """Remove the link and send the charge to the treasurer as an open flag with the VP's reason."""
+    result = backend().dispute_event_link(transaction_id, allowed_committee_ids, note, actor)
+    if result.updated:
+        invalidate()
+    return result
+
 # --- Committee plans and budget requests --------------------------------------
 
 @st.cache_data(ttl=60, show_spinner=False)
@@ -595,6 +748,105 @@ def load_plan_lines(
     """
     scope = None if committee_ids is None else tuple(int(i) for i in committee_ids)
     return _plan_lines(data_version(), scope, semester)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _planned_events(version: int, committee_ids: tuple[int, ...] | None, semester: str | None) -> pd.DataFrame:
+    return backend().fetch_planned_events(committee_ids, semester)
+
+
+def load_planned_events(
+    committee_ids: tuple[int, ...] | None = None, semester: str | None = None
+) -> pd.DataFrame:
+    """Events a committee plans to hold. Raises where the backend cannot store them (migration 018)."""
+    scope = None if committee_ids is None else tuple(int(i) for i in committee_ids)
+    return _planned_events(data_version(), scope, semester)
+
+
+@_blocked_when_read_only(_update_refusal)
+def replace_planned_events(
+    committee_id: int,
+    semester: str,
+    events: list[dict],
+    allowed_committee_ids: tuple[int, ...],
+    actor: str,
+) -> UpdateResult:
+    result = backend().replace_planned_events(committee_id, semester, events, allowed_committee_ids, actor)
+    if result.updated:
+        invalidate()
+    return result
+
+
+
+@_blocked_when_read_only(lambda *a, **k: (_update_refusal(), None))
+def save_planned_event(
+    committee_id: int,
+    semester: str,
+    event: dict,
+    allowed_committee_ids: tuple[int, ...],
+    actor: str,
+) -> tuple[UpdateResult, int | None]:
+    """Add one planned event, or update it when event["planned_event_id"] is set. Own committee only."""
+    result, planned_id = backend().save_planned_event(committee_id, semester, event, allowed_committee_ids, actor)
+    if result.updated:
+        invalidate()
+    return result, planned_id
+
+
+@_blocked_when_read_only(_update_refusal)
+def delete_planned_event(planned_event_id: int, allowed_committee_ids: tuple[int, ...], actor: str) -> UpdateResult:
+    result = backend().delete_planned_event(planned_event_id, allowed_committee_ids, actor)
+    if result.updated:
+        invalidate()
+    return result
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _event_plan_settings(version: int, committee_id: int, semester: str) -> dict:
+    return backend().fetch_event_plan_settings(committee_id, semester)
+
+
+def load_event_plan_settings(committee_id: int, semester: str) -> dict:
+    """{"budget_share": 0.8, "dismissed_keys": [...]} -- the defaults when nothing is saved."""
+    return dict(_event_plan_settings(data_version(), int(committee_id), semester))
+
+
+@_blocked_when_read_only(_update_refusal)
+def save_event_plan_settings(
+    committee_id: int, semester: str, settings: dict, allowed_committee_ids: tuple[int, ...], actor: str
+) -> UpdateResult:
+    result = backend().save_event_plan_settings(committee_id, semester, settings, allowed_committee_ids, actor)
+    if result.updated:
+        invalidate()
+    return result
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _game_schedule(version: int, semester: str) -> pd.DataFrame:
+    return backend().fetch_game_schedule(semester)
+
+
+def load_game_schedule(semester: str) -> pd.DataFrame:
+    """The semester's games (game_date NULL = date to be announced); empty when none are saved."""
+    return _game_schedule(data_version(), semester).copy()
+
+
+@_blocked_when_read_only(_update_refusal)
+def save_game_schedule(semester: str, rows: list[dict], actor: str) -> UpdateResult:
+    """Replace the semester's games. Treasurer-only is enforced by the page."""
+    result = backend().save_game_schedule(semester, rows, actor)
+    if result.updated:
+        invalidate()
+    return result
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _event_ideas(version: int, committee_id: int, season: str) -> pd.DataFrame:
+    return backend().fetch_event_ideas(committee_id, season)
+
+
+def load_event_ideas(committee_id: int, season: str) -> pd.DataFrame:
+    """A committee's idea list for a season (idea, done); empty when none was loaded."""
+    return _event_ideas(data_version(), int(committee_id), season).copy()
 
 
 @st.cache_data(ttl=60, show_spinner=False)

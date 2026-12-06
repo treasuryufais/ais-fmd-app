@@ -192,6 +192,17 @@ class Backend(ABC):
     ) -> UpdateResult:
         return self._unsupported("Sponsorship goal")
 
+    def set_term_dues_schedule(
+        self,
+        term_id: str,
+        early_price: float | None,
+        late_price: float | None,
+        increase_date: str | None,
+        late_cutoff: str | None,
+        actor: str,
+    ) -> UpdateResult:
+        return self._unsupported("Dues price dates")
+
     def set_transaction_sponsor_name(
         self, transaction_id: int, sponsor_name: str | None, actor: str
     ) -> UpdateResult:
@@ -209,6 +220,59 @@ class Backend(ABC):
         self, term_id: str, match_key: str, alias_key: str, actor: str
     ) -> UpdateResult:
         return self._unsupported("Member alias confirmation")
+
+    # Events (domain/events.py). SQLite only for now: see migrations/016.
+    def fetch_events(self, term_id: str | None = None) -> pd.DataFrame:
+        return pd.DataFrame()
+
+    def sync_events(self, events: list[dict], actor: str) -> UpdateResult:
+        return self._unsupported("Calendar sync")
+
+    def set_event_attendance(
+        self, event_id: int, attendance: int | None, source: str, actor: str
+    ) -> UpdateResult:
+        return self._unsupported("Event attendance")
+
+    def fetch_event_links(self) -> pd.DataFrame:
+        return pd.DataFrame()
+
+    def link_transactions_to_events(self, pairs: list[tuple[int, int]], actor: str) -> UpdateResult:
+        return self._unsupported("Linking spending to events")
+
+    def unlink_transaction_from_event(
+        self, transaction_id: int, actor: str, reason: str = ""
+    ) -> UpdateResult:
+        return self._unsupported("Linking spending to events")
+
+    def load_link_rejections(self) -> pd.DataFrame:
+        """Active VP rejections (transaction_id, event_id, rejected_by, reason, rejected_at)."""
+        return pd.DataFrame()
+
+    def load_link_history(self, transaction_id: int) -> pd.DataFrame:
+        """One charge's event-link audit rows."""
+        return pd.DataFrame()
+
+    def resolve_event_dispute(
+        self, flag_id: int, verdict: str, actor: str, *, event_id: int | None = None, note: str = ""
+    ) -> UpdateResult:
+        """Treasurer's verdict on a disputed link: 'restore', 'relink' or 'leave'."""
+        return self._unsupported("Resolving disputed event links")
+
+    def record_inferred_links(self, links: list[dict], actor: str) -> UpdateResult:
+        """Store rule-matched links as 'inferred'; never overwrite an existing link."""
+        return self._unsupported("Linking spending to events")
+
+    def confirm_event_links(
+        self, transaction_ids: list[int], allowed_committee_ids: tuple[int, ...] | None, actor: str
+    ) -> UpdateResult:
+        """Mark links confirmed; None = treasurer, else only charges on these budget lines."""
+        return self._unsupported("Confirming event links")
+
+    def dispute_event_link(
+        self, transaction_id: int, allowed_committee_ids: tuple[int, ...], note: str, actor: str
+    ) -> UpdateResult:
+        """Remove the link and open a flag for the treasurer with the VP's reason."""
+        return self._unsupported("Disputing event links")
 
     def fetch_profiles(self) -> pd.DataFrame:
         return pd.DataFrame()
@@ -469,6 +533,65 @@ class Backend(ABC):
         `committee_id` is one of `allowed_committee_ids`, the caller's own lines.
         """
         return self._unsupported("Saving a committee plan")
+
+    def fetch_planned_events(
+        self, committee_ids: tuple[int, ...] | None = None, semester: str | None = None
+    ) -> pd.DataFrame:
+        """Events a committee plans to hold, optionally only these committees' and one semester's."""
+        raise NotImplementedError(f"{self.name} does not store event plans yet.")
+
+    def replace_planned_events(
+        self,
+        committee_id: int,
+        semester: str,
+        events: list[dict],
+        allowed_committee_ids: tuple[int, ...],
+        actor: str,
+    ) -> UpdateResult:
+        """Make `events` the committee's whole event plan for `semester`; own committee only."""
+        return self._unsupported("Saving an event plan")
+
+    def save_planned_event(
+        self,
+        committee_id: int,
+        semester: str,
+        event: dict,
+        allowed_committee_ids: tuple[int, ...],
+        actor: str,
+    ) -> tuple[UpdateResult, int | None]:
+        """Add one planned event, or update it when event["planned_event_id"] is set."""
+        return self._unsupported("Saving an event plan"), None
+
+    def delete_planned_event(
+        self, planned_event_id: int, allowed_committee_ids: tuple[int, ...], actor: str
+    ) -> UpdateResult:
+        return self._unsupported("Saving an event plan")
+
+    def fetch_event_plan_settings(self, committee_id: int, semester: str) -> dict:
+        return {"budget_share": 0.8, "dismissed_keys": []}
+
+    def save_event_plan_settings(
+        self,
+        committee_id: int,
+        semester: str,
+        settings: dict,
+        allowed_committee_ids: tuple[int, ...],
+        actor: str,
+    ) -> UpdateResult:
+        return self._unsupported("Saving planner settings")
+
+    def fetch_game_schedule(self, semester: str) -> pd.DataFrame:
+        return pd.DataFrame(columns=["semester", "game_date", "opponent", "venue", "sport", "note", "source",
+                                     "fetched_at", "updated_by"])
+
+    def save_game_schedule(self, semester: str, rows: list[dict], actor: str) -> UpdateResult:
+        return self._unsupported("Saving a game schedule")
+
+    def fetch_event_ideas(self, committee_id: int, season: str) -> pd.DataFrame:
+        return pd.DataFrame(columns=["committee_id", "season", "idea", "done", "source"])
+
+    def replace_event_ideas(self, committee_id: int, season: str, rows: list[dict], actor: str) -> UpdateResult:
+        return self._unsupported("Saving an idea list")
 
     def fetch_budget_requests(
         self, committee_ids: tuple[int, ...] | None = None, semester: str | None = None
