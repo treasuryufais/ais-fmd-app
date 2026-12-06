@@ -316,8 +316,9 @@ def staging_target(pasted: str, staging_ref: str, live_ref: str) -> tuple[str, s
         raise PushRefused("That connection string is for the LIVE project. Nothing was copied.")
     if staging_ref not in url:
         raise PushRefused(f"That connection string is not for FMD Staging ({staging_ref}). Nothing was copied.")
-    if "YOUR-PASSWORD" in url.upper():  # before parsing: the brackets read as an IPv6 address
-        raise PushRefused("Put the FMD Staging database password in place of [YOUR-PASSWORD]. Nothing was copied.")
+    if "[YOUR-" in url.upper():  # before parsing: the brackets read as an IPv6 address
+        raise PushRefused("Put the FMD Staging database password in place of [YOUR-DATABASE-PASSWORD] "
+                          "(brackets included). Nothing was copied.")
     try:
         parts = urlsplit(url)
         parts.port  # noqa: B018 - raises on a malformed host or port
@@ -469,7 +470,7 @@ def cmd_seed_staging(run: Runner, opts: Options, ask: Ask = input, say=print, *,
     check_link(opts.repo_root, opts.expected_ref)  # the copy is read from live
     url, password = staging_target(secret(
         "Paste FMD Staging's connection string (Connect > Session pooler), with its password\n"
-        "in place of [YOUR-PASSWORD]. What you paste stays hidden: "
+        "in place of [YOUR-DATABASE-PASSWORD]. What you paste stays hidden: "
     ), opts.staging_ref, opts.expected_ref)
     env = {"PGPASSWORD": password}
 

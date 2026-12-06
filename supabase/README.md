@@ -62,7 +62,7 @@ brew install libpq
 
 It asks for FMD Staging's connection string: in the dashboard, open FMD Staging
 → **Connect** → **Session pooler**, copy the string, and put staging's database
-password in place of `[YOUR-PASSWORD]`. What you paste stays hidden. The script
+password in place of `[YOUR-DATABASE-PASSWORD]`. What you paste stays hidden. The script
 refuses a string that names the live project, and it loads the copy in one
 transaction, so a failure leaves staging as it was. A fresh project is the
 easy case: to reload over an existing copy, reset staging's database first

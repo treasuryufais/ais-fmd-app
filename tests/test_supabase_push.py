@@ -356,8 +356,10 @@ def test_seed_staging_leaves_latest_alone(repo, tmp_path):
 @pytest.mark.parametrize("pasted, why", [
     (f"postgresql://postgres.{REF}:pw@aws-0-us-east-2.pooler.supabase.com:5432/postgres", "LIVE"),
     ("postgresql://postgres.someoneelse:pw@aws-0-us-east-2.pooler.supabase.com:5432/postgres", "not for FMD Staging"),
+    (f"postgresql://postgres.{STAGING}:[YOUR-DATABASE-PASSWORD]@aws-1-us-east-2.pooler.supabase.com:5432/postgres",
+     "YOUR-DATABASE-PASSWORD"),
     (f"postgresql://postgres.{STAGING}:[YOUR-PASSWORD]@aws-0-us-east-2.pooler.supabase.com:5432/postgres",
-     "YOUR-PASSWORD"),
+     "YOUR-DATABASE-PASSWORD"),
     (f"https://{STAGING}.supabase.co", "postgresql://"),
 ])
 def test_seed_staging_refuses_anything_but_staging_before_touching_anything(repo, tmp_path, pasted, why):
