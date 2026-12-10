@@ -22,8 +22,9 @@ from typing import Iterator
 import pandas as pd
 
 from .. import settings
+from ..config.categories import current_committee_id
 from ..domain import flags as flags_domain
-from .backend import Backend, TransactionChange, UpdateResult, UploadReceipt, normalize_email
+from .backend import LINK_REFUSED, Backend, TransactionChange, UpdateResult, UploadReceipt, normalize_email
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS committees (
@@ -1779,23 +1780,55 @@ class SqliteBackend(Backend):
     def fetch_event_links(self) -> pd.DataFrame:
         return self._read("SELECT * FROM event_links ORDER BY linked_at")
 
-    def link_transactions_to_events(self, pairs: list[tuple[int, int]], actor: str) -> UpdateResult:
+    def link_transactions_to_events(
+        self,
+        pairs: list[tuple[int, int]],
+        actor: str,
+        allowed_committee_ids: tuple[int, ...] | None = None,
+    ) -> UpdateResult:
         """
         Record that each (transaction_id, event_id) paid for that event.
 
         Audited per transaction, because which event a purchase belongs to is
         what a committee's per-event costs are later built from.
+
+        `allowed_committee_ids` None = treasurer. A VP passes their budget
+        lines, and a pair is refused (listed in `failed`, with `error` saying
+        why) unless the charge is on those lines, the event is their
+        committee's, and the charge is not already confirmed on an event.
+        Checked here against stored rows, not by the page, so a modified
+        client cannot link another committee's charge or overwrite a
+        confirmed link.
         """
         result = UpdateResult()
+        allowed = None if allowed_committee_ids is None else {int(i) for i in allowed_committee_ids}
+        refused = 0
         try:
             with self._connect() as connection:
                 for transaction_id, event_id in pairs:
                     title = connection.execute(
-                        "SELECT title, event_date FROM events WHERE event_id = ?", (event_id,)
+                        "SELECT title, event_date, committee_id FROM events WHERE event_id = ?", (event_id,)
                     ).fetchone()
                     if title is None:
                         result.failed.append(int(transaction_id))
                         continue
+                    if allowed is not None:
+                        charge = connection.execute(
+                            "SELECT t.budget_category, l.status FROM transactions t "
+                            "LEFT JOIN event_links l ON l.transaction_id = t.transactionid "
+                            "WHERE t.transactionid = ?",
+                            (int(transaction_id),),
+                        ).fetchone()
+                        if (
+                            charge is None
+                            or current_committee_id(charge["budget_category"]) not in allowed
+                            or title["committee_id"] is None
+                            or int(title["committee_id"]) not in allowed
+                            or charge["status"] == "confirmed"
+                        ):
+                            result.failed.append(int(transaction_id))
+                            refused += 1
+                            continue
                     before = connection.execute(
                         "SELECT e.title FROM event_links l JOIN events e USING (event_id) "
                         "WHERE l.transaction_id = ?",
@@ -1823,6 +1856,9 @@ class SqliteBackend(Backend):
                 connection.commit()
         except sqlite3.Error as exc:
             result.error = str(exc)
+            return result
+        if refused:
+            result.error = LINK_REFUSED.format(count=refused)
         return result
 
     def unlink_transaction_from_event(
@@ -1904,7 +1940,8 @@ class SqliteBackend(Backend):
         ).fetchone()
         if row is None:
             return None
-        if allowed is not None and (row["budget_category"] is None or int(row["budget_category"]) not in allowed):
+        # A retired line counts as the committee it folds into (data/fold.py), as the pages show it.
+        if allowed is not None and current_committee_id(row["budget_category"]) not in allowed:
             return None
         return row
 
