@@ -1,0 +1,83 @@
+<a class="skip" href="#grid">Skip to main content</a>
+{% set active = "Transactions" %}{% include "_nav.html" %}
+
+<main class="page">
+  <span class="envpill"><b>NEW SITE</b>In progress · {{ "FMD Staging copy" if r.source == "staging" else "sample data" }}, read-only. Saving is turned off.</span>
+  <h1>Transactions</h1>
+  <p class="lede">Search, filter and correct categorisation. Changes are staged locally and saved in one batch.</p>
+  <div class="subtabs">
+    <a href="#">Import &amp; review</a>
+    <a href="/" aria-current="page">All transactions</a>
+    <a href="#">Needs attention</a>
+  </div>
+  <hr class="rule">
+
+  <form id="filters" class="filters" hx-get="/table" hx-target="#results" hx-trigger="change, input from:#q delay:300ms">
+    <label class="field"><span>Semester</span>
+      <select class="control" name="semester">
+        {% for s in r.semesters %}<option {% if s == r.semester %}selected{% endif %}>{{ s }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="field"><span>Categorisation</span>
+      <select class="control" name="status">
+        {% for v, l in [("all","All"),("needs","Needs a category"),("done","Categorised")] %}<option value="{{ v }}" {% if r.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="field"><span>Type</span>
+      <select class="control" name="kind">
+        {% for v, l in [("all","All"),("in","Income"),("out","Expense")] %}<option value="{{ v }}" {% if r.kind == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="field"><span>Search details</span>
+      <input class="control" id="q" name="q" type="search" value="{{ r.q }}" placeholder="merchant, note, member…" autocomplete="off" spellcheck="false">
+    </label>
+    <input type="hidden" name="raw" id="raw" value="{{ '1' if raw else '' }}">
+  </form>
+
+  <div id="results" aria-live="polite">{% include "_table.html" %}</div>
+</main>
+
+<script>
+  // Staged edits, kept across filter changes by transaction id, like the old
+  // editor: only rows that differ from what is stored count.
+  const staged = new Map();
+  function refresh() {
+    document.querySelectorAll("[data-original]").forEach((el) => {
+      const key = el.dataset.id + ":" + el.name;
+      if (staged.has(key)) {
+        if (el.type === "checkbox") el.checked = staged.get(key) === "1"; else el.value = staged.get(key);
+      }
+    });
+    document.querySelectorAll("#grid tbody tr").forEach((tr) =>
+      tr.classList.toggle("staged", [...tr.querySelectorAll("[data-original]")].some((el) => staged.has(el.dataset.id + ":" + el.name))));
+    const edits = [...staged.keys()].filter((k) => !k.endsWith(":confirm"));
+    const rows = new Set(edits.map((k) => k.split(":")[0])).size;
+    const confirms = [...staged.keys()].filter((k) => k.endsWith(":confirm")).length;
+    const pending = rows + confirms;
+    const save = document.getElementById("save");
+    if (!save) return;
+    save.textContent = `Save ${pending} change${pending === 1 ? "" : "s"}`;
+    const parts = [];
+    if (rows) parts.push(`${rows} row(s) differ from what is stored`);
+    if (confirms) parts.push(`${confirms} event match(es) to confirm`);
+    document.getElementById("status").textContent = pending
+      ? parts.join("; ") + ". Unchanged rows are not written. (Saving is not built yet.)"
+      : "No changes staged.";
+  }
+  document.addEventListener("change", (e) => {
+    const el = e.target;
+    if (!el.matches("[data-original]")) return;
+    e.stopPropagation();
+    const key = el.dataset.id + ":" + el.name;
+    const value = el.type === "checkbox" ? (el.checked ? "1" : "") : el.value;
+    if (value === el.dataset.original) staged.delete(key); else staged.set(key, value);
+    refresh();
+  }, true);
+  document.addEventListener("change", (e) => {
+    if (e.target.id !== "rawtoggle") return;
+    document.getElementById("raw").value = e.target.checked ? "1" : "";
+    htmx.trigger("#filters", "change");
+  });
+  document.body.addEventListener("htmx:afterSwap", refresh);
+  refresh();
+</script>

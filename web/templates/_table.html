@@ -1,0 +1,67 @@
+<div class="countline">
+  <span>{{ "{:,}".format(r.total) }} of {{ "{:,}".format(r.all_total) }} transactions match.</span>
+  <label class="toggle" title="Show the description exactly as the bank wrote it.">
+    <input type="checkbox" id="rawtoggle" {% if raw %}checked{% endif %}> Bank text
+  </label>
+</div>
+
+{% if not r.rows %}
+<div class="empty"><p><b>Nothing matches these filters</b></p><p>Try widening the search.</p></div>
+{% else %}
+<div class="grid" id="grid">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Date</th>
+        <th scope="col" class="num">Amount</th>
+        <th scope="col">Details</th>
+        <th scope="col"><span class="icon" aria-hidden="true">edit_note</span>Committee</th>
+        <th scope="col"><span class="icon" aria-hidden="true">edit_note</span>Purpose</th>
+        <th scope="col">Event</th>
+        <th scope="col">Match</th>
+        <th scope="col" class="center"><span class="icon" aria-hidden="true">edit_note</span>Confirm</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for t in r.rows %}
+      <tr>
+        <td class="date">{{ t.date }}</td>
+        <td class="num">{{ t.amount | dollar }}</td>
+        <td class="details" title="{{ t.raw }}">{{ t.raw if raw else t.details }}</td>
+        <td class="edit">
+          <select name="committee" data-id="{{ t.id }}" data-original="{{ t.committee_id or '' }}" aria-label="Committee for {{ t.details }}">
+            <option value="">—</option>
+            {% for c in r.committees %}<option value="{{ c.id }}" {% if c.id == t.committee_id %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+          </select>
+        </td>
+        <td class="edit">
+          <select name="purpose" data-id="{{ t.id }}" data-original="{{ t.purpose or '' }}" aria-label="Purpose for {{ t.details }}">
+            <option value="">—</option>
+            {% for p in r.purposes %}<option {% if p == t.purpose %}selected{% endif %}>{{ p }}</option>{% endfor %}
+          </select>
+        </td>
+        <td class="event">{{ t.event }}</td>
+        <td>{{ t.match }}</td>
+        <td class="center">
+          <input type="checkbox" name="confirm" data-id="{{ t.id }}" data-original="" aria-label="Confirm the suggested event"
+                 {% if not t.event or t.match == "Confirmed" %}disabled{% endif %}>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if r.pages > 1 %}
+<div class="pager">
+  <span>Page {{ r.page }} of {{ r.pages }} (showing {{ r.size }} at a time)</span>
+  <button type="button" class="btn" {% if r.page <= 1 %}disabled{% endif %} hx-get="/table" hx-include="#filters" hx-vals='{"page": {{ r.page - 1 }}}' hx-target="#results">Previous</button>
+  <button type="button" class="btn" {% if r.page >= r.pages %}disabled{% endif %} hx-get="/table" hx-include="#filters" hx-vals='{"page": {{ r.page + 1 }}}' hx-target="#results">Next</button>
+</div>
+{% endif %}
+
+<div class="saverow">
+  <button type="button" class="btn primary" id="save" disabled>Save 0 changes</button>
+  <span class="caption" id="status">No changes staged.</span>
+</div>
+{% endif %}

@@ -25,3 +25,10 @@
 - Backups (`supabase-backups/`, outside the repo) hold member names against
   payment amounts. Never copy them into the repo or read their contents into a
   chat.
+
+## The web rewrite (`web/`, branch `web`)
+
+- The non-Streamlit replacement lives in `web/` on the long-lived `web` branch. Plan and parity table:
+  `docs/web-rewrite.md`. Until cutover it reads only sample data or FMD Staging, never live.
+- PRs for `web/` go into `web`. Changes to shared code (`ais_fmd/`) go to `staging` in their own PR, because they
+  also change the live Streamlit app.

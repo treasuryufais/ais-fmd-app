@@ -1,0 +1,6 @@
+<nav class="topbar" aria-label="Main">
+  {% for icon, label in [("home","Home"),("groups","Dues"),("table_rows","Transactions"),("calendar_month","Events"),("insights","Planner"),("smart_toy","Assistant"),("badge","My Committee"),("account_balance","Treasury")] %}
+  <a href="{{ {'Transactions': '/', 'Events': '/plan'}.get(label, '#') }}" {% if label == active %}aria-current="page"{% endif %}><span class="icon" aria-hidden="true">{{ icon }}</span>{{ label }}</a>
+  {% endfor %}
+  <span class="user"><span class="icon" aria-hidden="true">account_circle</span>Treasurer<span class="icon" aria-hidden="true">expand_more</span></span>
+</nav>
