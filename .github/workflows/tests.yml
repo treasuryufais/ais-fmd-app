@@ -6,7 +6,7 @@ name: tests
 
 on:
   push:
-    branches: [main, sandbox/mvp-rebuild]
+    branches: [main, staging, sandbox/mvp-rebuild]
   pull_request:
   workflow_dispatch:
 
@@ -40,7 +40,10 @@ jobs:
         run: |
           python - <<'PY'
           import importlib.util, sys
-          present = [m for m in ("anthropic", "openai", "supabase") if importlib.util.find_spec(m)]
+          # A spec with no origin is a namespace package: the repo's own supabase/
+          # CLI folder, not the client library. Only a real module counts.
+          present = [m for m in ("anthropic", "openai", "supabase")
+                     if (spec := importlib.util.find_spec(m)) is not None and spec.origin is not None]
           if present:
               sys.exit(f"network clients unexpectedly installed in CI: {present}")
           print("confirmed: no supabase/anthropic/openai in the test environment")

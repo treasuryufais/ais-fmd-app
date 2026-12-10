@@ -660,8 +660,12 @@ def set_event_attendance(event_id: int, attendance: int | None, source: str, act
 
 
 @_blocked_when_read_only(_update_refusal)
-def link_transactions_to_events(pairs: list[tuple[int, int]], actor: str) -> UpdateResult:
-    result = backend().link_transactions_to_events(pairs, actor)
+def link_transactions_to_events(
+    pairs: list[tuple[int, int]], actor: str, allowed_committee_ids: tuple[int, ...] | None = None
+) -> UpdateResult:
+    """Link as confirmed. None = treasurer; a VP passes their budget lines, checked by the backend."""
+    scope = None if allowed_committee_ids is None else tuple(int(i) for i in allowed_committee_ids)
+    result = backend().link_transactions_to_events(pairs, actor, scope)
     if result.updated:
         invalidate()
     return result

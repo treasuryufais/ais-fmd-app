@@ -91,6 +91,8 @@ if not can_act:
 # A VP's own budget lines: the only charges they see, and the only events they
 # see money for. Everyone else sees all of it (None).
 my_ids: set[int] | None = set(vp_committees.budget_ids_for(identity.committee_id)) if scoped else None
+# What the backend lets this identity link (None = the treasurer); it checks every pair itself.
+link_scope: tuple[int, ...] | None = None if is_treasurer else tuple(sorted(my_ids or ()))
 
 
 # --- Small helpers -------------------------------------------------------------------
@@ -198,7 +200,7 @@ def _link(charge: cl.ChargeItem, event_id: int, *, from_dialog: bool = False) ->
     if not _event_money_ok(event_id):
         shell.notify("warning", "You can only link charges to your own committee's events.")
         return
-    result = repo.link_transactions_to_events([(charge.id, int(event_id))], identity.email)
+    result = repo.link_transactions_to_events([(charge.id, int(event_id))], identity.email, link_scope)
     if result.error or result.failed:
         shell.notify("warning", result.error or "That charge couldn't be linked.")
         return
@@ -605,7 +607,7 @@ def _charges_area() -> None:
             if undo["event_id"] is None:
                 result = repo.unlink_transaction_from_event(undo["tid"], identity.email)
             else:
-                result = repo.link_transactions_to_events([(undo["tid"], undo["event_id"])], identity.email)
+                result = repo.link_transactions_to_events([(undo["tid"], undo["event_id"])], identity.email, link_scope)
             st.session_state.pop(UNDO_KEY, None)
             if result.error or getattr(result, "failed", None):
                 shell.notify("warning", result.error or "That couldn't be undone.")
