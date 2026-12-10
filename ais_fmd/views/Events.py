@@ -33,7 +33,7 @@ import pandas as pd
 import streamlit as st
 from streamlit.errors import StreamlitAPIException
 
-from ais_fmd import auth
+from ais_fmd import auth, settings
 from ais_fmd.config import vp_committees
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import events as events_domain
@@ -104,15 +104,24 @@ def _sync_status() -> None:
     with google_column, shell.card("events-google", order=1):
         shell.heading("Google Calendar", shell.pill("Preview · not connected", "muted"))
         short_id = f"{calendar_id[:14]}…{calendar_id.split('@')[-1]}" if calendar_id else "not found yet"
+        why_not = (
+            "The sandbox has no network"
+            if settings.is_sandbox()
+            else "Calendar sync isn't set up yet"
+        )
         shell.say(
             f"AIS Events calendar (`{short_id}`), found in the schedule workbook. Connected, it "
-            "would sync every hour. The sandbox has no network, so for now events come from the "
+            f"would sync every hour. {why_not}, so for now events come from the "
             "spreadsheets on the right.",
             caption=True,
         )
         st.button(
             "Connect Google Calendar", icon=":material/calendar_month:", disabled=True,
-            help="Needs Google sign-in, which isn't available in the sandbox.",
+            help=(
+                "Needs Google sign-in, which isn't available in the sandbox."
+                if settings.is_sandbox()
+                else "Google Calendar sync isn't set up yet."
+            ),
             key="events_connect_google",
         )
     with files_column, shell.card("events-files", order=2):
