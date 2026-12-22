@@ -135,7 +135,16 @@ Everything in `CLAUDE.md` applies. In particular:
 | 7. Fresh design | **Done** (2026-12-22). Mason chose **Glass** from four directions tried on the real pages. It is now the site's one stylesheet (`web/static/fmd.css`), with the rules for later pages in `DESIGN.md` at the top of the repository; the preview page, its bar and the other three directions are deleted. What it is, what was checked and what was not: "The design" below the parity table |
 | 8. Cutover | Not started |
 
-Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
+Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`:
+
+- **The hidden buffer's storage (2026-12-22).** A new table, `budget_buffers`, with
+  `fetch_budget_buffers` / `save_budget_buffers` on both backends and `load_budget_buffers` /
+  `save_budget_buffers` in `repositories.py`, plus `supabase/migrations/20261222180000_budget_buffers.sql`
+  and `tests/test_budget_buffers.py`. Only additions: no existing table, function or page changes, and
+  the Streamlit app never calls any of it. It is its own PR into `staging`; the same commit is on `web`.
+  The migration is not run anywhere yet. On live it goes through `scripts/prod/supabase_push.py push`
+  on Mason's yes; FMD Staging gets the table from a re-seed after that, or from Mason running the same
+  file there.
 
 Noticed in shared code while porting, left alone because it also runs the live app. Each is a small `staging`
 PR if Mason wants it:
@@ -461,6 +470,8 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
 
 - **Three addresses instead of three tabs**: `/treasury` (Budgets, `?term=FA26`), `/treasury/terms`,
   `/treasury/export`.
+- **Budgets has a hidden buffer**, which the Streamlit page does not: see "A hidden buffer on budgets" under
+  the design notes. With it at 0 the form saves what Streamlit's would.
 - **Budgets: every committee's amount must be there and be an amount.** Zero or more, at most two decimal
   places, at most $1,000,000; "$1,250.50" and "1,250.5" are read as typed. Anything else comes back marked,
   with what was typed, and nothing is saved. A committee missing from the post is a problem, never a zero.
@@ -874,6 +885,27 @@ kind's bracketed half on a second line and gives the amount its room.
 **A manual (2026-12-22).** `docs/manual.md`: how the site is used by a VP and by the treasurer, on a
 computer and on a phone, and who hands what to whom. Written from the pages as each role sees them. It
 says plainly that a VP's budget request is shown to nobody yet (see "Noticed in shared code").
+
+**A hidden buffer on budgets (2026-12-22, Mason's idea).** Committees spend what they are shown, and a
+little more. So the Treasurer now types each committee's real budget on Treasury > Budgets with one
+percent for the term; the site saves the budget less that share, and keeps what was held back in
+`budget_buffers`. Three decisions worth knowing:
+
+- *The stored budget is the smaller number.* `committeebudgets.budget_amount` is read by every VP page
+  here and by the Streamlit app, so it had to stay the figure a VP sees. Nothing a VP opens changes.
+- *The buffer is its own table, not a column on `terms` or `committeebudgets`* (the first plan). Both of
+  those are read whole by VP pages, the exports and the Assistant; a table nothing else reads cannot leak.
+  It stores dollars per committee as well as the percent, so the real budget is an addition and never a
+  figure worked back from a rounded one.
+- *Only Treasury > Budgets and Home use it*, and only for the Treasurer, President and admin: the three
+  figures and boxes on Budgets are real budgets, Home's cash projection counts budgets in full, and
+  "Committees to watch" tells "over, inside the buffer" from "truly over". Alerts, the board pack, the
+  Planner, the Assistant and the exports still work from the figure a VP sees.
+
+Without the table (FMD Staging today) the page says the buffer cannot be set there, and budgets save as
+typed. If the Treasurer changes a budget in the Streamlit app after a buffer is set, the dollars held back
+stay as they were. A VP's test: every page a VP or member can open is fetched after a buffer is set and
+must not contain the word or either real figure (`web/tests/test_budget_buffer.py`).
 
 **Running on FMD Staging and on sample data at once (2026-12-22).** Mason filled in `web/.env`, so the
 `web` preview server now starts on FMD Staging and asks for the treasury password. Claude does not read

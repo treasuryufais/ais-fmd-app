@@ -74,8 +74,13 @@ def _pill(label: str, kind: str = "muted") -> dict:
     return {"label": label, "kind": {"on track": "ontrack"}.get(kind, kind)}
 
 
-def _pace_rows(table: pd.DataFrame, fraction: float, rows: int = 3) -> dict:
-    """ "Committees to watch": the data behind `shell.pace_rows`, for the template to draw."""
+def _pace_rows(table: pd.DataFrame, fraction: float, rows: int = 3, held: dict[str, float] | None = None) -> dict:
+    """
+    "Committees to watch": the data behind `shell.pace_rows`, for the template to draw.
+
+    `held` is the Treasurer's hidden buffer by committee name, passed only for the Treasurer and the
+    President. With it, a committee past the budget its VP sees is told apart from one past its real budget.
+    """
     out = []
     for row in table.head(rows).to_dict("records"):
         used = float(row["Used"])
@@ -83,7 +88,13 @@ def _pace_rows(table: pd.DataFrame, fraction: float, rows: int = 3) -> dict:
         runs_out = row.get("Runs out")
         if runs_out is not None and not pd.isna(runs_out) and used < 100:
             detail += f" · runs out {pd.Timestamp(runs_out):%b %d}"
-        if used >= 100:
+        back = (held or {}).get(str(row["Committee_Name"]), 0.0)
+        over = float(row["Spent"]) - float(row["Budget"])
+        if used >= 100 and back and over <= back:
+            detail += f" · over, inside the buffer ({format_currency(back - over)} of {format_currency(back)} left)"
+        elif used >= 100 and back:
+            detail += f" · truly over: past the real budget of {format_currency(float(row['Budget']) + back)}"
+        elif used >= 100:
             detail += " · over budget"
         out.append({
             "name": str(row["Committee_Name"]), "used": used, "width": min(used, 100.0),
@@ -169,7 +180,13 @@ def _todo(identity: Identity, bundle, balances, semester: str) -> dict:
 
 def _overview(identity: Identity, bundle, semester: str, clock, prior: str | None) -> dict:
     balances = repo.load_statement_balances()
-    runway = pace.cash_runway(bundle.transactions, bundle.budgets, bundle.terms, balances, clock, prior=prior)
+    # The Treasurer and the President plan cash against the real budgets, hidden buffer included.
+    # Everyone else's Home is worked out from the budgets they can see, and never reads the buffer.
+    term_id = term_id_for_semester(bundle.terms, semester)
+    knows = identity.can(Role.TREASURER)
+    held = treasury_view.buffer(term_id)["held"] if knows and term_id else {}
+    cash_budgets = treasury_view.real_budgets(bundle.budgets) if knows else bundle.budgets
+    runway = pace.cash_runway(bundle.transactions, cash_budgets, bundle.terms, balances, clock, prior=prior)
 
     budget_total = pace.budget_totals(bundle.budgets, bundle.terms).get(semester, 0.0)
     spent = pace.cumulative_by_day(bundle.transactions, bundle.terms, semester, measure="expenses", through_day=clock.day)
@@ -189,7 +206,6 @@ def _overview(identity: Identity, bundle, semester: str, clock, prior: str | Non
     committees = pace.committee_pace(bundle.transactions, bundle.budgets, bundle.terms, clock)
 
     summary = dues_domain.summarize(bundle.transactions, bundle.terms, semester)
-    term_id = term_id_for_semester(bundle.terms, semester)
     roster = repo.load_members(term_id) if term_id else None
     roster_size = 0 if roster is None else len(roster)
     curve = dues_domain.collection_curve(bundle.transactions, bundle.terms, semester)
@@ -213,10 +229,12 @@ def _overview(identity: Identity, bundle, semester: str, clock, prior: str | Non
             f"{runway.anchor}. Likely range at term end {format_currency(runway.end_low)} to "
             f"{format_currency(runway.end_high)}; the delta above is against the "
             f"{format_currency(pace.RESERVE_FLOOR)} reserve."
+            + (" Budgets are counted in full, hidden buffer included." if held else "")
         ),
         "pace_status": status,
         "pace": draw.draw(lambda t: charts.spend_pace(spent, prior_spent, clock, budget=budget_total, prior_label=prior)),
-        "watch": _pace_rows(committees, clock.fraction) if not committees.empty else None,
+        "watch": _pace_rows(committees, clock.fraction, held={committee_name(c): v for c, v in held.items()})
+        if not committees.empty else None,
         "committee_count": len(committees),
         "dues": _metric(
             "Dues",

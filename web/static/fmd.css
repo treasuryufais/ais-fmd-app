@@ -965,6 +965,11 @@ table.people td.act .btn + form { margin-left: 6px; }
 .asked td small { display: block; }
 .asked-none { margin: 16px 0 0; }
 .budgets > .caption { margin: 0 0 14px; }
+.bufferrow { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); gap: 8px 20px; align-items: start; margin: 0 0 20px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.bufferrow .caption { margin: 0; max-width: 72ch; }
+@media (min-width: 641px) { .bufferrow .caption { padding-top: 22px; } }
+.bufferrow .control.num { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .bufferrow { grid-template-columns: minmax(0, 1fr); } }
 .budgetgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; }
 .budgetgrid .field small { display: block; margin-top: 4px; color: var(--ink-soft); font-size: 13px; }
 .budgetgrid .control.num { text-align: right; font-variant-numeric: tabular-nums; }

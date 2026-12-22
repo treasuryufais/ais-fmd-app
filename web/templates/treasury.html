@@ -40,7 +40,7 @@
         <tr>
           <th scope="row" data-label="Committee">{{ r.name }}</th>
           <td class="num" data-label="Asked for">{{ r.asked }}</td>
-          <td class="num" data-label="Budget now"><span>{% if r.set %}{{ r.now }}{% if r.gap %} <small class="caption small">{{ r.gap }}</small>{% endif %}{% else %}<span class="pill approaching">Not set yet</span>{% endif %}</span></td>
+          <td class="num" data-label="Budget now"><span>{% if r.set %}{{ r.now }}{% if r.gap %} <small class="caption small">{{ r.gap }}</small>{% endif %}{% if r.real %} <small class="caption small">{{ r.real }} real</small>{% endif %}{% else %}<span class="pill approaching">Not set yet</span>{% endif %}</span></td>
           <td class="wrap" data-label="What it's for"><span>{{ r.reason }}</span></td>
           <td class="wrap" data-label="Sent"><span>{{ r.when }}{% if r.when %}<br>{% endif %}<small class="caption small">{{ r.by }}</small></span></td>
         </tr>
@@ -60,6 +60,24 @@
     <p class="caption">Saved totals above update after you save. Allocations are upserted per committee, so no history is destroyed.</p>
     {% if can_save %}<form method="post" action="/treasury/budgets">
       <input type="hidden" name="term" value="{{ b.term }}">{% endif %}
+      {# The hidden buffer: the boxes below are real budgets, and a VP is shown each one less this share. #}
+      {% if b.buffer.available %}
+      <div class="bufferrow">
+        <label class="field{% if problems.buffer %} bad{% endif %}"><span>Hidden buffer, percent</span>
+          <input class="control num" name="buffer" value="{{ b.buffer.value }}" inputmode="decimal" autocomplete="off"
+                 {% if not can_save %}disabled{% endif %}
+                 aria-describedby="buffer-note{% if problems.buffer %} err-buffer{% endif %}" {% if problems.buffer %}aria-invalid="true"{% endif %}>
+          {% if problems.buffer %}<small class="fielderr" id="err-buffer">{{ problems.buffer }}</small>{% endif %}
+        </label>
+        <p class="caption" id="buffer-note">
+          {% if b.buffer.on %}Each amount below is the real budget. VPs see {{ b.buffer.shown }} in all, and {{ b.buffer.held }} is held back.
+          {% else %}Off. Each amount below is the budget its VP sees.{% endif %}
+          A VP's pages show their budget less this share and never mention a buffer; only the Treasurer and the President see this box and the real amounts. 0 turns it off.
+        </p>
+      </div>
+      {% elif can_save %}
+      <p class="caption">A hidden buffer cannot be set on this database yet: its table, <code>budget_buffers</code>, has not been added. Budgets save as typed.</p>
+      {% endif %}
       <div class="budgetgrid">
         {% for row in b.rows %}
         <label class="field{% if problems[row.id] %} bad{% endif %}"><span>{{ row.name }}</span>

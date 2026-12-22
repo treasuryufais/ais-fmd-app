@@ -54,7 +54,7 @@ def _stored(term: str = TERM) -> dict[int, float]:
 
 def _form(term: str = TERM, **changes: str) -> dict[str, str]:
     stored = _stored(term)
-    fields = {"term": term} | {f"budget-{cid}": f"{stored.get(cid, 0.0):.2f}" for cid in BUDGETED_COMMITTEE_IDS}
+    fields = {"term": term, "buffer": "0"} | {f"budget-{cid}": f"{stored.get(cid, 0.0):.2f}" for cid in BUDGETED_COMMITTEE_IDS}
     return fields | {name.replace("_", "-"): value for name, value in changes.items()}
 
 

@@ -154,6 +154,14 @@ can check it.
    added yet is counted in a note until you add it. Saving a committee's budget is the answer, and
    takes the request off your Home. Until you do, a VP's Events > Plan shows an "assumed" budget taken
    from last year.
+   **The hidden buffer** is the first box in that form. Leave it at 0 and every amount you type is
+   the budget its VP sees. Set it, say to 10, and the amounts you type become the real budgets: each
+   VP is shown theirs less 10% on every page, and the rest is held back. A real $5,000 shows a VP
+   $4,500. The buffer is the same share for every committee in the term, and nothing a VP can open
+   mentions it. On your Home, a committee past what its VP sees reads "over, inside the buffer"
+   until it passes the real budget, when it reads "truly over". Changing the percent and saving
+   moves what every VP sees for that term, so set it once, before you tell VPs their budgets. It
+   only works while VPs do not know about it.
 3. **Settings > Officer Access** (profile menu). Add each new officer's Google email with their role
    and committee. Remove the ones who left. Someone not on the list cannot sign in.
 4. **Dues > Roster.** Upload the membership list so Dues can show who has not paid.
@@ -180,7 +188,8 @@ can check it.
 
 ### For the president
 
-You see every page the treasurer sees. Each one says it is read-only for you, and has no save buttons.
+You see every page the treasurer sees. Each one says it is read-only for you, and has no save buttons. That
+includes the hidden buffer and the real budgets on Treasury > Budgets, which no VP sees.
 
 ## Who hands what to whom
 
@@ -206,4 +215,6 @@ You see every page the treasurer sees. Each one says it is read-only for you, an
 - **Confirmed**: a link between a charge and an event that a person has agreed is right.
 - **Flag**: a VP saying "this charge isn't ours".
 - **Budget request**: a VP's note of how much they would like next semester, and why.
+- **Real budget** and **hidden buffer** (treasurer and president only): what a committee may truly
+  spend, and the share of it held back from the figure its VP sees.
 - **Assumed budget**: last year's budget for the same season, used on Events > Plan until the real one is set.

@@ -23,6 +23,7 @@ Every write on the Terms view is audited by the shared repository too.
 
 from __future__ import annotations
 
+from decimal import Decimal
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Request
@@ -86,15 +87,34 @@ def save_budgets(request: Request, fields: dict = Depends(_fields), _page_gate: 
     if terms.empty or term not in treasury.term_ids(terms):
         raise who.Refused("That is not one of the terms.", "Nothing was saved. Choose the term on the page first.", status=422)
     amounts, typed, problems = treasury.read_budgets(fields)
+    # The hidden buffer. The boxes hold real budgets; a VP is shown each one less this share.
+    # Where the database has no table for it, the form has no such box and budgets save as typed.
+    kept, percent = treasury.buffer(term), Decimal(0)
+    if kept["available"]:
+        percent, typed["buffer"], wrong = treasury.read_buffer(fields)
+        if wrong:
+            problems["buffer"] = wrong
     if problems:
         return _budgets(request, identity, term, typed=typed, problems=problems, code=422,
                         failure=("Not saved", "Nothing was changed. Fix the amounts marked below and save again."))
-    result = repo.upsert_budgets(term, amounts, identity.email)
+    shown, held = treasury.split(amounts, percent)
+    result = repo.upsert_budgets(term, shown, identity.email)
     if result.error:
         return _budgets(request, identity, term, typed=typed, code=502,
                         failure=("Could not save budgets", f"Nothing was changed. {result.error}"))
+    if kept["available"] and (percent or kept["rows"]):     # nothing is written for a buffer never used
+        buffered = repo.save_budget_buffers(term, float(percent), held, identity.email)
+        if buffered.error:
+            data.forget()
+            return _budgets(request, identity, term, typed=typed, code=502, failure=(
+                "The buffer was not saved",
+                f"The budgets VPs see were saved {percent:g}% under the figures below, but what was held back "
+                f"could not be recorded, so this page would show them as the real budgets. Save again. {buffered.error}"))
     data.forget()
-    render.flash(request, "good", f"Saved. {result.updated} allocation(s) changed, {result.unchanged} already matched.")
+    said = f"Saved. {result.updated} allocation(s) changed, {result.unchanged} already matched."
+    if percent:
+        said += f" VPs see {percent:g}% less than the figures here."
+    render.flash(request, "good", said)
     return RedirectResponse(f"{ROUTE}?{urlencode({'term': term})}", status_code=303)
 
 

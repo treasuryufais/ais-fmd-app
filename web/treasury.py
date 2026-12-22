@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 import pandas as pd
 
@@ -19,6 +19,8 @@ from ais_fmd.domain.terms import validate_semester_name
 
 VIEWS = (("", "Budgets"), ("terms", "Terms"), ("export", "Export"))
 MOST = Decimal("1000000")            # a single committee's allocation for a term; far above any real one
+MOST_BUFFER = Decimal("50")          # percent held back; past half, the figure a VP sees stops meaning much
+CENT = Decimal("0.01")
 EXPORTS = ("transactions", "budgets", "terms", "committees", "merchants", "audit_log")
 AUDIT_ROWS = 10_000
 
@@ -66,38 +68,123 @@ def budgets(terms: pd.DataFrame, term: str, typed: dict[int, str] | None = None)
     except Exception:  # noqa: BLE001
         spent = {}
 
-    saved_total = sum(_money(v) for k, v in current.items() if k in BUDGETED_COMMITTEE_IDS)
-    previous_total = sum(_money(v) for k, v in previous.items() if k in BUDGETED_COMMITTEE_IDS)
+    # The boxes and the three figures are the real budgets: what a VP sees plus what is held
+    # back for them (the hidden buffer). With no buffer the two are the same number.
+    kept = buffer(term)
+    held = kept["held"]
+    before = buffer(ids[ids.index(term) + 1])["held"] if previous else {}
+    shown_total = sum(_money(v) for k, v in current.items() if k in BUDGETED_COMMITTEE_IDS)
+    held_total = sum(held.values())
+    saved_total = shown_total + held_total
+    previous_total = sum(_money(v) for k, v in previous.items() if k in BUDGETED_COMMITTEE_IDS) + sum(before.values())
     spent_total = sum(_money(spent.get(committee_name(c))) for c in BUDGETED_COMMITTEE_IDS)
     change = saved_total - previous_total
 
-    asked = requests(terms, term, current)
+    asked = requests(terms, term, current, held)
     asked_for = {row["id"]: row["asked"] for row in asked["rows"]}
 
     rows = []
     for cid in BUDGETED_COMMITTEE_IDS:
         last = previous.get(cid)
-        note = f"Spent ${_money(spent.get(committee_name(cid))):,.0f}"
+        note = f"VP sees ${_money(current.get(cid)):,.2f} · " if held.get(cid) else ""
+        note += f"Spent ${_money(spent.get(committee_name(cid))):,.0f}"
         if last is not None:
-            note += f" · last term ${_money(last):,.0f}"
+            note += f" · last term ${_money(last) + before.get(cid, 0.0):,.0f}"
         if cid in asked_for:
             note += f" · asked for {asked_for[cid]}"
         rows.append({
             "id": cid, "name": committee_name(cid), "note": note,
-            "value": typed[cid] if typed and cid in typed else f"{_money(current.get(cid)):.2f}",
+            "value": typed[cid] if typed and cid in typed else f"{_money(current.get(cid)) + held.get(cid, 0.0):.2f}",
         })
     return {
         "terms": [(tid, f"{tid} — {semester.get(tid, '')}") for tid in ids], "term": term,
         "semester": semester.get(term, ""),
         "figures": [
             {"label": "Total budgeted", "value": f"${saved_total:,.2f}",
-             "delta": f"${abs(change):,.2f}" if previous and change else "", "up": change > 0, "good": change > 0},
+             "delta": f"${abs(change):,.2f}" if previous and change else "", "up": change > 0, "good": change > 0,
+             "note": f"VPs see ${shown_total:,.2f}" if held_total else ""},
             {"label": "Last term", "value": f"${previous_total if previous else 0.0:,.2f}"},
             {"label": "Spent so far", "value": f"${spent_total:,.2f}"},
         ],
         "rows": rows,
         "asked": asked,
+        "buffer": {
+            "available": kept["available"], "on": bool(held_total),
+            "value": typed["buffer"] if typed and "buffer" in typed else f"{kept['percent']:g}",
+            "held": f"${held_total:,.2f}", "shown": f"${shown_total:,.2f}",
+        },
     }
+
+
+# --- The hidden buffer -------------------------------------------------------------------
+#
+# `committeebudgets.budget_amount` is what a VP sees, here and in the Streamlit app. The
+# Treasurer types the real budget; the site saves it less the buffer, and keeps what was held
+# back in `budget_buffers`, a table no VP page reads. Real = shown + held.
+
+def _buffers() -> pd.DataFrame | None:
+    """Every buffer row, or None where this database has no table for them yet."""
+    try:
+        return repo.load_budget_buffers()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def buffer(term: str) -> dict:
+    """One term's buffer: whether it can be kept here, the percent last typed, and dollars held per committee."""
+    frame = _buffers()
+    if frame is None:
+        return {"available": False, "percent": 0.0, "held": {}, "rows": 0}
+    scoped = frame[frame["termid"] == term] if not frame.empty else frame
+    held = {int(c): _money(a) for c, a in zip(scoped.get("committeeid", []), scoped.get("buffer_amount", []))
+            if int(c) in BUDGETED_COMMITTEE_IDS and _money(a) > 0}
+    percent = max((_money(v) for v in scoped.get("buffer_percent", [])), default=0.0)
+    return {"available": True, "percent": percent, "held": held, "rows": len(scoped)}
+
+
+def real_budgets(budgets: pd.DataFrame) -> pd.DataFrame:
+    """The budgets with every buffer added back. For the Treasurer's and President's pages only."""
+    frame = _buffers()
+    if frame is None or frame.empty or budgets.empty:
+        return budgets
+    held = {(str(t), int(c)): _money(a) for t, c, a in zip(frame["termid"], frame["committeeid"], frame["buffer_amount"])}
+    out = budgets.copy()
+    out["budget_amount"] = [
+        _money(amount) + held.get((str(t), int(c)), 0.0)
+        for t, c, amount in zip(out["termid"], out["committeeid"], out["budget_amount"])
+    ]
+    return out
+
+
+def read_buffer(posted: dict[str, str]) -> tuple[Decimal, str, str]:
+    """The buffer percent the form asked for, what was typed, and what is wrong with it."""
+    raw = posted.get("buffer")
+    if raw is None:
+        return Decimal(0), "", "The buffer was not sent. Reload the page and try again."
+    text = raw.replace("%", "").strip() or "0"
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        return Decimal(0), raw, "Enter a percentage, such as 10 or 12.5."
+    if not value.is_finite():
+        return Decimal(0), raw, "Enter a percentage, such as 10 or 12.5."
+    if value < 0:
+        return Decimal(0), raw, "The buffer cannot be less than zero."
+    if value > MOST_BUFFER:
+        return Decimal(0), raw, f"That is more than {MOST_BUFFER}%. Check the figure."
+    if value != value.quantize(Decimal("0.1")):
+        return Decimal(0), raw, "Use at most one decimal place."
+    return value, raw, ""
+
+
+def split(real: dict[int, float], percent: Decimal) -> tuple[dict[int, float], dict[int, float]]:
+    """Each real budget as what the VP sees and what is held back. The two always add up to the cent."""
+    shown, held = {}, {}
+    for cid, amount in real.items():
+        whole = Decimal(str(amount)).quantize(CENT)
+        back = (whole * percent / 100).quantize(CENT, rounding=ROUND_HALF_UP)
+        shown[cid], held[cid] = float(whole - back), float(back)
+    return shown, held
 
 
 def _requests() -> pd.DataFrame | None:
@@ -113,7 +200,7 @@ def _sent(value: object) -> str:
     return "" if pd.isna(when) else when.strftime("%b %d, %Y")
 
 
-def requests(terms: pd.DataFrame, term: str, current: dict | None = None) -> dict:
+def requests(terms: pd.DataFrame, term: str, current: dict | None = None, held: dict | None = None) -> dict:
     """
     What each committee's VP asked for (My Plan > Next semester > Budget request).
 
@@ -137,6 +224,7 @@ def requests(terms: pd.DataFrame, term: str, current: dict | None = None) -> dic
         rows.append({
             "id": cid, "name": committee_name(cid), "asked": f"${amount:,.2f}", "now": f"${now:,.2f}", "set": now > 0,
             "gap": "" if not now else "the same" if abs(gap) < 0.005 else f"${abs(gap):,.2f} {'less' if gap > 0 else 'more'} than asked",
+            "real": f"${now + (held or {}).get(cid, 0.0):,.2f}" if (held or {}).get(cid) else "",
             "reason": str(record["reason"]), "by": str(record["requested_by"]), "when": _sent(record.get("requested_at")),
         })
     elsewhere = found[~found["semester"].isin(named)]

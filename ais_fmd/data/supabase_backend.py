@@ -2170,6 +2170,44 @@ class SupabaseBackend(Backend):
             result.error = f"{type(exc).__name__}: {exc}"
         return result
 
+    def fetch_budget_buffers(self) -> pd.DataFrame:
+        return self._select_all("budget_buffers")
+
+    def save_budget_buffers(
+        self, term_id: str, percent: float, amounts: dict[int, float], actor: str
+    ) -> UpdateResult:
+        """The treasurer's hidden buffer per committee, upserted like the budgets."""
+        result = UpdateResult()
+        if not amounts:
+            return result
+        try:
+            stamp = datetime.now(timezone.utc).isoformat()
+            rows = [
+                {
+                    "termid": term_id,
+                    "committeeid": int(committee_id),
+                    "buffer_percent": float(percent),
+                    "buffer_amount": float(amount),
+                    "updated_by": actor,
+                    "updated_at": stamp,
+                }
+                for committee_id, amount in amounts.items()
+            ]
+            self._admin.table("budget_buffers").upsert(
+                rows, on_conflict="termid,committeeid"
+            ).execute()
+            self._audit(
+                transaction_id=None,
+                action="budget buffer",
+                actor=actor,
+                field=f"{term_id} / {len(rows)} committees",
+                new_value=str(float(percent)),
+            )
+            result.updated = len(rows)
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
     def insert_term(
         self, term_id: str, semester: str, start_date: str, end_date: str, actor: str
     ) -> UpdateResult:
