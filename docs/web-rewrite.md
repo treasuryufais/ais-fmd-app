@@ -125,7 +125,7 @@ Everything in `CLAUDE.md` applies. In particular:
 |---|---|
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
 | 1. Read-only pages | Done 2026-12-21: Home, Dues, the Transactions list, My Committee, Alerts & Data Quality, Reconciliation (reading), the Audit Log and Help (the runbook). Every part of those pages that writes is phase 2 |
-| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; Needs attention > Uncategorized (booking rows that have no committee). Next: the other two lists on Needs attention (Disputed by VPs, AI check flags), then Import Statement |
+| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; Needs attention > Uncategorized (booking rows that have no committee) and > Disputed by VPs (the treasurer's verdict on a flag). Next: the last list on Needs attention (AI check flags), then Import Statement |
 | 3 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -165,7 +165,7 @@ a page saying it is still in the Streamlit app.
 |---|---|---|---|
 | Home (`Home.py`; the old `Dashboard.py` merged into it) | Everyone but a VP, who lands on My Committee | `/`, `/home/detail` | Moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer and President: every figure, chart, the scope and semester pickers and the budgets table agree. Differences, all meant: see "Home" under the table. Not yet seen by Mason |
 | Dues (`DuesHub`: `Dues`, `Roster` for the treasurer) | Everyone but a VP | `/dues`, `/dues/roster` | Dues: moved 2026-12-21. Compared with Streamlit as Treasurer and President on the sample data, with and without a roster and dues prices: every figure, the 24 flagged payments, all four tables and the chart agree. Differences, all meant: see "Dues" under the table. Roster: not moved (it saves; phase 2). Not yet seen by Mason |
-| Transactions (`TransactionsHub`: `ImportStatement` for the treasurer, `Transactions`, `ReviewQueue` for the treasurer) | Everyone but a VP | `/transactions/import`, `/transactions`, `/transactions/review` | All transactions: the list moved 2026-12-21, and saving (category changes and event confirmations, Treasurer and Admin) moved the same day in phase 2. Compared with Streamlit as Treasurer on the sample data: the same rows in the same order, the same counts for each filter and search tried; a saved change writes the same two audit entries. Differences, all meant: see "Transactions" under the table. Needs attention: the Uncategorized list and its save moved 2026-12-21. Compared with Streamlit as Treasurer on the sample data: the same three counts, the same figures, the same 12 rows in the same order with the same suggestions and reasons; a booked row writes the same audit entries and the same training label. Differences: see "Needs attention" under the table. Its other two lists (Disputed by VPs, AI check flags) and Import & review: not moved |
+| Transactions (`TransactionsHub`: `ImportStatement` for the treasurer, `Transactions`, `ReviewQueue` for the treasurer) | Everyone but a VP | `/transactions/import`, `/transactions`, `/transactions/review` | All transactions: the list moved 2026-12-21, and saving (category changes and event confirmations, Treasurer and Admin) moved the same day in phase 2. Compared with Streamlit as Treasurer on the sample data: the same rows in the same order, the same counts for each filter and search tried; a saved change writes the same two audit entries. Differences, all meant: see "Transactions" under the table. Needs attention: the Uncategorized list and its save moved 2026-12-21. Compared with Streamlit as Treasurer on the sample data: the same three counts, the same figures, the same 12 rows in the same order with the same suggestions and reasons; a booked row writes the same audit entries and the same training label. Disputed by VPs moved the same day: with three flags made on the sample data (a disputed event link, a "not ours", and one whose charge had moved since), the list read the same as Streamlit's word for word, and each verdict wrote the same audit entries. Differences: see "Needs attention" under the table. AI check flags and Import & review: not moved |
 | Events (`EventsHub`: `Events` = Calendar, `EventPlan` = Plan, `EventCharges` = Charges; Plan and Charges for officers) | Everyone | `/events`, `/events/plan`, `/events/charges` | Plan: the prototype only (made-up history, in memory, never saved). Calendar and Charges: not moved |
 | Planner (`Planner`) | Treasurer | `/planner` | Not moved |
 | Assistant (`AssistantHub`: `Assistant`, `Runbook` = Help; a VP gets Assistant without Help) | Everyone | `/assistant`, `/assistant/help` | Help: moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer: the live figures and all four sections word for word, apart from the two additions listed under "Help" below the table. Assistant: not moved (phase 4), so until then the Assistant link opens Help for everyone but a VP. Not yet seen by Mason |
@@ -235,6 +235,19 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
   unsaved choices asks first.
 - "Book all N as" needs JavaScript; everything else on the page works without it.
 - Sorting is the Order choice, as in Streamlit; there is no table here, so no sort headings.
+
+### Needs attention (Disputed by VPs): what differs from the Streamlit page
+
+- One form per flag, posted to `/transactions/review/flags/<id>`. A verdict is checked against the flag as it
+  stands when it arrives: still open, the committee one of those offered, the event one of that committee's
+  within 30 days, and a charge that has moved since it was flagged cannot be moved again. Anything else comes
+  back with the card marked and what was typed kept; nothing is applied.
+- "Move it to" is on the card from the start (Streamlit showed it once "move" was picked), and "Link to another
+  event" is not greyed out until an event is picked: pressing it without one says to choose one.
+- A flag someone else closed in the meantime says so. Streamlit said the verdict had been applied.
+- "Open in Charges" is a link to Events > Charges with the month and the charge in the address. That page is not
+  moved yet, so for now it lands on the note that says so.
+- Recently closed is a plain table of the last ten; it has no sort headings.
 
 ### Alerts & Data Quality: what differs from the Streamlit pages
 

@@ -4,6 +4,7 @@ treasurer, from every statement.
 
   GET  /transactions/review                 the page; `view` picks one of the three lists
   POST /transactions/review                 book the chosen uncategorized rows
+  POST /transactions/review/flags/{id}      the treasurer's verdict on one VP flag
 
 Three lists: Uncategorized (rows with no committee, with what the categorizer
 proposes), Disputed by VPs, and AI check flags. With no `view` in the address the
@@ -17,6 +18,10 @@ committee. A choice sent for a row that has one by now is left alone and said so
 What the categorizer proposed for a row is worked out again here when it is saved,
 never read from the page, and is logged beside the choice as a label (M19) whether
 or not the two agree.
+
+A verdict on a flag is checked against the flag as it stands now: it must still be
+open, the committee or event chosen must be one this page offers for it, and a
+charge that moved since it was flagged cannot be moved again from here.
 """
 
 from __future__ import annotations
@@ -24,19 +29,22 @@ from __future__ import annotations
 from urllib.parse import urlencode
 
 import pandas as pd
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 from starlette.exceptions import HTTPException as FormRefused
 
 import attention
 import charts as draw
 import data
+import disputes
 import identity as who
+import nav
 import render
 from ais_fmd.auth import Identity
-from ais_fmd.config.categories import PURPOSES, current_booking, current_committee_id
+from ais_fmd.config.categories import PURPOSES, committee_name, current_booking, current_committee_id
 from ais_fmd.data import repositories as repo
 from ais_fmd.data.backend import TransactionChange
+from ais_fmd.domain import flags as flags_domain
 from ais_fmd.domain.categorize.predicates import COMMITTEE_PURPOSE
 from ais_fmd.domain.categorize.scoring import current_era
 from ais_fmd.ui import charts
@@ -55,14 +63,19 @@ def _link(view: str, filters: attention.Filters | None = None, **changes) -> str
     return f"{ROUTE}?{urlencode(query)}"
 
 
-def _page(request: Request, identity: Identity):
+def _page(request: Request, identity: Identity, *, view: str | None = None, problem: dict | None = None, code: int = 200):
+    """
+    The page. `view` forces one of the lists (a verdict that could not be applied
+    comes back to the disputes); `problem` is that verdict: the flag, what was
+    wrong with each field, and what was typed.
+    """
     data.backend()
     transactions = repo.load_transactions()
     if transactions.empty:
         return render.page(request, "review.html", {"empty": True})
 
     counts = attention.counts(transactions)
-    asked = request.query_params.get("view")
+    asked = view or request.query_params.get("view")
     view = asked if asked in VIEWS else ("disputes" if counts["disputes"] else "uncategorized")
     filters = attention.Filters.read(request.query_params)
     context = {
@@ -88,7 +101,13 @@ def _page(request: Request, identity: Identity):
             purpose_of={str(cid): COMMITTEE_PURPOSE.get(cid, "") for cid, _ in attention.committees()}
             | {str(cid): purpose for cid, purpose in COMMITTEE_PURPOSE.items()},
         )
-    response = render.page(request, "review.html", context)
+    elif view == "disputes":
+        charges = nav.way_to(identity, "events", "/events/charges")
+        context.update(
+            d=disputes.view(transactions), problem=problem or {}, max_reply=disputes.MAX_REPLY,
+            link_verdicts=disputes.LINK_VERDICTS, charges=charges if charges == "/events/charges" else None,
+        )
+    response = render.page(request, "review.html", context, status=code)
     if request.headers.get("HX-Request") == "true" and view == "uncategorized":
         response.headers["HX-Push-Url"] = context["address"]
     return response
@@ -256,3 +275,80 @@ def book(
     data.forget()   # every list is read again, so the booked rows leave this one
     render.flash(request, kind, message + left)
     return RedirectResponse(back, status_code=303)
+
+
+# --- The verdict on a VP's flag ----------------------------------------------------------
+
+
+def _checked_verdict(card: dict, verdict: str, destination: str, event: str, reply: str) -> dict:
+    """What is wrong with this verdict for this flag, by field. Empty means it can be applied."""
+    errors = {}
+    if len(reply) > disputes.MAX_REPLY:
+        errors["reply"] = f"Keep the reply under {disputes.MAX_REPLY} characters (this is {len(reply)})."
+    if card["kind"] == "link":
+        if verdict not in disputes.LINK_VERDICTS:
+            errors["verdict"] = "Choose what to do with the link."
+        elif verdict == "restore" and not card["can_restore"]:
+            errors["verdict"] = "This dispute does not record which event it pointed to, so the link cannot be restored."
+        elif verdict == "relink" and not (event.isdigit() and int(event) in {eid for eid, _ in card["others"]}):
+            errors["event"] = "Choose one of the events listed."
+    elif verdict == "move" and card["moved_since"]:
+        errors["verdict"] = "This charge has moved since it was flagged, so it cannot be moved again from here."
+    elif verdict not in disputes.VERDICTS:
+        errors["verdict"] = "Choose a decision."
+    elif verdict == "move" and not (destination.isdigit() and int(destination) in {cid for cid, _ in card["destinations"]}):
+        errors["destination"] = "Choose the committee to move it to."
+    return errors
+
+
+@router.post(ROUTE + "/flags/{flag_id}")
+def decide(
+    request: Request,
+    flag_id: int,
+    verdict: str = Form(""),
+    destination: str = Form(""),
+    event: str = Form(""),
+    reply: str = Form(""),
+    _reader: Identity = Depends(_gate),
+    identity: Identity = Depends(who.writer),
+):
+    data.backend()
+    back = RedirectResponse(_link("disputes"), status_code=303)
+    card = disputes.find(disputes.view(repo.load_transactions()), flag_id)
+    if card is None:
+        render.flash(request, "warn", "That flag is no longer open, so nothing was changed.")
+        return back
+
+    reply = reply.strip()
+    typed = {"verdict": verdict, "destination": destination, "event": event, "reply": reply}
+    errors = _checked_verdict(card, verdict, destination, event, reply)
+    if errors:
+        return _page(request, identity, view="disputes", problem={"flag": flag_id, "errors": errors, "typed": typed}, code=422)
+
+    if card["kind"] == "link":
+        result = repo.resolve_event_dispute(flag_id, verdict, identity.email, event_id=int(event) if verdict == "relink" else None, note=reply)
+        done = {
+            "restore": f"Link restored to {card['pointed']}. The dispute is closed.",
+            "relink": "Linked to the other event. The dispute is closed.",
+            "leave": "Left unlinked. The dispute is closed and that match will not be suggested again.",
+        }[verdict]
+    elif verdict == "move":
+        result = repo.move_flagged_charge(flag_id, int(destination), identity.email, reply)
+        done = f"Moved to {committee_name(int(destination))}. The flag is closed and every total has updated."
+    elif verdict == "keep":
+        result = repo.resolve_flag(flag_id, flags_domain.DISMISSED, identity.email, reply)
+        done = f"Flag closed. The charge stays with {card['current_name']}."
+    else:
+        result = repo.resolve_flag(flag_id, flags_domain.RESOLVED, identity.email, reply)
+        done = "Flag marked resolved."
+
+    if result.error:
+        # Left on the page with what was chosen. If the charge did move but the flag
+        # could not close, the card now says it has moved, and the flag can be closed.
+        return _page(request, identity, view="disputes", problem={"flag": flag_id, "errors": {"save": result.error}, "typed": typed}, code=502)
+    data.forget()
+    if result.updated:
+        render.flash(request, "good", done)
+    else:
+        render.flash(request, "warn", "That flag was already closed, so nothing was changed.")
+    return back

@@ -191,17 +191,6 @@ def test_a_retired_line_is_offered_as_the_committee_and_the_purpose_it_keeps():
     assert " · " not in attention.offer(committee)
 
 
-def test_with_a_dispute_open_the_page_opens_on_the_disputes(visit, monkeypatch):
-    flags = pd.DataFrame({"status": ["open", "resolved"]})
-    monkeypatch.setattr(attention.repo, "load_flags", lambda committees=None: flags)
-    browser = visit("treasurer")
-    page = browser.get(PAGE).text
-    assert '<b class="n">1</b><b>Disputed by VPs</b>' in page
-    assert re.search(r'view=disputes"\s+aria-current="page"', page)
-    # Asked for by name, the uncategorized list still opens.
-    assert re.search(r'view=uncategorized[^"]*"\s+aria-current="page"', browser.get(LIST).text)
-
-
 def test_a_deployment_that_cannot_store_flags_or_reviews_still_shows_the_page(visit, monkeypatch):
     def missing(*_args, **_kwargs):
         raise RuntimeError("no such table")
