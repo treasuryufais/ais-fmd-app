@@ -63,6 +63,7 @@ The tests use sample data in a temporary file and never read `web/.env`. CI runs
 | `tables.py`, `templates/_tablekit.html` | Tables sorted on the server, the order held in the address |
 | `charts.py`, `static/charts.js` | Charts: the shared Plotly figures, drawn for light and dark, shown by plotly.js |
 | `routes/assistant.py`, `static/assistant.js` | Assistant: a question in the address, answered by `ais_fmd.domain.assistant` (which also decides who may be told what); the answer's table, chart and the page to check it on; answers stack as a conversation when scripts are on |
+| `looks.py`, `routes/design.py`, `static/looks/*.css` | Phase 7: three design directions (Ledger, Statement, Gameday) to choose between. `/design` lists them; picking one sets a cookie and lays that direction's stylesheet over `fmd.css` in that browser only. Nobody who has not asked sees any of it. Once one is picked, it becomes the site's stylesheet and the rest of this row is deleted |
 | `routes/help.py` | Assistant > Help: the runbook, with its live figures and one section per address |
 | `routes/audit.py` | Settings > Audit Log: who changed what, filtered, sorted and paged on the server |
 | `routes/reconciliation.py` | Reconciliation: the ledger against the statement balances, and recording a statement period |

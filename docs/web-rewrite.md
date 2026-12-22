@@ -130,7 +130,7 @@ Everything in `CLAUDE.md` applies. In particular:
 | 4. Assistant | Done 2026-12-22: the question box, the examples for each role, answers with the tool that gave them and the page to check them on, their tables and charts, the conversation, and the explainer. **Every page of the Streamlit app now has its own page here**; `routes/pending.py` serves nothing. Next: phase 5, the parity check |
 | 5. Parity check | Done 2026-12-22 on the sample data; what was compared, and how, is under "The parity check" below the parity table. Two things changed on the new site because of it (the Transactions list's opening term; sorting on a phone). Still open, and not something a sweep on sample data can close: a real Member in the browser, FMD Staging, and Mason's own look at each page |
 | 6. Richer planner | Done 2026-12-22: Events > Plan shows a month, the whole semester or one week (`span=` in the address); a drag crosses months in the semester view, and from a month onto the neighbouring month's days shown beside it; the page says the plan is the committee's one saved plan and who last changed it. See "Events > Plan: the semester and the week" |
-| 7. Fresh design | Next. Two or three directions on Home, Transactions and Plan, then **wait for Mason's pick** |
+| 7. Fresh design | **Waiting for Mason's pick** since 2026-12-22. Three directions (Ledger, Statement, Gameday) can each be switched on for one browser at `/design` and seen on every real page; nobody who has not asked sees any of it, and nothing is restyled until one is picked. What each is, what was checked and what happens after the pick: "The design directions" below the parity table |
 | 8. Cutover | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -749,6 +749,55 @@ month view and its undo; the week's times and places; 375px wide for the semeste
 scroll). Not checked: a drag with a real mouse (the drop was sent by script, as before); two people signed
 in at once with different addresses (sample people share one address, so the page says "you" for all of
 them there; the tests cover the VP and the treasurer by name); a touch drag, which the page does not offer.
+
+### The design directions (phase 7, 2026-12-22)
+
+Three directions to choose between. Each is one stylesheet (`web/static/looks/<name>.css`) laid over
+`fmd.css`, described in `web/looks.py` and switched by `web/routes/design.py`. No template, route or figure
+differs between them, so what is being judged is only the look.
+
+**How to see them.** Open `/design` (it is not in the navigation; type the address). Each direction has a
+button for Home, Transactions and Events > Plan (a VP gets My Committee and My Transactions, the pages that
+stand in for the first two). The button sets a cookie, `fmd_look`, in that browser only, and from then on
+every page is drawn in that direction, with a bar at the foot of the page to switch between the three and
+back to today's look. Appearance (light, dark, system) works in all of them. Nobody who has not pressed one
+of those buttons gets a different page: without the cookie no page carries the stylesheet, the font or the bar.
+
+| | Ledger | Statement | Gameday |
+|---|---|---|---|
+| Family | Pro instrument | Fintech clarity | Swiss precision |
+| The idea | The treasurer's book: ruled, dense and exact. Tables lead and the boxes around things go | A bank statement you would want to read: calm, a lot of air, large light figures | A campus poster: white, black and one field of Gator orange, with figures big enough to be the layout |
+| Colour | A UF-blue bar across the top (`#0021A5`), cool paper (`#F4F5F7`), navy ink (`#0F1730`). Orange is kept for the thing to press | A pale blue field behind each page's heading (`#DCE4FF`), navy ink (`#0A1A3F`). **Blue acts, orange warns** | Orange band (`#FA4616`) with black text, white page, black ink, black buttons |
+| Type | Public Sans, one family, 14px | Figtree, light for headings and figures | Archivo, condensed and heavy for headings and figures |
+| Shape | 3px corners, no shadows, hairline rules | Round: pill controls, 22px cards told apart by fill | Square, no shadows, heavy rules |
+| Its own mark | The accountant's double rule under every total; the calendar ruled like a ledger page | The field with the first cards resting on its edge; the two school colours never doing each other's job | The page you are on cut out of the orange band in black |
+| Rows of Transactions on a 1211 x 908 screen (today's look: 13) | 18 | 10 | 10 |
+| The risk | The plainest. It gives up warmth for room | The closest to today's look and the least dense; light type needs a good screen | The loudest. Strong on Home, plain on long forms |
+
+Dark appearance is drawn for each (a navy paper for Ledger and Statement, black for Gameday), not flipped.
+Charts follow: `static/charts.js` swaps the shared theme's colours and font for the direction's as it draws,
+because the figures come from `ais_fmd/ui/theme.py`, which this branch must not edit.
+
+**What these are not.** They are previews, good enough to choose from. Each restyles the parts every page
+shares (the bar, headings, tabs, cards, tables, fields, buttons) and the Plan calendar; a page's own details
+(the charge map, the Assistant's conversation, the dues checks) take the direction's colours and type but
+have had no attention of their own. In Statement, blue for actions is a list of rules naming each control
+that today's stylesheet colours with the accent (primary buttons, the chosen tab, toggles, focus rings, the
+Plan's bar and day markers); a control that list misses on some other page still shows orange.
+
+**After the pick.** The chosen direction becomes the site's stylesheet: its colours move into `fmd.css`
+with separate names for "the thing to press" and "look here", every page gets a pass in it at phone and
+desktop widths, the charts get their own palette in `web/` in place of the swap, the other two stylesheets,
+`looks.py`, `/design` and the bar are deleted, and a `DESIGN.md` at the top of the repository records the
+rules so later pages follow them.
+
+Checked in the browser on the sample data as Treasurer: each direction on Home, Transactions and Events > Plan
+(month; Statement's semester view), light and dark; 375px wide on Home, Transactions, Plan (semester) and
+`/design` in each (no sideways scroll, no control under 34px tall); the charts recoloured; `/design` itself.
+The tests measure each direction's text colours against its grounds, light and dark (4.5 to 1 or better;
+four that fell short were darkened). Not checked: a real phone; a screen reader; every other page in each
+direction beyond opening a few; Statement's light type on a low-resolution screen; the fonts when Google
+Fonts cannot be reached (each falls back to the system face).
 
 ### Planner: what differs from the Streamlit page
 

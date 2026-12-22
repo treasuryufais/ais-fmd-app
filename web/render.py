@@ -17,6 +17,7 @@ from markupsafe import Markup, escape
 import boot  # noqa: F401
 import data
 import identity as who
+import looks
 import nav
 from ais_fmd.config.categories import committee_name
 
@@ -96,6 +97,10 @@ def _common(request: Request) -> dict:
         "active": active,
         "path": request.url.path,
         "flash": _taken_flash(request),
+        # A design direction this browser asked to see (phase 7): None for everyone who has not.
+        "look": looks.chosen(request.cookies),
+        "looks": list(looks.LOOKS.values()),
+        "look_here": request.url.path + (f"?{request.url.query}" if request.url.query else ""),
     }
     if me is None:
         return context

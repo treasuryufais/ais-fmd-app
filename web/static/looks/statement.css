@@ -1,0 +1,107 @@
+/*
+ * Design direction "Statement" (phase 7, web/looks.py). Laid over fmd.css only in a
+ * browser that asked for it on /design. A bank statement you would want to read:
+ * navy ink, a lot of air, large light figures, surfaces set apart by their fill.
+ * Blue acts and orange warns. One pale blue field sits behind each page's heading.
+ */
+
+html:root[data-look="statement"] {
+  --canvas: light-dark(#EEF1F7, #0B1020);
+  --card: light-dark(#FFFFFF, #141A2E);
+  --subtle: light-dark(#F1F4FA, #1C2440);
+  --accent: light-dark(#D6400E, #F0552A);
+  --accent-dim: light-dark(#A8320B, #FF9A74);
+  --accent-tint: light-dark(#FFE9E0, #3A2017);
+  --positive: light-dark(#127240, #5CCB86);
+  --positive-tint: light-dark(#E3F3EA, #17301F);
+  --warning: light-dark(#A15C07, #E8AC4A);
+  --warning-tint: light-dark(#FDF0D8, #352912);
+  --ink: light-dark(#0A1A3F, #EDF0FA);
+  --ink-soft: light-dark(#46527A, #B3BCDA);
+  --ink-mute: light-dark(#5C678F, #8A94B8);
+  --grid: light-dark(#E1E6F0, #262F52);
+  --edge: light-dark(#B4BDD3, #4A5687);
+  --on-ink: light-dark(#FFFFFF, #0B1020);
+  --history-1: light-dark(#8791B3, #8A94B8); --history-2: light-dark(#B4BDD3, #4A5687); --history-3: light-dark(#D6DCEA, #2F3963);
+  --shadow: none;
+  --action: light-dark(#0021A5, #4D68F0);
+  --action-ink: light-dark(#0021A5, #A9B6FF);
+  --action-tint: light-dark(#E3E8FF, #1B2452);
+  --field: light-dark(#DCE4FF, #131C45);
+  --font: "Figtree", -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
+}
+
+/* The field: one band of pale blue behind the navigation and the heading; the first cards rest on its edge. */
+html[data-look="statement"] body { background: linear-gradient(var(--field), var(--field)) top / 100% 276px no-repeat var(--canvas); }
+html[data-look="statement"] .topbar { background: var(--field); height: 68px; }
+html[data-look="statement"] .pills a:hover { background: color-mix(in srgb, var(--card) 55%, transparent); }
+html[data-look="statement"] .pills a[aria-current="page"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(10,26,63,.10); }
+html[data-look="statement"] .pills a[aria-current="page"] .icon { color: var(--action-ink); }
+html[data-look="statement"] .profile > summary { border-color: transparent; }
+html[data-look="statement"] .envpill { background: var(--card); color: var(--ink-soft); }
+html[data-look="statement"] .envpill b { color: var(--accent-dim); }
+
+html[data-look="statement"] h1 { font-size: 46px; font-weight: 300; letter-spacing: -.035em; line-height: 1.08; margin-top: 12px; }
+html[data-look="statement"] .lede { font-size: 17px; color: var(--ink-soft); }
+html[data-look="statement"] .rule { border-color: transparent; margin: 26px 0 18px; }
+html[data-look="statement"] .subtabs a { border-color: transparent; background: color-mix(in srgb, var(--card) 65%, transparent); }
+html[data-look="statement"] .subtabs a[aria-current="page"], html[data-look="statement"] .segs a[aria-current] { background: var(--action); border-color: var(--action); color: #fff; }
+
+/* Surfaces: set apart by fill, with no shadow and no outline. Figures are large and light. */
+html[data-look="statement"] .card { box-shadow: none; border-radius: 22px; padding: 24px 28px; }
+html[data-look="statement"] .card.outline { box-shadow: inset 0 0 0 1px var(--edge); }
+html[data-look="statement"] .card h2, html[data-look="statement"] .cardhead h2 { font-size: 16px; font-weight: 600; }
+html[data-look="statement"] .cardhead h2.big, html[data-look="statement"] .sectionhead, html[data-look="statement"] .detailhead h2 { font-size: 27px; font-weight: 400; letter-spacing: -.03em; }
+html[data-look="statement"] .sectionhead.small { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+html[data-look="statement"] .metric-label { font-size: 14px; }
+html[data-look="statement"] .metric-value { font-size: 40px; font-weight: 300; letter-spacing: -.045em; line-height: 1.15; }
+html[data-look="statement"] .kpis .metric-value { font-size: 32px; }
+html[data-look="statement"] .kpis.five .metric-value { font-size: 26px; }
+html[data-look="statement"] :is(.homegrid, .homemain, .homeside, .pair, .kpis, .metricrow) { gap: 20px; }
+
+html[data-look="statement"] .grid { border-radius: 18px; box-shadow: none; }
+html[data-look="statement"] .card .grid { box-shadow: inset 0 0 0 1px var(--grid); }
+html[data-look="statement"] .grid th, html[data-look="statement"] .grid td, html[data-look="statement"] .grid tbody th { border-right: 0; height: 42px; padding: 0 14px; }
+html[data-look="statement"] .grid td.edit { padding: 0 6px; }
+html[data-look="statement"] .grid td.edit select { height: 41px; }
+html[data-look="statement"] .grid thead th { background: var(--card); font-size: 12.5px; font-weight: 500; color: var(--ink-mute); }
+html[data-look="statement"] .card .grid thead th { background: var(--subtle); }
+html[data-look="statement"] .grid tfoot th, html[data-look="statement"] .grid tfoot td { background: var(--subtle); }
+html[data-look="statement"] .grid input[type="checkbox"]:checked { background: var(--action); border-color: var(--action); }
+
+/* Blue acts. Orange is left for what needs attention. */
+html[data-look="statement"] :focus-visible { outline-color: var(--action); }
+html[data-look="statement"] ::selection { background: var(--action-tint); }
+html[data-look="statement"] .btn { background: var(--card); }
+html[data-look="statement"] .btn.primary:not(:disabled), html[data-look="statement"] a.btn.primary { background: var(--action); border-color: var(--action); color: #fff; }
+html[data-look="statement"] .control { background-color: var(--card); border-color: var(--grid); }
+html[data-look="statement"] .card .control { background-color: var(--subtle); border-color: var(--subtle); }
+html[data-look="statement"] .toggle input:checked { background: var(--action); }
+html[data-look="statement"] progress::-webkit-progress-value { background: var(--action); }
+html[data-look="statement"] progress::-moz-progress-bar { background: var(--action); }
+html[data-look="statement"] progress, html[data-look="statement"] progress::-webkit-progress-bar { background: var(--card); }
+html[data-look="statement"] .direction.showing { outline-color: var(--action); }
+
+/* Events > Plan */
+html[data-look="statement"] .planbar-track .seg.planned, html[data-look="statement"] .planlegend .l-planned { background: var(--action); }
+html[data-look="statement"] .planbar-track .seg.room i { background: var(--action-tint); border-right-color: var(--action); }
+html[data-look="statement"] .pc-day { box-shadow: none; border-radius: 14px; }
+html[data-look="statement"] .pc-day.empty { background: color-mix(in srgb, var(--card) 55%, transparent); box-shadow: none; }
+html[data-look="statement"] .pc-day.we, html[data-look="statement"] .pc-day.we.empty { background: color-mix(in srgb, var(--card) 28%, transparent); }
+html[data-look="statement"] .pc-day.out { border-color: var(--edge); }
+html[data-look="statement"] .pc-day.today { outline-color: var(--action); }
+html[data-look="statement"] .pc-day.today .pc-num { color: var(--action-ink); }
+html[data-look="statement"] .pc-day.drop { outline-color: var(--action); background: var(--action-tint); }
+html[data-look="statement"] .pc-pick { border-color: var(--action); color: var(--action-ink); }
+html[data-look="statement"] .pc-pick:hover, html[data-look="statement"] .pc-pick:focus-visible, html[data-look="statement"] .pc-chip:has(.pc-open:focus-visible) .pc-pick { background: var(--action); color: #fff; }
+html[data-look="statement"] :is(.pc-open, .pc-pick, .pc-add):focus-visible, html[data-look="statement"] .pc-chip:has(.pc-open:focus-visible) { outline-color: var(--action); }
+html[data-look="statement"] .span-semester .pc-day.odd:not(.we) { background: var(--card); }
+html[data-look="statement"] .span-semester .pc-day:not(.odd):not(.we):not(.out) { background: color-mix(in srgb, var(--card) 55%, transparent); }
+
+@media (max-width: 640px) {
+  html[data-look="statement"] body { background-size: 100% 220px; }
+  html[data-look="statement"] h1 { font-size: 32px; }
+  html[data-look="statement"] .card { padding: 18px; border-radius: 20px; }
+  html[data-look="statement"] .metric-value { font-size: 34px; }
+  html[data-look="statement"] .grid td, html[data-look="statement"] .grid tbody th { height: auto; padding: 4px 0; }
+}

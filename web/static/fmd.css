@@ -1437,3 +1437,42 @@ dialog.planeditor { width: min(620px, 94vw); }
   .ask-examples { grid-template-columns: 1fr; }
   .turn-q { max-width: 100%; }
 }
+
+/* --- Design directions (phase 7, web/looks.py): the page that lists them, and the bar
+       shown at the foot of every page while one is being previewed. Neither is seen by
+       anyone who has not asked for a direction on /design. ------------------------------ */
+.directions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.direction.showing { outline: 2px solid var(--accent); outline-offset: 2px; }
+.swatches { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.swatches li { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; }
+.swatches .chips { display: inline-flex; flex: none; }
+.swatches .chips i { display: block; flex: none; width: 26px; height: 22px; box-shadow: inset 0 0 0 1px rgba(128,128,128,.45); }
+.swatches li b { font-weight: 600; }
+.swatches li > span:last-child { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.directionfacts { margin: 14px 0 0; font-size: 14px; }
+.directionfacts dt { font-weight: 600; margin-top: 10px; }
+.directionfacts dd { margin: 2px 0 0; color: var(--ink-soft); }
+.directionlinks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.directionlinks form { margin: 0; }
+.directiontoday { margin: 16px 0; }
+.direction .cardhead { flex-wrap: wrap; }
+.direction .cardhead .pill { white-space: normal; }
+@media (max-width: 1000px) { .directions { grid-template-columns: minmax(0, 1fr); } }
+.lookbar {
+  position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 30;
+  display: flex; align-items: center; gap: 6px; max-width: calc(100vw - 16px); overflow-x: auto;
+  padding: 6px 8px 6px 14px; border-radius: 999px; background: #111; color: #fff;
+  font: 500 13px/1 system-ui, sans-serif; white-space: nowrap; box-shadow: 0 0 0 1px rgba(255,255,255,.25), 0 6px 24px rgba(0,0,0,.35);
+}
+.lookbar button { height: 32px; padding: 0 12px; border: 1px solid rgba(255,255,255,.35); border-radius: 999px; background: transparent; color: #fff; font: inherit; cursor: pointer; }
+.lookbar button:hover { border-color: #fff; }
+.lookbar button[aria-pressed="true"] { background: #fff; color: #111; border-color: #fff; }
+.lookbar a { color: #fff; padding: 0 8px; }
+.lookbar :focus-visible { outline-color: #fff; }
+body:has(.lookbar) .page { padding-bottom: 96px; }
+@media (max-width: 640px) {
+  .lookbar { left: 8px; right: 8px; bottom: 8px; transform: none; max-width: none; flex-wrap: wrap; justify-content: center; padding: 8px; border-radius: 16px; white-space: normal; }
+  .lookbar > span { display: none; }
+  .lookbar button { height: 36px; }
+  body:has(.lookbar) .page { padding-bottom: 128px; }
+}
