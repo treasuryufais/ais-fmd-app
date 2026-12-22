@@ -1008,3 +1008,31 @@ table.plansheet td.act, table.fillsheet td.act { text-align: center; width: 1%; 
   table.plansheet td:first-child { min-width: 0; }
   table.plansheet td.act, table.fillsheet td.act { text-align: left; width: auto; }
 }
+
+/* --- Planner ---------------------------------------------------------------------------- */
+.planinputs { align-items: start; }
+.planinputs .card { display: flex; flex-direction: column; gap: 14px; }
+.planinputs .card > .caption { margin: 0; }
+.sliderfield > label { font-size: 13.5px; font-weight: 500; color: var(--ink-soft); line-height: 21.6px; }
+.sliderrow { display: flex; align-items: center; gap: 12px; }
+.sliderrow input[type=range] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); height: 28px; }
+.sliderrow input[type=number] { flex: 0 0 104px; width: 104px; }
+.sliderrow .unit { color: var(--ink-mute); font-size: 14px; }
+.ownfold { margin: 0; }
+.ownfold .caption { margin: 8px 0 10px; }
+.ownrow { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.ownrow > span:first-child { flex: 1 1 auto; min-width: 0; }
+.ownrow .sliderrow { flex: 0 0 auto; gap: 8px; }
+.ownrow .sliderrow input[type=number] { flex-basis: 84px; width: 84px; }
+.outcomehead { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.outcomehead .sectionhead { margin: 0; }
+#outcome > .notice { margin: 16px 0; }
+#outcome.htmx-request { opacity: .6; transition: opacity .15s; }
+.plandetail { align-items: start; }
+@media (max-width: 1180px) { .plandetail { grid-template-columns: minmax(0, 1fr); } }
+table.planlines tr.sum th, table.planlines tr.sum td { font-weight: 700; }
+.plancommittees { margin-top: 16px; }
+@media (max-width: 640px) {
+  .sliderrow input[type=number] { flex-basis: 92px; width: 92px; }
+  .ownrow { flex-direction: column; align-items: stretch; }
+}

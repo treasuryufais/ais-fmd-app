@@ -72,7 +72,7 @@ def test_a_member_cannot_change_the_plan(visit):
     assert visit("member").post("/events/plan/act", data={"type": "undo"}).status_code == 403
 
 
-@pytest.mark.parametrize("route, label", [("/planner", "Planner"), ("/assistant", "Assistant")])
+@pytest.mark.parametrize("route, label", [("/assistant", "Assistant")])
 def test_a_page_not_moved_yet_says_so(visit, route, label):
     page = visit("treasurer").get(route)
     assert page.status_code == 200

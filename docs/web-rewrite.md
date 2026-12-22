@@ -125,7 +125,7 @@ Everything in `CLAUDE.md` applies. In particular:
 |---|---|
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
 | 1. Read-only pages | Done 2026-12-21: Home, Dues, the Transactions list, My Committee, Alerts & Data Quality, Reconciliation (reading), the Audit Log and Help (the runbook). Every part of those pages that writes is phase 2 |
-| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; all of Needs attention (booking rows that have no committee; the treasurer's verdict on a VP's flag; the AI check's run and its flags); Import & review (a statement from the file to the books); Roster (the membership list, who has not paid, confirming a near-miss name). The Dues page itself writes nothing: its price dates are set on Treasury and move with it; Officer Access (who signs in with Google, and as what); all of Treasury (Budgets, Terms, Export); a VP's My Transactions (their committee's ledger, its download, and flagging a charge as not theirs); a VP's My Plan (the category plan for this semester and next, filling it in from past spending, and the budget request). Next: Planner |
+| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; all of Needs attention (booking rows that have no committee; the treasurer's verdict on a VP's flag; the AI check's run and its flags); Import & review (a statement from the file to the books); Roster (the membership list, who has not paid, confirming a near-miss name). The Dues page itself writes nothing: its price dates are set on Treasury and move with it; Officer Access (who signs in with Google, and as what); all of Treasury (Budgets, Terms, Export); a VP's My Transactions (their committee's ledger, its download, and flagging a charge as not theirs); a VP's My Plan (the category plan for this semester and next, filling it in from past spending, and the budget request); Planner (the scenario calculator, which writes nothing). **Every page in phases 1 and 2 is moved.** Left in phase 2: nothing. Next: phase 3, the Events hub |
 | 3 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -175,6 +175,14 @@ PR if Mason wants it:
   not the reason. The same is true of a VP's category plan. Showing each committee's request beside its box on
   Treasury > Budgets would close it, and is a `web/` change with no shared code; it is left for Mason to
   decide, since phase 6 is to give the VP and the treasurer one shared plan.
+- **The Planner's "Adjust every committee" slider does nothing** (`ais_fmd/views/Planner.py`). Each
+  committee's slider under "Adjust individually" has a key and is drawn on the first run with the top
+  slider's starting value, 100. After that Streamlit keeps each one's own stored value and ignores the
+  `value=` it is given, so moving the top slider changes no figure. Tried on the sample data: at 50% the
+  page still showed Expenses $9,244.43 with $0.00 change, and every committee still read 100%. A treasurer
+  who cut every committee by 20% there has been reading the uncut outcome. The fix is to write the new
+  value into each `mult_<id>` key when the top slider changes (an `on_change`), as `shell.linked_slider`
+  does for its pair.
 - My Plan's sentence reads "If your 0 planned events cost what you estimated…" when no events are planned
   (`ais_fmd/views/MyPlan.py`, `_projection`). The new site keeps the wording for now.
 - Recording a statement balance writes no audit entry in either backend: `record_statement_balance` takes the
@@ -207,7 +215,7 @@ a page saying it is still in the Streamlit app.
 | Dues (`DuesHub`: `Dues`, `Roster` for the treasurer) | Everyone but a VP | `/dues`, `/dues/roster` | Dues: moved 2026-12-21. Compared with Streamlit as Treasurer and President on the sample data, with and without a roster and dues prices: every figure, the 24 flagged payments, all four tables and the chart agree. Differences, all meant: see "Dues" under the table. Roster: moved 2026-12-22. Compared with Streamlit as Treasurer on the sample data with one made-up membership sheet: on the same stored roster the five figures, the four notices, the six tab labels and the likely match read the same word for word. The same sheet read by each site differs, and that is meant: see "Roster" under the table. Not yet seen by Mason |
 | Transactions (`TransactionsHub`: `ImportStatement` for the treasurer, `Transactions`, `ReviewQueue` for the treasurer) | Everyone but a VP | `/transactions/import`, `/transactions`, `/transactions/review` | All transactions: the list moved 2026-12-21, and saving (category changes and event confirmations, Treasurer and Admin) moved the same day in phase 2. Compared with Streamlit as Treasurer on the sample data: the same rows in the same order, the same counts for each filter and search tried; a saved change writes the same two audit entries. Differences, all meant: see "Transactions" under the table. Needs attention: the Uncategorized list and its save moved 2026-12-21. Compared with Streamlit as Treasurer on the sample data: the same three counts, the same figures, the same 12 rows in the same order with the same suggestions and reasons; a booked row writes the same audit entries and the same training label. Disputed by VPs moved the same day: with three flags made on the sample data (a disputed event link, a "not ours", and one whose charge had moved since), the list read the same as Streamlit's word for word, and each verdict wrote the same audit entries. AI check flags moved the same day: with one made-up run in the sample data, the figures and the three open flags read the same as Streamlit's, apart from the "nan" noted below. A real run could not be made (the model is off on sample data). Differences: see "Needs attention" under the table. Import & review moved 2026-12-22. Compared with Streamlit as Treasurer on the sample data, with one made-up export read by both: the same status bar, the same 22 rows under Needs you in the same order with the same wording, the same totals, and after one choice the same totals again. Saved from the new site (29 rows, 3 of them with a choice, one rule booking corrected): Streamlit then listed the statement the same way and, given the file again, found every row already in the books. Differences: see "Import & review" under the table. Not checked: a Haiku run (the model is off on sample data), and a real export from the bank |
 | Events (`EventsHub`: `Events` = Calendar, `EventPlan` = Plan, `EventCharges` = Charges; Plan and Charges for officers) | Everyone | `/events`, `/events/plan`, `/events/charges` | Plan: the prototype only (made-up history, in memory, never saved). Calendar and Charges: not moved |
-| Planner (`Planner`) | Treasurer | `/planner` | Not moved |
+| Planner (`Planner`) | Treasurer and President | `/planner` | Moved 2026-12-22. Compared with Streamlit as Treasurer on the sample data: the baseline sentence and the opening figures, and three scenarios set on both (dues $40 with 150 members and other income down $9,000; the same with Membership at 150% and Consulting at 0%; each term's own opening figures), all to the cent. Differences: see "Planner" under the table |
 | Assistant (`AssistantHub`: `Assistant`, `Runbook` = Help; a VP gets Assistant without Help) | Everyone | `/assistant`, `/assistant/help` | Help: moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer: the live figures and all four sections word for word, apart from the two additions listed under "Help" below the table. Assistant: not moved (phase 4), so until then the Assistant link opens Help for everyone but a VP. Not yet seen by Mason |
 | My Committee (`Officer`) | Officers | `/committee`, `/committee/report` | Moved 2026-12-21. Compared with Streamlit on the sample data as the Membership, Operations and Marketing VPs, the President, and the Treasurer picking Operations in Fall 2024 (an overspent term): every word and figure on the page agrees, and "See the numbers" row for row. A VP naming another committee is refused on the page and on the report, before anything is read. Differences, all meant: see "My Committee" under the table. Not yet seen by Mason |
 | A VP's own navigation (`nav.py`: `MyTransactions`, `MyPlan`) | VPs only | `/committee/transactions`, `/committee/transactions/download.csv`, `/committee/plan` | My Transactions: moved 2026-12-22. Compared with Streamlit as the Membership VP on the sample data: the freshness line, the semesters offered, and Charged, Received and Transactions for Fall 2026 and for all terms agree; a charge flagged here reached the treasurer's Disputed by VPs queue. Differences: see "My Transactions" under the table. My Plan: moved 2026-12-22. Compared with Streamlit as the Membership VP on the sample data: both views word for word and figure for figure before anything was saved (the four tiles, the bar's key, the sentence, the past Spring terms, the typical cost and the estimate), and a plan for each semester and a budget request saved here read back the same on Streamlit (the fit line, the chart's values, the donut's shares, the request and its form). Differences: see "My Plan" under the table |
@@ -477,6 +485,26 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
   ever lost. Both are tested.
 - "Your flagged charges" is a real table: the note and the treasurer's reply wrap instead of being cut.
 - On a phone the filters stack, and the ledger and the flagged charges become one card per row.
+
+### Planner: what differs from the Streamlit page
+
+- The whole scenario is in the address (`/planner?base=Fall+2026&rate=40&members=150&c5=150`), so it can be
+  bookmarked or sent to the President, who can open this page too. Nothing is saved, as on Streamlit.
+  "Start again from Fall 2026" clears it.
+- **"Adjust every committee" works here.** On Streamlit it has no effect: each committee's own slider is
+  drawn at 100% the first time and keeps that, whatever the top slider is moved to (see "Noticed in shared
+  code"). Here it sets every committee, and a committee given its own figure under "Adjust individually"
+  keeps that one. A committee's box left empty follows the top one, and shows its figure in grey.
+- Each slider has a box beside it for the exact figure, as Streamlit's dues and members sliders do. The
+  per-committee figures are boxes without a slider.
+- Changing a figure redraws only "Projected outcome" and what is under it. Without JavaScript the sliders
+  are hidden and a "Show the outcome" button appears.
+- Every Change is the two figures beside it, subtracted. Streamlit subtracts first and rounds after, which
+  can land a cent away from what the row shows (Net -$993.67 against $7,724.44 showed -$8,718.12 in its
+  tile; this page shows -$8,718.11 in both the tile and the table).
+- "By committee" has a Total row.
+- A figure the page would not offer (a rate past $150, more than 300 members, a percentage past 200) is
+  ignored and the page's own starting figure is used.
 
 ### My Plan: what differs from the Streamlit page
 
