@@ -1444,8 +1444,9 @@ a.pc-num:hover { text-decoration: underline; }
 .span-semester .pc-grid .pc-chip b { -webkit-line-clamp: 1; line-clamp: 1; }
 .span-semester .pc-grid .pc-chip .pc-meta { display: none; }
 .span-semester .pc-grid .pc-chip.is-suggested, .span-semester .pc-grid .pc-chip.is-suggested_over_budget { padding-right: 24px; }
-.span-semester .pc-grid .pc-pick { width: 18px; height: 18px; font-size: 13px; line-height: 1; }
-.span-semester .pc-grid .pc-pickform { top: 1px; right: 1px; }
+/* Drawn at 18px, pressed at 24px: the clear border is part of the button. */
+.span-semester .pc-grid .pc-pick { border: 3px solid transparent; background-clip: padding-box; box-shadow: inset 0 0 0 1.5px var(--action); font-size: 13px; line-height: 1; }
+.span-semester .pc-grid .pc-pickform { top: 0; right: 0; }
 .span-semester .pc-day:not(.odd):not(.we):not(.out) { background: var(--glass-thin); }
 .span-week .pc-day { min-height: 300px; padding: 8px; gap: 6px; }
 .span-week .pc-day.empty, .span-week .pc-day.out { min-height: 300px; }
