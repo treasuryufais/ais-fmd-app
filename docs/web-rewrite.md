@@ -125,7 +125,7 @@ Everything in `CLAUDE.md` applies. In particular:
 |---|---|
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
 | 1. Read-only pages | Done 2026-12-21: Home, Dues, the Transactions list, My Committee, Alerts & Data Quality, Reconciliation (reading), the Audit Log and Help (the runbook). Every part of those pages that writes is phase 2 |
-| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below, and saving on the Transactions list. Next: the Review Queue (Needs attention), then Import Statement |
+| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; Needs attention > Uncategorized (booking rows that have no committee). Next: the other two lists on Needs attention (Disputed by VPs, AI check flags), then Import Statement |
 | 3 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -134,6 +134,12 @@ Noticed in shared code while porting, left alone because it also runs the live a
 PR if Mason wants it:
 
 - The board pack's summary says "1 item need attention" (`ais_fmd/domain/report.py`; should read "needs").
+- The Streamlit Review Queue books a suggestion on a retired budget line two ways. The single button goes through
+  the committee's name, so "Operations" for a charge scored as Meeting Food is stored as Operations with no
+  purpose and logged as overriding the suggestion. "Book all N as" passes the line itself, so the same choice is
+  stored as Operations with purpose Meeting Food, which is also what an import stores. The new site does the
+  second everywhere (see "Needs attention" below). `ais_fmd/views/ReviewQueue.py`, `_choose` against
+  `_choose_many`.
 - Recording a statement balance writes no audit entry in either backend: `record_statement_balance` takes the
   actor and does not use it. The Audit Log page says no write path skips the log; this one does.
 
@@ -159,7 +165,7 @@ a page saying it is still in the Streamlit app.
 |---|---|---|---|
 | Home (`Home.py`; the old `Dashboard.py` merged into it) | Everyone but a VP, who lands on My Committee | `/`, `/home/detail` | Moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer and President: every figure, chart, the scope and semester pickers and the budgets table agree. Differences, all meant: see "Home" under the table. Not yet seen by Mason |
 | Dues (`DuesHub`: `Dues`, `Roster` for the treasurer) | Everyone but a VP | `/dues`, `/dues/roster` | Dues: moved 2026-12-21. Compared with Streamlit as Treasurer and President on the sample data, with and without a roster and dues prices: every figure, the 24 flagged payments, all four tables and the chart agree. Differences, all meant: see "Dues" under the table. Roster: not moved (it saves; phase 2). Not yet seen by Mason |
-| Transactions (`TransactionsHub`: `ImportStatement` for the treasurer, `Transactions`, `ReviewQueue` for the treasurer) | Everyone but a VP | `/transactions/import`, `/transactions`, `/transactions/review` | All transactions: the list moved 2026-12-21, and saving (category changes and event confirmations, Treasurer and Admin) moved the same day in phase 2. Compared with Streamlit as Treasurer on the sample data: the same rows in the same order, the same counts for each filter and search tried; a saved change writes the same two audit entries. Differences, all meant: see "Transactions" under the table. The other two: not moved |
+| Transactions (`TransactionsHub`: `ImportStatement` for the treasurer, `Transactions`, `ReviewQueue` for the treasurer) | Everyone but a VP | `/transactions/import`, `/transactions`, `/transactions/review` | All transactions: the list moved 2026-12-21, and saving (category changes and event confirmations, Treasurer and Admin) moved the same day in phase 2. Compared with Streamlit as Treasurer on the sample data: the same rows in the same order, the same counts for each filter and search tried; a saved change writes the same two audit entries. Differences, all meant: see "Transactions" under the table. Needs attention: the Uncategorized list and its save moved 2026-12-21. Compared with Streamlit as Treasurer on the sample data: the same three counts, the same figures, the same 12 rows in the same order with the same suggestions and reasons; a booked row writes the same audit entries and the same training label. Differences: see "Needs attention" under the table. Its other two lists (Disputed by VPs, AI check flags) and Import & review: not moved |
 | Events (`EventsHub`: `Events` = Calendar, `EventPlan` = Plan, `EventCharges` = Charges; Plan and Charges for officers) | Everyone | `/events`, `/events/plan`, `/events/charges` | Plan: the prototype only (made-up history, in memory, never saved). Calendar and Charges: not moved |
 | Planner (`Planner`) | Treasurer | `/planner` | Not moved |
 | Assistant (`AssistantHub`: `Assistant`, `Runbook` = Help; a VP gets Assistant without Help) | Everyone | `/assistant`, `/assistant/help` | Help: moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer: the live figures and all four sections word for word, apart from the two additions listed under "Help" below the table. Assistant: not moved (phase 4), so until then the Assistant link opens Help for everyone but a VP. Not yet seen by Mason |
@@ -206,6 +212,29 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
 - Edits stay staged while the filters change, and are saved even for rows no longer on screen. Leaving the page
   with unsaved edits asks first. After a save the list comes back filtered as it was.
 - Without JavaScript the Save button posts the page as it stands, which is why the comparison is the server's.
+
+### Needs attention (Uncategorized): what differs from the Streamlit page
+
+- Which of the three lists is open, the period, the Show choice, the order and how many rows are shown live in the
+  address: `/transactions/review?view=uncategorized&show=resolvable&order=oldest`. With no `view`, the page opens
+  on the disputes when some are open, as before.
+- Every row carries its choices from the start: the suggested committees as buttons with "Not yet" beside them,
+  the full list, and the purpose. Streamlit swapped the card for a one-line summary with Undo once a committee was
+  picked; here the card stays, outlined, and "Not yet" is the undo. The purpose picker appears once a committee
+  is picked and says what will be filled in.
+- A suggestion on a retired budget line reads "Operations · Meeting Food" and is stored exactly so: the committee
+  the line folded into, keeping the line's name as the purpose, which is what an import stores for the same
+  charge. It is not counted as overriding the suggestion. (Streamlit's single button stored no purpose and
+  counted an override; its "Book all" did what this does. Listed above for Mason.)
+- Only a row with no committee can be booked from here, checked when the save arrives: a row someone booked in
+  the meantime is left as stored and the message says so. What the categorizer suggested is worked out again on
+  the server for the training label; nothing the page sends is trusted for it.
+- If some rows fall in a closed term, the rest are saved and their labels logged, and the message says both.
+  Streamlit showed only the error and logged no labels for the rows it had saved.
+- Choices stay while the filters change and are saved even for rows no longer on screen. Leaving the page with
+  unsaved choices asks first.
+- "Book all N as" needs JavaScript; everything else on the page works without it.
+- Sorting is the Order choice, as in Streamlit; there is no table here, so no sort headings.
 
 ### Alerts & Data Quality: what differs from the Streamlit pages
 

@@ -1,0 +1,234 @@
+{% extends "base.html" %}
+{% from "_chart.html" import chart %}
+{% block title %}Needs attention{% endblock %}
+{% block heading %}
+<h1>Needs attention</h1>
+<p class="lede">Everything waiting on the treasurer, from every statement: rows with no committee, charges a VP disputed, and the AI check's flags.</p>
+{% endblock %}
+{% block body %}
+{% if read_only %}<p class="notice"><span class="icon" aria-hidden="true">lock</span> You are signed in as President: this page is read-only for you.</p>{% endif %}
+{% if empty %}
+<div class="empty"><p><b>No transactions yet</b></p><p>Upload a statement from Import &amp; review.</p></div>
+{% else %}
+<section class="card waiting" aria-label="What is waiting">
+  <div><b class="n">{{ "{:,}".format(counts.uncategorized) }}</b><b>Uncategorized</b><span>No committee yet, every period. The list follows your filters.</span></div>
+  <div><b class="n">{{ "{:,}".format(counts.disputes) }}</b><b>Disputed by VPs</b><span>“This isn't ours” from a committee</span></div>
+  <div><b class="n">{{ "{:,}".format(counts.ai) }}</b><b>AI check flags</b><span>Unusual for the committee it's booked to</span></div>
+</section>
+
+<nav class="tabs" aria-label="What needs attention">
+  {% for v in views %}<a href="{{ v.href }}" {% if v.current %}aria-current="page"{% endif %}>{{ v.label }}</a>{% endfor %}
+</nav>
+
+{% if view == "uncategorized" %}
+<div class="showing">
+  <p id="showing">Showing <b>{{ q.summary[0] }}</b> · <b>{{ q.summary[1] }}</b> · <b>{{ q.summary[2] }}</b>{% if filters.history %} · including rows from before this app{% endif %}{% if q.hidden %} · {{ "{:,}".format(q.hidden) }} older hidden{% endif %}</p>
+  <details class="filterbox">
+    <summary class="btn small">Change filters</summary>
+    <form id="queue-filters" class="filterform" method="get" action="/transactions/review"
+          hx-get="/transactions/review" hx-target="#queue" hx-select="#queue" hx-select-oob="#showing" hx-swap="outerHTML" hx-trigger="change">
+      <input type="hidden" name="view" value="uncategorized">
+      <label class="field"><span>Period</span>
+        <select class="control" name="period" aria-describedby="period-help">
+          {% for key, (label, _days) in periods.items() %}<option value="{{ key }}" {% if key == filters.period %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <small id="period-help">Limits the queue to recently dated transactions.</small>
+      </label>
+      <label class="field"><span>Show</span>
+        <select class="control" name="show" aria-describedby="show-help">
+          {% for key, label in shows.items() %}<option value="{{ key }}" {% if key == filters.show %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <small id="show-help">Flagged rows were scored but fell below the auto-apply threshold. Each carries a proposed committee and the reason it is uncertain.</small>
+      </label>
+      <label class="field"><span>Order</span>
+        <select class="control" name="order">
+          {% for key, label in orders.items() %}<option value="{{ key }}" {% if key == filters.order %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="field"><span>How many to show</span>
+        <input class="control" type="number" name="n" min="{{ fewest }}" max="{{ most }}" step="1" value="{{ filters.count }}" inputmode="numeric">
+      </label>
+      <label class="check"><input type="checkbox" name="history" value="1" aria-describedby="history-help" {% if filters.history %}checked{% endif %} {% if not q.history_blanks %}disabled{% endif %}>
+        <span>Include blank rows from before this app</span></label>
+      <small id="history-help">{{ "{:,}".format(q.history_blanks) }} transaction(s) carried over from the original app have no committee. They are left exactly as stored unless you choose to work them here. Rows that already have a committee are never shown.</small>
+      <noscript><button class="btn small">Apply</button></noscript>
+    </form>
+  </details>
+</div>
+
+<div id="queue">
+{% if q.state == "period" %}
+  <div class="empty"><p><b>Nothing unresolved in this period</b></p><p>Widen the period under Change filters.</p></div>
+{% else %}
+  <div class="kpis three">
+    <div class="card"><div class="metric"><span class="metric-label">Awaiting review</span><span class="metric-value">{{ "{:,}".format(q.awaiting) }}</span><span class="caption small">In the selected period. {{ "{:,}".format(q.total_pending) }} unresolved across the whole ledger.</span></div></div>
+    <div class="card"><div class="metric"><span class="metric-label">Already categorized</span><span class="metric-value">{{ "{:,}".format(q.categorized) }}</span></div></div>
+    <div class="card"><div class="metric"><span class="metric-label">Coverage</span><span class="metric-value">{{ "%.1f"|format(q.coverage) }}%</span><span class="caption small">Across every imported statement, not just the selected period.</span></div></div>
+  </div>
+  {% if q.resolvable or q.proposed %}
+  <p class="caption queue-notes">{% if q.resolvable %}The current card roster and rules can now settle <b>{{ q.resolvable }}</b> of these without Haiku.{% endif %}
+    {% if q.proposed %}<b>{{ q.proposed }}</b> were scored but held back as too uncertain; each shows its best guess.{% endif %}</p>
+  {% endif %}
+
+  {% if q.state == "view" %}
+  <div class="empty"><p><b>Nothing in this view</b></p><p>Choose a different Show option under Change filters.</p></div>
+  {% else %}
+  <ul class="inbox" id="cards">
+    {% for c in q.cards %}
+    <li class="card outline row" data-row="{{ c.id }}">
+      {% if c.group and can_book %}
+      <div class="together" data-group="{{ c.group.ids | join(',') }}" hidden>
+        <p class="caption">{{ c.group.count }} {{ c.group.merchant }} charges on the same card here. Booking them together remembers nothing for next time.</p>
+        {% if c.group.option %}
+        <button type="button" class="btn small" data-book-all="{{ c.group.option[0] }}">Book all {{ c.group.count }} as {{ c.group.option[1] }}</button>
+        {% else %}
+        <label class="field"><span>Book all {{ c.group.count }} as</span>
+          <select class="control" data-book-all-pick>
+            <option value="">Choose a committee</option>
+            {% for cid, name in committees %}<option value="{{ cid }}">{{ name }}</option>{% endfor %}
+          </select>
+        </label>
+        {% endif %}
+      </div>
+      {% endif %}
+      <div class="rowbody">
+        <div class="what">
+          <p class="rowtop"><span class="amt{% if c.money_in %} in{% endif %}">{{ c.amount }}</span> <span class="who">{{ c.merchant }}</span> <span class="when">{{ c.day }}</span></p>
+          {% if c.card %}<p class="rowcard">{{ c.card }}</p>{% endif %}
+          <p class="rowwhy"><span class="tag">{{ c.tag }}</span> <span>{{ c.why }}</span></p>
+          <details class="bankline"><summary>Bank line</summary><code>{{ c.bank_line }}</code></details>
+        </div>
+        {% if can_book %}
+        <div class="choice">
+          {% if c.options %}
+          <fieldset class="bookas">
+            <legend>Book as</legend>
+            <label class="pick"><input type="radio" name="pick-{{ c.id }}" value="" form="bookform" checked><span>Not yet</span></label>
+            {% for cid, name in c.options %}<label class="pick"><input type="radio" name="pick-{{ c.id }}" value="{{ cid }}" form="bookform"><span>{{ name }}</span></label>{% endfor %}
+          </fieldset>
+          {% endif %}
+          <label class="field"><span>{{ "Other committee" if c.options else "Book as" }}</span>
+            <select class="control" name="other-{{ c.id }}" form="bookform">
+              <option value="">Choose a committee</option>
+              {% for cid, name in committees %}<option value="{{ cid }}">{{ name }}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="field purpose"><span>Purpose</span>
+            <select class="control" name="purpose-{{ c.id }}" form="bookform">
+              <option value="">From the committee you pick</option>
+              <option value="{{ no_purpose }}">None</option>
+              {% for p in purposes %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
+            </select>
+          </label>
+          <p class="caption small">Purpose fills in from the committee you pick; you can change it.</p>
+        </div>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if q.matching > q.cards|length %}<p class="caption">{{ q.cards|length }} of {{ "{:,}".format(q.matching) }} shown. Booked rows leave the list, or raise How many to show.</p>{% endif %}
+
+  <details class="card outline confidence">
+    <summary>Suggestion confidence across the queue</summary>
+    {{ chart(q.histogram, "How many rows in this view have a suggestion at each confidence") }}
+    <p class="caption">Cards on the roster and exact rules score 1.0, heuristic rules 0.85–0.9, model suggestions carry the model's own confidence. Zero means nothing matched.</p>
+  </details>
+  {% endif %}
+{% endif %}
+</div>
+
+{% if can_book %}
+{# The cards' controls belong to this form by form="bookform". Choices made on rows that have left the
+   screen (after a filter change) are added to it when it is sent. #}
+<form id="bookform" class="savebar" method="post" action="/transactions/review" data-purposes='{{ purpose_of | tojson }}'>
+  <input type="hidden" name="back" value="{{ address }}">
+  <p id="chosen">Pick a committee on any row above.</p>
+  <button class="btn primary" id="book">Save choices</button>
+</form>
+{% endif %}
+
+{% else %}
+<div class="empty"><p><b>{{ "Disputed by VPs" if view == "disputes" else "AI check flags" }} has not been moved to the new site yet.</b></p>
+  <p>{{ counts.disputes if view == "disputes" else counts.ai }} open. Until it is moved, it is in the Streamlit app under Transactions, Needs attention.</p></div>
+{% endif %}
+{% endif %}
+{% endblock %}
+{% block after %}
+{% if not empty and view == "uncategorized" and can_book %}
+<script>
+  // Choices are kept by field name ("pick-412", "other-412", "purpose-412") while the
+  // filters change, like the old page kept them for the session. Nothing is saved
+  // until the bar at the bottom is pressed.
+  const form = document.getElementById("bookform");
+  const purposeOf = JSON.parse(form.dataset.purposes);
+  const staged = new Map();
+  let sending = false;
+  const field = (name) => document.querySelectorAll(`#cards [name="${name}"]`);
+  const committeeOf = (id) => staged.get(`other-${id}`) || staged.get(`pick-${id}`) || "";
+
+  function choose(id, committee) {
+    // One committee per row: a suggestion button if the row has that one, else the full list.
+    const asButton = [...field(`pick-${id}`)].some((r) => r.value === String(committee) && committee !== "");
+    staged.delete(`pick-${id}`); staged.delete(`other-${id}`);
+    if (committee !== "") staged.set(asButton ? `pick-${id}` : `other-${id}`, String(committee));
+    else staged.delete(`purpose-${id}`);
+  }
+
+  function refresh() {
+    document.querySelectorAll("#cards .row").forEach((row) => {
+      const id = row.dataset.row, committee = committeeOf(id);
+      field(`pick-${id}`).forEach((r) => { r.checked = r.value === (staged.get(`pick-${id}`) || ""); });
+      field(`other-${id}`).forEach((s) => { s.value = staged.get(`other-${id}`) || ""; });
+      field(`purpose-${id}`).forEach((s) => {
+        s.value = staged.get(`purpose-${id}`) || "";
+        const filled = purposeOf[committee];
+        s.options[0].textContent = committee ? `${filled || "None"} (filled in)` : "From the committee you pick";
+        s.closest(".field").hidden = !committee;
+      });
+      row.classList.toggle("chosen", !!committee);
+    });
+    document.querySelectorAll("#cards .together").forEach((strip) => { strip.hidden = false; });
+    const ids = new Set([...staged.keys()].filter((n) => !n.startsWith("purpose-")).map((n) => n.split("-")[1]));
+    document.getElementById("chosen").innerHTML = ids.size ? `<b>${ids.size}</b> chosen, not saved yet.` : "Pick a committee on any row above.";
+    const button = document.getElementById("book");
+    button.disabled = !ids.size;
+    button.textContent = ids.size ? `Save ${ids.size} choice(s)` : "Save choices";
+  }
+
+  document.addEventListener("change", (e) => {
+    const el = e.target;
+    if (el.matches("[data-book-all-pick]")) {
+      if (el.value) el.closest(".together").dataset.group.split(",").forEach((id) => choose(id, el.value));
+      el.value = "";
+    } else if (el.form === form && el.name) {
+      const [kind, id] = el.name.split("-");
+      if (kind === "purpose") { if (el.value) staged.set(el.name, el.value); else staged.delete(el.name); }
+      else choose(id, el.value);
+    } else return;
+    e.stopPropagation();   // a choice is not a filter change
+    refresh();
+  }, true);
+  document.addEventListener("click", (e) => {
+    const all = e.target.closest("[data-book-all]");
+    if (!all) return;
+    all.closest(".together").dataset.group.split(",").forEach((id) => choose(id, all.dataset.bookAll));
+    refresh();
+  });
+  form.addEventListener("submit", () => {
+    form.elements.back.value = location.pathname + location.search;
+    form.querySelectorAll("input[data-staged]").forEach((el) => el.remove());
+    for (const [name, value] of staged) {
+      if (field(name).length) continue;
+      const hidden = Object.assign(document.createElement("input"), { type: "hidden", name, value });
+      hidden.dataset.staged = "1";
+      form.append(hidden);
+    }
+    sending = true;
+  });
+  window.addEventListener("beforeunload", (e) => { if (staged.size && !sending) e.preventDefault(); });
+  document.body.addEventListener("htmx:afterSwap", refresh);
+  refresh();
+</script>
+{% endif %}
+{% endblock %}
