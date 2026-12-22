@@ -1293,7 +1293,35 @@ a.pc-num:hover { color: var(--accent-dim); text-decoration: underline; }
 .pc-agenda .pc-pick { width: 36px; height: 36px; border-radius: 18px; font-size: 20px; }
 .pc-agenda .pc-meta { font-size: 12.5px; }
 .pc-agenda-empty { color: var(--ink-mute); font-size: 14px; padding: 4px 2px; }
+.pc-agenda-month { font-size: 15px; font-weight: 600; margin: 18px 2px 8px; }
+.pc-agenda-month:first-child { margin-top: 4px; }
 .pc-wrap + .caption { margin: 10px 0 0; }
+/* The calendar's span: a month (above), the whole semester as one run of weeks, or a single week. */
+.planspan { margin: 0 0 10px; }
+.monthnav.whole { grid-template-columns: 1fr; }
+.pc-mon { font-weight: 700; color: var(--ink); text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
+.pc-more { display: none; }
+.pc-day.near { border-style: dotted; }
+.pc-day.near .pc-num { color: var(--ink-mute); font-weight: 500; }
+.span-semester .pc-grid { gap: 4px; }
+.span-semester .pc-day { min-height: 64px; padding: 4px 5px; border-radius: 8px; gap: 3px; }
+.span-semester .pc-day.empty, .span-semester .pc-day.out { min-height: 64px; }
+.span-semester .pc-day.odd:not(.we) { background: color-mix(in srgb, var(--subtle) 55%, var(--card)); }
+.span-semester .pc-day.odd.empty:not(.we) { background: color-mix(in srgb, var(--subtle) 45%, transparent); }
+.span-semester .pc-day.out { border: 0; }
+.span-semester .pc-grid .pc-chip { padding: 2px 5px; font-size: 11.5px; }
+.span-semester .pc-grid .pc-chip b { -webkit-line-clamp: 1; line-clamp: 1; }
+.span-semester .pc-grid .pc-chip .pc-meta { display: none; }
+.span-semester .pc-grid .pc-chip.is-suggested, .span-semester .pc-grid .pc-chip.is-suggested_over_budget { padding-right: 24px; }
+.span-semester .pc-grid .pc-pick { width: 18px; height: 18px; font-size: 13px; line-height: 1; }
+.span-semester .pc-grid .pc-pickform { top: 1px; right: 1px; }
+.span-week .pc-day { min-height: 300px; padding: 8px; gap: 6px; }
+.span-week .pc-day.empty, .span-week .pc-day.out { min-height: 300px; }
+.span-week .pc-grid .pc-chip { padding: 6px 8px; font-size: 13px; }
+.span-week .pc-grid .pc-chip.is-suggested, .span-week .pc-grid .pc-chip.is-suggested_over_budget { padding-right: 30px; }
+.span-week .pc-grid .pc-chip b { -webkit-line-clamp: 4; line-clamp: 4; }
+.span-week .pc-grid .pc-meta { white-space: normal; font-size: 12px; }
+.span-week .pc-more, .pc-agenda .pc-more { display: block; }
 
 .yourplan { margin-top: 28px; }
 .yourplan header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }

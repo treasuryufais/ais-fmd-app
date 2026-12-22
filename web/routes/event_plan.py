@@ -3,6 +3,8 @@ Events > Plan (`ais_fmd/views/EventPlan.py`): a committee's next semester, plann
 from what it did before.
 
   GET  /events/plan              ?semester=Spring 2027 &committee=<id> &month=2027-02
+                                 &span=semester      the whole semester, week by week (no month)
+                                 &span=week &week=2027-02-08   one week, named by any day in it
                                  &tier=reliable|occasional|rare &one_offs=1 &free=1
                                  &budget=<dollars>   a budget to plan against when none is set (never saved)
                                  &open=p:<id>|s:<suggestion>|new|new:<date>|idea:<n> [&step=delete]   the editor
@@ -37,7 +39,7 @@ refuses any other.
 from __future__ import annotations
 
 import dataclasses
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import urlsplit
 
 import pandas as pd
@@ -150,7 +152,8 @@ def _back(book: eventplan.Book, *, focus: str = "", day: date | None = None, anc
     if focus or anchor == "yourplan":
         asked = dataclasses.replace(asked, view="calendar")     # on a narrow screen, the half that holds what changed
     if day is not None:
-        asked = dataclasses.replace(asked, month=(day.year, day.month))
+        # The month, or the week, that now holds what changed.
+        asked = dataclasses.replace(asked, month=(day.year, day.month), week=day - timedelta(days=day.weekday()))
     mark = f"#ev-{focus}" if focus else (f"#{anchor}" if anchor else "")
     return RedirectResponse(asked.href() + mark, status_code=303)
 

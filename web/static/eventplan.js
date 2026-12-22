@@ -1,4 +1,5 @@
-// Events > Plan: dragging events between days, moving around the month with the keyboard,
+// Events > Plan: dragging events between days (in a month, a week or the whole semester,
+// where a drag crosses months), moving around the calendar with the keyboard,
 // and the editor. The page works without any of this: every chip, day and button is a
 // link or a form.
 (() => {
@@ -132,20 +133,20 @@
     });
     root.addEventListener("dragend", () => { dragId = null; clearDrop(); });
     root.addEventListener("dragover", (event) => {
-      const day = dragId && event.target.closest(".pc-day[data-date]");
-      if (!day || day.classList.contains("out")) return;
+      const day = dragId && event.target.closest(".pc-day[data-drop]");
+      if (!day) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "move";
       root.querySelectorAll(".drop").forEach((el) => { if (el !== day) el.classList.remove("drop"); });
       day.classList.add("drop");
     });
     root.addEventListener("drop", (event) => {
-      const day = event.target.closest(".pc-day[data-date]");
+      const day = event.target.closest(".pc-day[data-drop]");
       event.preventDefault();
       const id = dragId;
       dragId = null;
       clearDrop();
-      if (id && day && !day.classList.contains("out")) send(id, day.dataset.date);
+      if (id && day) send(id, day.dataset.date);
     });
   }
 

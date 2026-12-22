@@ -891,6 +891,215 @@ def test_memberships_idea_list_starts_an_event(visit, history, monkeypatch):
     assert "Plan: Kayaking" not in _text(_now(visit, "president").get(_here("president")))      # listed, with nothing to press
 
 
+# --- The semester and the week -----------------------------------------------------------------
+
+
+def _grid(text: str) -> str:
+    return text.split('<div class="pc-grid">', 1)[1].split('<div class="pc-agenda">', 1)[0]
+
+
+def _cells(text: str) -> dict[str, tuple[list[str], bool]]:
+    """Each day on the calendar, by date: its classes, and whether an event can be dropped on it."""
+    found = re.finditer(r'<div class="(pc-day[^"]*)" data-date="([\d-]{10})"( data-drop)?', _grid(text))
+    return {m[2]: (m[1].split(), bool(m[3])) for m in found}
+
+
+def _where(text: str, ref: str) -> str:
+    """The day whose cell holds this chip."""
+    grid = _grid(text)
+    return re.findall(r'data-date="([\d-]{10})"', grid[:grid.index(f'data-id="{ref}"')])[-1]
+
+
+def _monday(day: date) -> date:
+    return day - timedelta(days=day.weekday())
+
+
+@pytest.mark.parametrize("person", OPENERS)
+def test_everyone_who_opens_the_plan_gets_the_whole_semester(visit, history, person):
+    text = _text(visit(person).get(_here(person, span="semester")))
+    assert ">Fall 2027 · Sun Aug 15 to Wed Dec 15</h2>" in text and 'aria-current="page">Semester</a>' in text
+    cells = _cells(text)
+    # Whole weeks around the term: Mon Aug 9 to Sun Dec 19, with every day of the term a day of its own.
+    assert (len(cells), min(cells), max(cells)) == (19 * 7, "2027-08-09", "2027-12-19")
+    inside = [day for day, (classes, _) in cells.items() if "out" not in classes]
+    assert (min(inside), max(inside), len(inside)) == ("2027-08-15", "2027-12-15", 123)
+    # Every suggestion of every month is on it at once, each on its own day.
+    recs = _book(person).recs
+    assert len({rec.event_date.month for rec in recs}) >= 3
+    for rec in recs:
+        assert _where(text, f"s:{eventplan.wk(rec.key)}") == rec.event_date.isoformat()
+    # A chip shows the title alone there, so its tooltip carries the cost and the people.
+    first = recs[0]
+    assert re.search(rf'data-id="s:{eventplan.wk(first.key)}"[^>]*title="Suggestion, not planned yet: [^"]*\((\$[\d,]+|no cost yet), about \d+ people\)"', text)
+    # The months are named where they start, and there is no month to step to.
+    assert re.findall(r'<span class="pc-mon">(\w+)</span>', _grid(text)) == ["Aug", "Sep", "Oct", "Nov", "Dec"]
+    assert "Previous month" not in text and "Next month" not in text and ">Today</a>" not in text
+
+
+@pytest.mark.parametrize("person", OPENERS)
+def test_everyone_who_opens_the_plan_gets_a_week(visit, history, person):
+    rec = _book(person).by_wk[GBM2]
+    monday = _monday(rec.event_date)
+    text = _text(visit(person).get(_here(person, span="week", week=monday)))
+    cells = _cells(text)
+    assert list(cells) == [(monday + timedelta(days=n)).isoformat() for n in range(7)]
+    assert 'aria-current="page">Week</a>' in text and _where(text, f"s:{GBM2}") == rec.event_date.isoformat()
+    assert "6:00 PM · Hough Hall 140" in _grid(text)                    # a week has room for the time and the place
+    assert f"span=week&week={monday - timedelta(days=7)}" in text and f"span=week&week={monday + timedelta(days=7)}" in text
+    assert 'aria-label="Previous week"' in text and 'aria-label="Next week"' in text
+
+
+def test_the_week_stays_inside_the_semester(visit, history):
+    browser = visit("treasurer")
+    first = _text(browser.get(_here(span="week", week=date(2020, 1, 6))))
+    assert ">August 9 to 15, 2027</h2>" in first and 'aria-label="Previous week"' not in first
+    assert [day for day, (_, drop) in _cells(first).items() if drop] == ["2027-08-15"]      # the one day of it in the term
+    last = _text(browser.get(_here(span="week", week=date(2031, 1, 6))))
+    assert ">December 13 to 19, 2027</h2>" in last and 'aria-label="Next week"' not in last
+    assert [day for day, (_, drop) in _cells(last).items() if drop] == ["2027-12-13", "2027-12-14", "2027-12-15"]
+    assert ">Aug 30 to Sep 5, 2027</h2>" in browser.get(_here(span="week", week=date(2027, 8, 30))).text
+    # With no week named, it opens on the week of the first thing on the plan.
+    opening = _cells(_text(browser.get(_here(span="week"))))
+    assert min(opening) == _monday(min(rec.event_date for rec in _book().recs)).isoformat()
+
+
+def test_changing_the_span_keeps_the_reader_near_where_they_were(visit, history):
+    browser = visit("treasurer")
+    october = _text(browser.get(_here(month=(2027, 10))))
+    assert 'span=week&week=2027-09-27"' in october and 'span=semester"' in october        # the week October starts in
+    week = _text(browser.get(_here(span="week", week=date(2027, 11, 8))))
+    assert 'committee=5&month=2027-11"' in week and 'span=semester"' in week
+    assert "span=" not in _here(month=(2027, 10)) and "month=" not in _here(span="semester", month=(2027, 10))
+
+
+def test_the_address_holds_the_span_and_the_week():
+    def read(**params):
+        return eventplan.read({k: str(v) for k, v in params.items()}, PEOPLE["treasurer"])
+
+    assert read().span == "month" and read(span="semester").span == "semester" and read(span="year").span == "month"
+    assert read(span="week", week="2027-09-23").week == date(2027, 9, 20)       # any day names its week
+    assert read(span="week", week="soon").week is None and read(span="week", week="2027-13-40").week is None
+    asked = eventplan.Asked(semester=FALL, committee=5, span="week", week=date(2027, 9, 20), tier="rare")
+    assert asked.href() == "/events/plan?semester=Fall+2027&committee=5&span=week&week=2027-09-20&tier=rare"
+    from urllib.parse import parse_qsl, urlsplit
+
+    assert eventplan.read(dict(parse_qsl(urlsplit(asked.href()).query)), PEOPLE["treasurer"]) == asked
+
+
+def test_only_someone_who_edits_the_plan_gets_days_to_drop_on(visit, history):
+    _planned()
+    for person in ("treasurer", "vp"):
+        browser = _now(visit, person)
+        august = _cells(_text(browser.get(_here(person, month=(2027, 8)))))
+        # Before the term starts nothing lands; the first days of September, shown beside August, take a drop.
+        assert august["2027-08-10"][1] is False and august["2027-08-15"][1] and august["2027-08-31"][1]
+        assert august["2027-09-01"] == (["pc-day", "out", "near"], True) and august["2027-09-05"][1]
+        december = _cells(_text(browser.get(_here(person, month=(2027, 12)))))
+        assert december["2027-11-30"] == (["pc-day", "out", "near"], True) and december["2027-12-15"][1]
+        assert december["2027-12-16"][1] is False and december["2028-01-01"] == (["pc-day", "out", "we"], False)
+        whole = _text(browser.get(_here(person, span="semester")))
+        assert sum(drop for _, drop in _cells(whole).values()) == 123 and 'draggable="true"' in whole
+    browser = _now(visit, "president")
+    for more in ({"month": (2027, 9)}, {"span": "semester"}, {"span": "week", "week": date(2027, 9, 13)}):
+        text = _text(browser.get(_here("president", **more)))
+        assert "Trivia night" in _grid(text) and not any(drop for _, drop in _cells(text).values())
+        assert 'draggable="true"' not in text and 'id="moveform"' not in text and "pc-add" not in text
+
+
+@pytest.mark.parametrize("person", EDITORS)
+def test_a_drag_across_months_in_the_semester_stays_in_the_semester(visit, history, person):
+    browser = visit(person)
+    planned = _planned()                                                  # Tue Sep 14
+    back = _here(person, span="semester")
+    answer = _post(browser, "move", back, id=f"p:{planned}", date="2027-11-18")
+    assert answer.headers["location"] == f"{back}#ev-p:{planned}" and "month=" not in back
+    text = _said(browser, answer)
+    assert "Moved Trivia night to Thu Nov 18." in text and _where(text, f"p:{planned}") == "2027-11-18"
+    assert str(_plan()[0]["event_date"])[:10] == "2027-11-18"
+    after = _post(browser, "undo", back)
+    assert after.headers["location"] == f"{back}#ev-p:{planned}"
+    assert _where(_said(browser, after), f"p:{planned}") == "2027-09-14" and str(_plan()[0]["event_date"])[:10] == "2027-09-14"
+    # A suggestion crosses months the same way, and is still only this person's until it is added.
+    rec = _book(person).by_wk[GBM1]
+    moved = _post(browser, "move", back, id=f"s:{GBM1}", date="2027-10-28")
+    assert moved.headers["location"] == f"{back}#ev-s:{GBM1}" and rec.event_date.month != 10
+    assert _where(_said(browser, moved), f"s:{GBM1}") == "2027-10-28" and len(_plan()) == 1
+
+
+def test_a_move_out_of_the_week_or_the_month_follows_the_event(visit, history):
+    browser = visit("treasurer")
+    planned = _planned()                                                  # Tue Sep 14, in the week of Sep 13
+    week = _here(span="week", week=date(2027, 9, 13))
+    answer = _post(browser, "move", week, id=f"p:{planned}", date="2027-09-21")        # Alt+Down: a week on
+    assert answer.headers["location"].endswith(f"&span=week&week=2027-09-20#ev-p:{planned}")
+    assert _where(_said(browser, answer), f"p:{planned}") == "2027-09-21"
+    assert _post(browser, "undo", week).headers["location"].endswith(f"&span=week&week=2027-09-13#ev-p:{planned}")
+    # Dropped on one of October's first days, shown beside September: the page turns to October.
+    answer = _post(browser, "move", _here(month=(2027, 9)), id=f"p:{planned}", date="2027-10-02")
+    assert answer.headers["location"].endswith(f"&month=2027-10#ev-p:{planned}")
+    assert _where(_said(browser, answer), f"p:{planned}") == "2027-10-02"
+
+
+@pytest.mark.parametrize("span", ["semester", "week"])
+def test_a_day_outside_the_semester_moves_nothing_in_any_span(visit, history, span):
+    browser = visit("treasurer")
+    planned = _planned()
+    back = _here(span=span, week=date(2027, 9, 13))
+    for day in ("2027-08-14", "2027-12-16"):
+        text = _said(browser, _post(browser, "move", back, id=f"p:{planned}", date=day))
+        assert "That day isn't in Fall 2027 (Sun Aug 15 to Wed Dec 15)." in text
+    assert str(_plan()[0]["event_date"])[:10] == "2027-09-14"
+
+
+@pytest.mark.parametrize("span", ["semester", "week"])
+def test_a_vp_asking_for_another_committees_semester_or_week_is_refused(visit, history, span):
+    theirs = _planned(title="Their kickoff", committee=OTHER_COMMITTEE)
+    browser = visit("vp")
+    asked = {"semester": FALL, "committee": OTHER_COMMITTEE, "span": span, "week": "2027-09-13"}
+    _refused(browser.get(PAGE, params=asked), 403, "That is another committee's page.")
+    back = _here("treasurer", committee=OTHER_COMMITTEE, span=span, week=date(2027, 9, 13))
+    _refused(_post(browser, "move", back, id=f"p:{theirs}", date="2027-11-02"), 403, "That is another committee's page.")
+    # From their own page, naming the other committee's event: it is not on their plan, so there is nothing to move.
+    own = _here("vp", span=span, week=date(2027, 9, 13))
+    assert _post(browser, "move", own, id=f"p:{theirs}", date="2027-11-02").status_code == 409
+    assert str(_plan(committee=OTHER_COMMITTEE)[0]["event_date"])[:10] == "2027-09-14" and _plan() == []
+    assert "Their kickoff" not in _text(browser.get(own))
+
+
+def test_the_vp_and_the_treasurer_work_on_the_one_plan(visit, history):
+    vp = visit("vp")
+    _said(vp, _post(vp, "pick", _here("vp"), key=GBM1))
+    [added] = _plan()
+    ref = f"p:{int(added['planned_event_id'])}"
+    treasurer = _now(visit, "treasurer")
+    theirs = _text(treasurer.get(_here(span="semester")))
+    assert "This is Membership's one plan for Fall 2027. Its VP and the treasurer both see it and change it." in theirs
+    assert _where(theirs, ref) == str(added["event_date"])[:10] and "Last changed by membership@example.test on " in theirs
+    _said(treasurer, _post(treasurer, "move", _here(span="semester"), id=ref, date="2027-10-05"))
+    vp = _now(visit, "vp")
+    again = _text(vp.get(_here("vp", span="semester")))
+    assert _where(again, ref) == "2027-10-05" and "Last changed by treasurer@example.test on " in again
+    assert "This is Membership's one plan for Fall 2027." in again
+    # The VP changes it once more; there is still the one event, and it is the same one.
+    _said(vp, _post(vp, "move", _here("vp", span="semester"), id=ref, date="2027-10-07"))
+    assert [(int(r["planned_event_id"]), str(r["event_date"])[:10]) for r in _plan()] == [(int(added["planned_event_id"]), "2027-10-07")]
+    assert "Last changed by you on " in _text(vp.get(_here("vp")))
+    # The President reads the same plan and changes nothing; another committee's plan is not touched.
+    president = _text(_now(visit, "president").get(_here("president", span="semester")))
+    assert _where(president, ref) == "2027-10-07" and "Its VP and the treasurer both see it and change it." in president
+    assert _plan(committee=OTHER_COMMITTEE) == []
+
+
+def test_on_a_phone_the_semester_is_one_list_with_a_heading_for_each_month(visit, history):
+    text = _text(visit("vp").get(_here("vp", span="semester")))
+    agenda = text.split('<div class="pc-agenda">', 1)[1].split('<p class="caption small">', 1)[0]
+    months = sorted({rec.event_date.replace(day=1) for rec in _book("vp").recs})
+    assert re.findall(r'<h3 class="pc-agenda-month">(.*?)</h3>', agenda) == [f"{m:%B %Y}" for m in months]
+    assert agenda.count('class="pc-agenda-day') == len({rec.event_date for rec in _book("vp").recs})
+    week = _text(visit("vp").get(_here("vp", span="week", week=date(2027, 8, 9))))
+    assert "Nothing on this week." in week and "pc-agenda-month" not in week
+
+
 # --- Small parts -----------------------------------------------------------------------------
 
 

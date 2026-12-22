@@ -5,8 +5,13 @@ next semester's events, planned from what the committee did before.
 The suggestions are the shared recommender's (`ais_fmd.domain.event_recommender`), fed
 the committee's own past events and its own transactions, as the Streamlit page feeds
 it. The plan is the saved `planned_events` rows. This module reads both the way that
-page does and turns them into what the template draws: the budget bar, the month, the
-plan's table, the suggestion cards and the editor.
+page does and turns them into what the template draws: the budget bar, the calendar (a
+month, the whole semester or one week), the plan's table, the suggestion cards and the
+editor.
+
+There is one saved plan for a committee and a semester. Its VP and the treasurer open
+the same rows and either may change them; nothing about the plan is kept per person
+except the two things below.
 
 Two things the Streamlit page keeps in its browser session are kept here in the signed
 session cookie, for the same person and the same committee and semester only:
@@ -29,8 +34,9 @@ import inspect
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
@@ -53,6 +59,8 @@ UNDO = "plan_undo"          # session: {"for": the same, "kind", "label", ...}
 MOST_EDITS = 8
 MOST_UNDO = 900             # characters of JSON; a bigger undo is not kept (the cookie holds four thousand in all)
 DEFAULT_SHARE = recommender.DEFAULT_BUDGET_SHARE
+SPANS = (("month", "Month"), ("semester", "Semester"), ("week", "Week"))
+CAMPUS = ZoneInfo("America/New_York")
 TIERS = (("reliable", "Staples"), ("occasional", "Occasional"), ("rare", "Tried once or twice"))
 PLANNED, SUGGESTED, SUGGESTED_OVER, CLUB = "planned", "suggested", "suggested_over_budget", "club"
 _ORDER = {PLANNED: 0, SUGGESTED: 1, SUGGESTED_OVER: 2, CLUB: 3}
@@ -233,6 +241,8 @@ class Asked:
     semester: str = ""
     committee: int | None = None
     month: tuple[int, int] | None = None
+    span: str = "month"              # how much the calendar shows: a month, the whole semester, or one week
+    week: date | None = None         # the Monday of the week showing, when it is a week
     tier: str = "reliable"           # which group of suggestions is showing
     view: str = "calendar"           # on a narrow screen: the calendar or the suggestions
     open: str = ""                   # "p:<id>", "s:<suggestion>", "new", "new:<date>", "idea:<n>": the editor
@@ -249,8 +259,12 @@ class Asked:
             query.append(("semester", now["semester"]))
         if now["committee"] is not None:
             query.append(("committee", str(now["committee"])))
-        if now["month"]:
+        if now["span"] != "month":
+            query.append(("span", now["span"]))
+        if now["month"] and now["span"] == "month":
             query.append(("month", f"{now['month'][0]}-{now['month'][1]:02d}"))
+        if now["week"] and now["span"] == "week":
+            query.append(("week", now["week"].isoformat()))
         if now["tier"] != "reliable":
             query.append(("tier", now["tier"]))
         if now["view"] != "calendar":
@@ -283,6 +297,14 @@ def _month_of(raw: object) -> tuple[int, int] | None:
     if len(typed) == 7 and typed[4] == "-" and typed[:4].isdigit() and typed[5:].isdigit() and 1 <= int(typed[5:]) <= 12:
         return int(typed[:4]), int(typed[5:])
     return None
+
+
+def _monday_of(raw: object) -> date | None:
+    try:
+        day = date.fromisoformat(str(raw or "").strip())
+    except ValueError:
+        return None
+    return day - timedelta(days=day.weekday())
 
 
 def kept(shown: float | None, exact: float) -> float | None:
@@ -318,12 +340,14 @@ def read(params, identity: Identity) -> Asked:
         committee = None
     tier = str(params.get("tier") or "reliable")
     view = str(params.get("view") or "calendar")
+    span = str(params.get("span") or "month")
     opened = str(params.get("open") or "")[:60]
     if not re.fullmatch(r"p:\d{1,9}|s:[0-9a-f]{10}|new|new:\d{4}-\d{2}-\d{2}|idea:\d{1,3}", opened):
         opened = ""
     budget = _amount(params.get("budget"), 1_000_000.0) if params.get("budget") not in (None, "") else None
     return Asked(
         semester=str(params.get("semester") or "")[:40], committee=committee, month=_month_of(params.get("month")),
+        span=span if span in dict(SPANS) else "month", week=_monday_of(params.get("week")),
         tier=tier if tier in dict(TIERS) else "reliable", view=view if view in ("calendar", "suggestions") else "calendar",
         open=opened, step="delete" if params.get("step") == "delete" and opened.startswith("p:") else "",
         one_offs=params.get("one_offs") == "1", free=params.get("free") == "1", budget=budget,
@@ -651,6 +675,7 @@ def _items(book: Book) -> list[dict]:
         said = whole(cost) if cost > 0 else "No cost yet"
         people = row.get("expected_attendance")
         items.append({"id": f"p:{int(row['planned_event_id'])}", "day": day.date(), "title": str(row["title"]),
+                      "at": _clock12(text(row.get("start_time"))) or "", "place": text(row.get("location")),
                       "meta": _meta(said, people), "state": PLANNED, "warn": cost <= 0,
                       "detail": _detail(said.lower() if cost <= 0 else said, people),
                       "tip": f"Planned: {row['title']}. Drag to move, click to edit."})
@@ -658,12 +683,14 @@ def _items(book: Book) -> list[dict]:
         nocost = no_cost(rec)
         said = "No cost yet" if nocost else whole(rec.estimated_cost)
         items.append({"id": f"s:{wk(rec.key)}", "day": rec.event_date, "title": rec.title,
+                      "at": _clock12(text(rec.start_time)) or "", "place": text(rec.location),
                       "meta": _meta(said, rec.expected_attendance, not rec.within_budget), "warn": nocost,
                       "detail": _detail(said.lower() if nocost else said, rec.expected_attendance),
                       "state": SUGGESTED if rec.within_budget else SUGGESTED_OVER,
                       "tip": f"Suggestion, not planned yet: {rec.reason}"})
     for event in book.club.itertuples():
         items.append({"id": f"c:{event.event_id}", "day": event.day, "title": str(event.title),
+                      "at": _clock12(text(getattr(event, "start_time", ""))) or "", "place": text(getattr(event, "location", "")),
                       "meta": str(event.start_time) if isinstance(event.start_time, str) else "", "state": CLUB,
                       "warn": False, "detail": "", "tip": f"On the club calendar: {event.title}"})
     return items
@@ -676,7 +703,10 @@ def _chip(item: dict, book: Book, asked: Asked) -> dict:
             SUGGESTED: " Enter to edit, plus adds it." if editable else " Enter to view.",
             SUGGESTED_OVER: " Enter to edit, plus adds it." if editable else " Enter to view.", CLUB: ""}[state]
     return {
-        "id": item["id"], "state": state, "title": item["title"], "meta": item["meta"], "warn": item["warn"], "tip": item["tip"],
+        "id": item["id"], "state": state, "title": item["title"], "meta": item["meta"], "warn": item["warn"],
+        # The semester's chips show the title only, so the rest is in the tooltip there.
+        "tip": item["tip"] + (f" ({item['detail'] or item['meta']})" if asked.span == "semester" and (item["detail"] or item["meta"]).strip() else ""),
+        "more": " · ".join(bit for bit in (item["at"], item["place"]) if bit),
         "says": f"{_LEAD[state]}: {', '.join(bits)}.{keys}", "href": "" if state == CLUB else asked.href(open=item["id"], step="", addall=False),
         "draggable": editable and state != CLUB, "pick": editable and state in (SUGGESTED, SUGGESTED_OVER),
         "key": item["id"][2:] if state in (SUGGESTED, SUGGESTED_OVER) else "",
@@ -684,7 +714,17 @@ def _chip(item: dict, book: Book, asked: Asked) -> dict:
     }
 
 
+def _monday(day: date) -> date:
+    return day - timedelta(days=day.weekday())
+
+
 def _calendar(book: Book, asked: Asked) -> tuple[dict, Asked]:
+    """
+    The calendar at the span the address asks for: one month, the whole semester as
+    one run of weeks, or a single week with room for each event's time and place.
+    Every span is the same grid of days, so dragging and the keyboard work alike in
+    all three, and in the semester a drag crosses months.
+    """
     scope, low, high = book.scope, book.window[0], book.window[1]
     items = _items(book)
     dated = [pd.to_datetime(r.get("event_date"), errors="coerce") for r in book.rows]
@@ -692,8 +732,10 @@ def _calendar(book: Book, asked: Asked) -> tuple[dict, Asked]:
     start = min(firsts) if firsts else (book.today if low <= book.today <= high else low)
     month = asked.month or (start.year, start.month)
     month = min(max(month, (low.year, low.month)), (high.year, high.month))
-    asked = dataclasses.replace(asked, month=month)
+    week = min(max(asked.week or _monday(start), _monday(low)), _monday(high))
+    asked = dataclasses.replace(asked, month=month, week=week)
     first = date(month[0], month[1], 1)
+    span = asked.span
 
     def step(delta: int) -> tuple[int, int]:
         index = month[0] * 12 + (month[1] - 1) + delta
@@ -702,34 +744,93 @@ def _calendar(book: Book, asked: Asked) -> tuple[dict, Asked]:
     by_day: dict[date, list[dict]] = {}
     for item in sorted(items, key=lambda i: (_ORDER[i["state"]], i["title"].lower(), i["id"])):
         by_day.setdefault(item["day"], []).append(item)
-    weeks = []
-    for week in calendar.Calendar().monthdatescalendar(*month):
+
+    if span == "semester":
+        rows = [[_monday(low) + timedelta(days=7 * n + d) for d in range(7)] for n in range((_monday(high) - _monday(low)).days // 7 + 1)]
+        shown = lambda day: low <= day <= high  # noqa: E731
+    elif span == "week":
+        rows = [[week + timedelta(days=d) for d in range(7)]]
+        shown = lambda day: low <= day <= high  # noqa: E731
+    else:
+        rows = calendar.Calendar().monthdatescalendar(*month)
+        shown = lambda day: day.month == month[1]  # noqa: E731
+
+    weeks, labelled = [], set()
+    for row in rows:
         cells = []
-        for day in week:
-            inside = day.month == month[1]
+        for day in row:
+            inside = shown(day)
             chips = [_chip(i, book, asked) for i in by_day.get(day, [])] if inside else []
+            # In the semester, the first day shown of each month carries the month's name.
+            starts_month = span == "semester" and inside and (day.year, day.month) not in labelled
+            if starts_month:
+                labelled.add((day.year, day.month))
             cells.append({
-                "date": day.isoformat(), "number": day.day if inside else "", "inside": inside, "today": day == book.today,
+                "date": day.isoformat(), "inside": inside, "today": day == book.today,
                 "weekend": day.weekday() >= 5, "empty": inside and not chips, "chips": chips,
                 "name": f"{day:%A}, {day:%B} {day.day}" + (", today" if day == book.today else ""),
+                "month": f"{day:%b}" if starts_month or (span == "week" and inside) else "",
+                "odd": span == "semester" and (day.year * 12 + day.month) % 2 == 1,
+                # A day of the neighbouring month that is still in the semester takes a dropped event.
+                "near": (near := span == "month" and not inside and book.in_window(day) and scope.can_edit),
+                "number": day.day if inside or near else "",
+                "drop": scope.can_edit and book.in_window(day) and (inside or near),
                 "add": asked.href(open=f"new:{day.isoformat()}", step="", addall=False)
                 if inside and scope.can_edit and book.in_window(day) else "",
             })
         weeks.append(cells)
-    agenda = [{"dow": f"{day:%a}", "number": day.day, "date": day.isoformat(), "today": day == book.today,
-               "name": f"{day:%A}, {day:%B} {day.day}", "chips": [_chip(i, book, asked) for i in by_day[day]]}
-              for day in sorted(by_day) if (day.year, day.month) == month]
+
+    listed = {"semester": lambda day: True, "week": lambda day: week <= day <= week + timedelta(days=6),
+              "month": lambda day: (day.year, day.month) == month}[span]
+    agenda, last = [], None
+    for day in sorted(by_day):
+        if not listed(day):
+            continue
+        agenda.append({"dow": f"{day:%a}", "number": day.day, "date": day.isoformat(), "today": day == book.today,
+                       "name": f"{day:%A}, {day:%B} {day.day}", "chips": [_chip(i, book, asked) for i in by_day[day]],
+                       "heading": f"{day:%B %Y}" if span == "semester" and (day.year, day.month) != last else ""})
+        last = (day.year, day.month)
+
     today_month = min(max((book.today.year, book.today.month), (low.year, low.month)), (high.year, high.month))
+    today_week = min(max(_monday(book.today), _monday(low)), _monday(high))
+    sunday = week + timedelta(days=6)
+    if span == "semester":
+        name, earlier, later, today, says = f"{book.semester} · {fmt(low)} to {fmt(high)}", "", "", "", f"{book.semester} calendar, week by week"
+    elif span == "week":
+        name = f"{week:%b} {week.day} to {sunday:%b} {sunday.day}, {sunday.year}" if week.month != sunday.month else f"{week:%B} {week.day} to {sunday.day}, {sunday.year}"
+        earlier = asked.href(week=week - timedelta(days=7), open="", addall=False) if week > _monday(low) else ""
+        later = asked.href(week=week + timedelta(days=7), open="", addall=False) if week < _monday(high) else ""
+        today, says = asked.href(week=today_week, open="", addall=False), f"The week of {week:%B} {week.day}"
+    else:
+        name = f"{first:%B %Y}"
+        earlier = asked.href(month=step(-1), open="", addall=False) if month > (low.year, low.month) else ""
+        later = asked.href(month=step(1), open="", addall=False) if month < (high.year, high.month) else ""
+        today, says = asked.href(month=today_month, open="", addall=False), f"{first:%B %Y} calendar"
+    # Changing the span keeps the reader near where they were looking.
+    spans = [{"key": key, "label": label, "current": key == span,
+              "href": asked.href(span=key, open="", addall=False,
+                                 month=(week.year, week.month) if span == "week" else month,
+                                 week=_monday(max(first, low)) if span == "month" else week)}
+             for key, label in SPANS]
     return {
-        "name": f"{first:%B %Y}", "weeks": weeks, "agenda": agenda, "editable": scope.can_edit,
-        "earlier": asked.href(month=step(-1), open="", addall=False) if month > (low.year, low.month) else "",
-        "later": asked.href(month=step(1), open="", addall=False) if month < (high.year, high.month) else "",
-        "today": asked.href(month=today_month, open="", addall=False),
-        "says": f"{first:%B %Y} calendar" + (
-            ": drag a chip to move it, or use the arrow keys to move between days and Alt plus arrow to move an event"
-            if scope.can_edit else ""),
+        "name": name, "weeks": weeks, "agenda": agenda, "editable": scope.can_edit, "span": span, "spans": spans,
+        "earlier": earlier, "later": later, "today": today, "step": "week" if span == "week" else "month",
+        "says": says + (": drag a chip to move it, or use the arrow keys to move between days and Alt plus arrow to move an event"
+                        if scope.can_edit else ""),
         "low": low.isoformat(), "high": high.isoformat(),
+        "nothing": {"semester": f"Nothing on {book.semester} yet.", "week": "Nothing on this week.", "month": "Nothing on this month."}[span],
     }, asked
+
+
+def _last_change(book: Book) -> str:
+    """Who last changed an event on the plan, and when: two people edit the one plan."""
+    stamped = [(text(r.get("updated_at")), text(r.get("updated_by"))) for r in book.rows if text(r.get("updated_at"))]
+    if not stamped:
+        return ""
+    at, by = max(stamped)
+    when = pd.to_datetime(at, errors="coerce", utc=True)       # stored in UTC; said in campus time
+    name = "you" if by and by == book.owner.split("|")[0] else (by or "someone")
+    return f"Last changed by {name}" + (f" on {fmt(when.tz_convert(CAMPUS).date())}" if pd.notna(when) else "") + "."
 
 
 def _plan_list(book: Book, asked: Asked) -> dict:
@@ -750,6 +851,9 @@ def _plan_list(book: Book, asked: Asked) -> dict:
         "missing": f"{plural(missing, 'event')} {'has' if missing == 1 else 'have'} no cost yet, so this total is low." if missing else "",
         "new": asked.href(open="new", step="", addall=False) if book.scope.can_edit else "",
         "people": sum(int(r.get("expected_attendance") or 0) for r in book.rows),
+        # One saved plan per committee and semester: its VP and the treasurer open the same one.
+        "shared": f"This is {book.title}'s one plan for {book.semester}. Its VP and the treasurer both see it and change it.",
+        "changed": _last_change(book),
     }
 
 

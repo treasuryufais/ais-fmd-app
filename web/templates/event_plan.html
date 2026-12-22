@@ -12,6 +12,7 @@
   {% if c.href %}<a class="pc-open" href="{{ c.href }}" data-opens-panel draggable="false" aria-label="{{ c.says }}"><b>{{ c.title }}</b></a>
   {% else %}<b>{{ c.title }}</b><span class="sr"> (on the club calendar, read only)</span>{% endif %}
   <span class="pc-meta">{% if c.warn %}<span class="pc-dot" aria-hidden="true"></span>{% endif %}{{ c.meta }}</span>
+  {% if c.more %}<span class="pc-meta pc-more">{{ c.more }}</span>{% endif %}
   {% if c.pick %}
   <form method="post" action="/events/plan/pick" class="pc-pickform">
     <input type="hidden" name="back" value="{{ here }}"><input type="hidden" name="key" value="{{ c.key }}">
@@ -153,7 +154,7 @@
 <div class="plancol" id="calendar">
   {% if scope.can_edit %}
   <div class="tipbar">
-    <p class="caption small" id="plantip">Drag to move · click to edit · + to add · Alt+arrows move with the keyboard <button type="button" class="linkbtn" data-hides-tip hidden>Hide tip</button></p>
+    <p class="caption small" id="plantip">Drag to move{% if cal.span == "semester" %}, across months too{% endif %} · click to edit · + to add · Alt+arrows move with the keyboard <button type="button" class="linkbtn" data-hides-tip hidden>Hide tip</button></p>
     <form method="post" action="/events/plan/undo" class="inline">
       <input type="hidden" name="back" value="{{ closed }}">
       <button class="btn small" type="submit"{% if not undo %} disabled title="Nothing to undo yet."{% else %} title="Undo: {{ undo }}"{% endif %}><span class="icon" aria-hidden="true">undo</span>Undo last change</button>
@@ -163,31 +164,40 @@
   <div class="legend planlegend">
     <span><i class="l-planned"></i>Planned</span><span><i class="l-suggested"></i>Suggested, not planned yet</span><span><i class="l-over"></i>Over budget</span><span><i class="l-club"></i>Club calendar</span><span><i class="l-dot"></i>No cost yet</span>
   </div>
-  <div class="monthnav">
-    {% if cal.earlier %}<a class="btn step" href="{{ cal.earlier }}" title="Previous month" aria-label="Previous month"><span class="icon" aria-hidden="true">chevron_left</span></a>
+  <nav class="segs planspan" aria-label="How much of the semester the calendar shows">
+    {% for s in cal.spans %}<a href="{{ s.href }}"{% if s.current %} aria-current="page"{% endif %}>{{ s.label }}</a>{% endfor %}
+  </nav>
+  <div class="monthnav{% if cal.span == 'semester' %} whole{% endif %}">
+    {% if cal.span != "semester" %}
+    {% if cal.earlier %}<a class="btn step" href="{{ cal.earlier }}" title="Previous {{ cal.step }}" aria-label="Previous {{ cal.step }}"><span class="icon" aria-hidden="true">chevron_left</span></a>
     {% else %}<span class="btn step off" aria-hidden="true"><span class="icon">chevron_left</span></span>{% endif %}
+    {% endif %}
     <h2 class="monthname" aria-live="polite">{{ cal.name }}</h2>
+    {% if cal.span != "semester" %}
     <a class="btn small" href="{{ cal.today }}">Today</a>
-    {% if cal.later %}<a class="btn step" href="{{ cal.later }}" title="Next month" aria-label="Next month"><span class="icon" aria-hidden="true">chevron_right</span></a>
+    {% if cal.later %}<a class="btn step" href="{{ cal.later }}" title="Next {{ cal.step }}" aria-label="Next {{ cal.step }}"><span class="icon" aria-hidden="true">chevron_right</span></a>
     {% else %}<span class="btn step off" aria-hidden="true"><span class="icon">chevron_right</span></span>{% endif %}
+    {% endif %}
   </div>
-  <div class="pc-wrap{% if cal.editable %} pc-editable{% endif %}" role="group" aria-label="{{ cal.says }}" data-low="{{ cal.low }}" data-high="{{ cal.high }}">
+  <div class="pc-wrap span-{{ cal.span }}{% if cal.editable %} pc-editable{% endif %}" role="group" aria-label="{{ cal.says }}" data-low="{{ cal.low }}" data-high="{{ cal.high }}">
     <div class="pc-grid">
       {% for name in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun") %}<div class="pc-dow" aria-hidden="true">{{ name }}</div>{% endfor %}
       {% for week in cal.weeks %}{% for d in week %}
-      <div class="pc-day{% if not d.inside %} out{% endif %}{% if d.today %} today{% endif %}{% if d.weekend %} we{% endif %}{% if d.empty %} empty{% endif %}" data-date="{{ d.date }}"{% if d.inside %} role="group" aria-label="{{ d.name }}"{% else %} aria-hidden="true"{% endif %}>
-        {% if d.inside %}{% if d.add %}<a class="pc-num pc-add" href="{{ d.add }}" data-opens-panel draggable="false" title="Add an event on this day" aria-label="{{ d.number }}. Add an event on {{ d.name }}">{{ d.number }}</a>{% else %}<span class="pc-num">{{ d.number }}</span>{% endif %}{% endif %}
+      <div class="pc-day{% if not d.inside %} out{% endif %}{% if d.near %} near{% endif %}{% if d.odd %} odd{% endif %}{% if d.today %} today{% endif %}{% if d.weekend %} we{% endif %}{% if d.empty %} empty{% endif %}" data-date="{{ d.date }}"{% if d.drop %} data-drop{% endif %}{% if d.inside %} role="group" aria-label="{{ d.name }}"{% else %} aria-hidden="true"{% endif %}>
+        {% if d.inside %}{% if d.add %}<a class="pc-num pc-add" href="{{ d.add }}" data-opens-panel draggable="false" title="Add an event on this day" aria-label="{{ d.number }}. Add an event on {{ d.name }}">{% if d.month %}<span class="pc-mon">{{ d.month }}</span> {% endif %}{{ d.number }}</a>{% else %}<span class="pc-num">{% if d.month %}<span class="pc-mon">{{ d.month }}</span> {% endif %}{{ d.number }}</span>{% endif %}
+        {% elif d.near %}<span class="pc-num" title="Drop an event here to move it to {{ d.name }}">{{ d.number }}</span>{% endif %}
         {% for c in d.chips %}{{ chip(c) }}{% endfor %}
       </div>
       {% endfor %}{% endfor %}
     </div>
     <div class="pc-agenda">
       {% for d in cal.agenda %}
+      {% if d.heading %}<h3 class="pc-agenda-month">{{ d.heading }}</h3>{% endif %}
       <div class="pc-agenda-day{% if d.today %} today{% endif %}" data-date="{{ d.date }}" role="group" aria-label="{{ d.name }}">
         <div class="pc-agenda-date" aria-hidden="true"><span>{{ d.dow }}</span><b>{{ d.number }}</b></div>
         <div class="pc-agenda-items">{% for c in d.chips %}{{ chip(c) }}{% endfor %}</div>
       </div>
-      {% else %}<p class="pc-agenda-empty">Nothing on this month.</p>
+      {% else %}<p class="pc-agenda-empty">{{ cal.nothing }}</p>
       {% endfor %}
     </div>
   </div>
@@ -198,6 +208,7 @@
       <h2 class="sectionhead small">Your plan · {{ mine.count }}, {{ mine.total }}</h2>
       {% if mine.new %}<a class="btn small" href="{{ mine.new }}" data-opens-panel><span class="icon" aria-hidden="true">add</span>Add event</a>{% endif %}
     </header>
+    <p class="caption small planshared">{{ mine.shared }}{% if mine.changed %} {{ mine.changed }}{% endif %}</p>
     {% if mine.missing %}<p class="plannote"><span class="pc-dot" aria-hidden="true"></span>{{ mine.missing }}</p>{% endif %}
     {% if not mine.rows %}<p class="caption">Nothing planned for {{ semester }} yet. Add from the suggestions, or add an event by hand.</p>
     {% else %}
