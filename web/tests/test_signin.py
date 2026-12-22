@@ -14,7 +14,7 @@ def test_nobody_gets_a_page_without_signing_in(gated):
         assert response.status_code == 303
         assert response.headers["location"].startswith("/login")
     assert gated.get("/transactions").headers["location"] == "/login?next=%2Ftransactions"
-    assert gated.post("/events/plan/act", data={"type": "undo"}).status_code == 303
+    assert gated.post("/events/plan/undo", data={"back": "/events/plan"}).status_code == 303
 
 
 def test_a_fragment_request_is_sent_to_sign_in_as_a_whole_page(gated):

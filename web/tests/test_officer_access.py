@@ -303,7 +303,7 @@ def test_someone_removed_is_signed_out_on_their_next_page(gated, fresh_list):
         assert gated.post(PAGE + "/remove", data={"email": GOOD["email"]}).status_code == 303
         turned_away = theirs.get("/committee")
         assert (turned_away.status_code, turned_away.headers["location"]) == (303, "/login?next=%2Fcommittee")
-        assert theirs.post("/events/plan/act", data={"type": "undo"}).status_code == 303
+        assert theirs.post("/events/plan/undo", data={"back": "/events/plan"}).status_code == 303
 
 
 def test_a_changed_role_is_the_role_they_have_from_then_on(gated, fresh_list):

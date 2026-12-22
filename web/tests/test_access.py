@@ -10,7 +10,7 @@ import pytest
 from .conftest import OTHER_COMMITTEE, OWN_COMMITTEE
 
 OPEN = ["/", "/dues", "/transactions", "/transactions/table", "/events", "/assistant", "/assistant/help", "/alerts", "/reconciliation"]
-OFFICER_UP = ["/committee", "/events/plan", "/events/plan/view", "/events/charges"]
+OFFICER_UP = ["/committee", "/events/plan", "/events/charges"]
 TREASURER_UP = [
     "/dues/roster", "/transactions/import", "/transactions/review", "/planner", "/treasury",
     "/alerts/data-quality", "/settings", "/settings/audit",
@@ -21,7 +21,7 @@ EVERY_ROUTE = OPEN + OFFICER_UP + TREASURER_UP + VP_OWN
 ALLOWED = {
     "member": set(OPEN),
     # A VP: their own three pages, the Events hub, and the Assistant without Help.
-    "vp": {"/committee", *VP_OWN, "/events", "/events/plan", "/events/plan/view", "/events/charges", "/assistant"},
+    "vp": {"/committee", *VP_OWN, "/events", "/events/plan", "/events/charges", "/assistant"},
     # Officer Access only changes things, so the read-only President has nothing to open there.
     "president": set(OPEN + OFFICER_UP + TREASURER_UP) - {"/settings"},
     "treasurer": set(OPEN + OFFICER_UP + TREASURER_UP),
