@@ -31,7 +31,7 @@ from starlette.middleware.sessions import SessionMiddleware  # noqa: E402
 
 import identity as who  # noqa: E402
 import render  # noqa: E402
-from routes import access, account, alerts, audit, committee, dues, events, help, home, importer, pending, quality, reconciliation, review, roster, transactions, treasury  # noqa: E402
+from routes import access, account, alerts, audit, committee, dues, events, help, home, importer, my_transactions, pending, quality, reconciliation, review, roster, transactions, treasury  # noqa: E402
 
 app = FastAPI(
     title="UF AIS Financial Management",
@@ -70,6 +70,7 @@ app.include_router(review.router)
 app.include_router(importer.router)
 app.include_router(transactions.router)
 app.include_router(treasury.router)
+app.include_router(my_transactions.router)
 app.include_router(events.router)
 app.include_router(pending.router)
 

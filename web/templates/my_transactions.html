@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% from "_tablekit.html" import head %}
+{% block title %}My Transactions{% endblock %}
+{% block heading %}
+<h1>My Transactions</h1>
+<p class="lede">{% if state == "unassigned" %}Every charge booked to your committee.{% else %}Every charge and deposit booked to {{ title }}.{% endif %}</p>
+{% endblock %}
+{% block body %}
+{% if state == "unassigned" %}
+<div class="empty"><p><b>No committee assigned to your account</b></p><p>Ask the treasurer to add your email under Officer Access.</p></div>
+{% elif state == "empty" %}
+<div class="empty"><p><b>No transactions yet</b></p><p>Nothing has been uploaded.</p></div>
+{% else %}
+<p class="caption">{{ freshness }}</p>
+
+{# Typing in the search waits a moment, then asks; a filter change asks at once. Either starts from page one. #}
+<form id="mine-pick" class="filters{% if not lines %} three{% endif %}" method="get" action="/committee/transactions" hx-get="/committee/transactions" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change, input changed delay:300ms from:#mine-q, search from:#mine-q">
+  <label class="field"><span>Semester</span>
+    <select class="control" name="semester">{% for s in asked.semesters %}<option {% if s == asked.semester %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+  </label>
+  <label class="field"><span>Type</span>
+    <select class="control" name="type">{% for value, label in types %}<option value="{{ value }}" {% if value == asked.type %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  </label>
+  {% if lines %}
+  <label class="field"><span>Budget line</span>
+    <select class="control" name="line"><option value="">All</option>{% for cid, name in lines %}<option value="{{ cid }}" {% if cid == asked.line %}selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+  </label>
+  {% endif %}
+  <label class="field"><span>Search details</span>
+    <input class="control" id="mine-q" name="q" type="search" value="{{ asked.q }}" placeholder="merchant, note…" maxlength="100" autocomplete="off" spellcheck="false">
+  </label>
+  <noscript><button class="btn" type="submit">Show</button></noscript>
+</form>
+
+<div id="results" aria-live="polite">
+  <div class="kpis three">
+    {% for label, value in metrics %}
+    <div class="card"><div class="metric"><span class="metric-label">{{ label }}</span><span class="metric-value">{{ value }}</span></div></div>
+    {% endfor %}
+  </div>
+
+  {% if not rows %}
+  <div class="empty"><p><b>Nothing matches these filters</b></p><p>Try widening the search.</p></div>
+  {% else %}
+  <section class="card mytxn" aria-labelledby="mytxn-title">
+    <div class="cardhead plain"><h2 id="mytxn-title">Charges and deposits</h2></div>
+    <div class="countline">
+      <span>{{ "{:,}".format(total) }} of {{ "{:,}".format(of) }} transactions match.</span>
+      <label class="toggle" title="Show the description exactly as the bank wrote it, if a name looks wrong.">
+        <input type="checkbox" name="raw" value="1" form="mine-pick" {% if asked.raw %}checked{% endif %}> Bank text
+      </label>
+    </div>
+    {# The order rides along with the filters, wherever the table was last drawn. #}
+    {% if sort %}<input type="hidden" name="sort" form="mine-pick" value="{{ sort }}">{% endif %}
+    <div class="grid plain tall">
+      <table>
+        {{ head(headers, "#results", extra="Not yours?" if flags_stored else "") }}
+        <tbody>
+          {% for t in rows %}
+          <tr>
+            <td class="date" data-label="Date">{{ t.date }}</td>
+            {% if many_lines %}<td data-label="Line">{{ t.line }}</td>{% endif %}
+            <td class="num" data-label="Amount">{{ t.amount | dollar }}</td>
+            <td data-label="Purpose">{{ t.purpose }}</td>
+            <td class="details" data-label="Details" title="{{ t.raw }}">{{ t.raw if asked.raw else t.details }}</td>
+            {% if has_flags %}<td data-label="Flag">{{ t.flag }}</td>{% endif %}
+            {% if flags_stored %}<td class="act" data-label="Not yours?">{% if not t.open %}<a href="{{ flag_link(t.id) }}" aria-label="Flag the {{ t.amount | dollar }} charge on {{ t.date }} as not ours">Flag it</a>{% endif %}</td>{% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if pages > 1 %}
+    <nav class="pager" aria-label="Pages of transactions">
+      <span>Page {{ page }} of {{ pages }} (showing {{ size }} at a time)</span>
+      {% if previous %}<a class="btn" href="{{ previous }}" hx-get="{{ previous }}" hx-target="#results" hx-select="#results" hx-swap="outerHTML show:top" hx-push-url="true">Previous</a>{% else %}<span class="btn" aria-disabled="true">Previous</span>{% endif %}
+      {% if following %}<a class="btn" href="{{ following }}" hx-get="{{ following }}" hx-target="#results" hx-select="#results" hx-swap="outerHTML show:top" hx-push-url="true">Next</a>{% else %}<span class="btn" aria-disabled="true">Next</span>{% endif %}
+    </nav>
+    {% endif %}
+    <p class="formend"><a class="btn" href="{{ download }}" download><span class="icon" aria-hidden="true">download</span>Download this list (CSV)</a></p>
+  </section>
+  {% endif %}
+
+  {% if not flags_stored %}
+  <p class="caption">Read-only. If a charge looks like it belongs to another committee, tell the treasurer.</p>
+  {% else %}
+  <p class="caption">Read-only. If a charge belongs to another committee, flag it below.</p>
+  <details class="payfold flagbox" id="flag" {% if failure or picked or flash %}open{% endif %}>
+    <summary>This isn't ours — flag a charge</summary>
+    <p>If a charge here belongs to a different committee, flag it and say why. The treasurer reviews it. You can't change the booking yourself, so nothing moves until they decide.</p>
+    {% if failure %}<div class="notice error" role="alert"><p><b>{{ failure[0] }}</b></p><p>{{ failure[1] }}</p></div>{% endif %}
+    {% if not choices %}
+    <p class="caption">There are no unflagged charges in this view.</p>
+    {% else %}
+    <form method="post" action="/committee/transactions/flag" class="flagform">
+      <input type="hidden" name="back" value="{{ address }}">
+      <label class="field"><span>Which charge?</span>
+        <select class="control" name="charge" required>
+          {% for c in choices %}<option value="{{ c.id }}" {% if c.id | string == picked | string %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="field"><span>Why isn't it yours?</span>
+        <textarea class="control" name="note" rows="3" minlength="{{ note_least }}" maxlength="{{ note_most }}" required placeholder="For example: this was bought for a different committee's event.">{{ note }}</textarea>
+      </label>
+      <p class="formend"><button class="btn primary">Flag for the treasurer</button></p>
+    </form>
+    {% endif %}
+
+    {% if your_flags %}
+    <h3 class="sectionhead small">Your flagged charges</h3>
+    <div class="grid plain"><table>
+      <thead><tr><th scope="col">Flagged</th><th scope="col">Charge date</th><th scope="col" class="num">Amount</th><th scope="col">Details</th><th scope="col">Your note</th><th scope="col">Status</th><th scope="col">Treasurer's reply</th></tr></thead>
+      <tbody>
+        {% for f in your_flags %}
+        <tr>
+          <td class="date" data-label="Flagged">{{ f.flagged }}</td>
+          <td class="date" data-label="Charge date">{{ f.date }}</td>
+          <td class="num" data-label="Amount">{% if f.amount is not none %}{{ f.amount | dollar }}{% endif %}</td>
+          <td data-label="Details">{{ f.details }}</td>
+          <td class="wrap" data-label="Your note">{{ f.note }}</td>
+          <td data-label="Status">{{ f.status }}</td>
+          <td class="wrap" data-label="Treasurer's reply">{{ f.reply }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    {% endif %}
+  </details>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
+{% block after %}
+{% if failure %}
+<script>
+  // A flag that was refused: bring its message into view, since the form sits below the list.
+  document.querySelector("#flag .notice.error")?.scrollIntoView({block: "center"});
+</script>
+{% endif %}
+{% endblock %}

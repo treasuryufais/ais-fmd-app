@@ -107,7 +107,7 @@ PAGES: tuple[Page, ...] = (
 # Pages only a VP's navigation has (`ais_fmd.nav.VP_PAGES`).
 VP_ONLY: tuple[Page, ...] = (
     _page("my-transactions", "My Transactions", "table_rows", Role.OFFICER, "MyTransactions.py",
-          Tab("My Transactions", "/committee/transactions", "MyTransactions.py", Role.OFFICER)),
+          Tab("My Transactions", "/committee/transactions", "MyTransactions.py", Role.OFFICER, built=True)),
     _page("my-plan", "My Plan", "event_note", Role.OFFICER, "MyPlan.py",
           Tab("My Plan", "/committee/plan", "MyPlan.py", Role.OFFICER)),
 )

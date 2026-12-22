@@ -944,3 +944,19 @@ table.sponsors td .control { width: 100%; min-width: 180px; }
   .termrow, .termrow.four { grid-template-columns: minmax(0, 1fr); }
   table.sponsors td .control { min-width: 0; }
 }
+
+/* My Transactions */
+.filters.three { grid-template-columns: 2fr 2fr 3fr; }
+#mine-pick { margin-bottom: 16px; }
+.mytxn { margin-top: 16px; }
+.mytxn .formend { margin-top: 14px; }
+.mytxn .countline { margin-top: 4px; }
+.mytxn td.act a { color: var(--ink-soft); font-size: 13px; text-underline-offset: 3px; white-space: nowrap; }
+.mytxn td.act a:hover { color: var(--ink); }
+.flagbox { scroll-margin-top: 80px; }
+.flagbox > p { max-width: 78ch; font-size: 14px; line-height: 1.5; }
+.flagform { display: grid; gap: 14px; max-width: 720px; }
+.flagform textarea.control { height: auto; min-height: 84px; padding: 10px 14px; border-radius: 14px; resize: vertical; font: inherit; line-height: 1.45; }
+.flagbox > h3 { margin-top: 22px; }
+@media (max-width: 900px) { .filters.three { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 640px) { .filters.three { grid-template-columns: 1fr; } }

@@ -3,7 +3,8 @@
    `target` (a CSS selector for the element that holds the table). #}
 {# `push=false` is for a table inside another page that is fetched on its own (a
    drill-down): the address bar stays the page's, not the fragment's. #}
-{% macro head(headers, target, push=true) %}
+{# `extra` is the heading of one more column the page adds itself (a row's own action). #}
+{% macro head(headers, target, push=true, extra="") %}
 <thead>
   <tr>
     {% for h in headers %}
@@ -12,6 +13,7 @@
       {% else %}{{ h.label }}{% endif %}
     </th>
     {% endfor %}
+    {% if extra %}<th scope="col">{{ extra }}</th>{% endif %}
   </tr>
 </thead>
 {% endmacro %}
