@@ -40,7 +40,6 @@ BLANK = "—"  # an empty committee or purpose, as the table shows it
 identity = auth.require(auth.Role.MEMBER)
 can_edit = identity.can_write
 
-shell.environment_banner()
 auth.read_only_notice(identity)
 shell.page_header(
     "Transactions",

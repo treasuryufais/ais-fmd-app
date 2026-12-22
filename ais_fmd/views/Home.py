@@ -54,7 +54,6 @@ def _can_open(page: str) -> bool:
     return page == _HERE or _OPENABLE is None or page in _OPENABLE
 
 
-shell.environment_banner()
 
 bundle = repo.load_bundle()
 semesters = ordered_semesters(bundle.terms)

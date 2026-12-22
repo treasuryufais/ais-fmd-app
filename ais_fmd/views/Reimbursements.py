@@ -26,7 +26,6 @@ from ais_fmd.ui import shell
 identity = auth.require(auth.Role.MEMBER)
 is_treasurer = identity.can(auth.Role.TREASURER)
 
-shell.environment_banner()
 auth.read_only_notice(identity)
 shell.page_header(
     "Reimbursements",

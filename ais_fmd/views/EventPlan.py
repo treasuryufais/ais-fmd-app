@@ -71,7 +71,6 @@ scoped = identity.committee_scoped
 can_edit = identity.can_write or (scoped and not identity.read_only)
 TODAY = date.today()
 
-shell.environment_banner()
 
 OPEN_KEY = "event_plan_open"      # (mode, ref) to open on this run; tests set it directly
 INJECT_KEY = "event_plan_inject"  # a calendar trigger ('{"type": ...}|stamp'); tests set it directly

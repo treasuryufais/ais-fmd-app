@@ -17,7 +17,6 @@ from ais_fmd.ui import shell
 
 auth.require(auth.Role.TREASURER)
 
-shell.environment_banner()
 shell.page_header(
     "Data Quality",
     "Everything the integrity checks found, worst first.",

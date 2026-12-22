@@ -43,7 +43,6 @@ from ais_fmd.ui import flags as flag_ui
 
 identity = auth.require(auth.Role.OFFICER)
 
-shell.environment_banner()
 shell.page_header(
     "My Committee",
     "Your budget, where the money went, and how this term compares — for your "

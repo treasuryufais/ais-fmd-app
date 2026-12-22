@@ -16,7 +16,6 @@ from ais_fmd.ui import shell, theme
 
 auth.require(auth.Role.TREASURER)
 
-shell.environment_banner()
 shell.page_header(
     "Scenario Planner",
     "Model next term against what actually happened last term, rather than "

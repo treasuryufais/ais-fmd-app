@@ -51,7 +51,6 @@ can_add = can_edit or (identity.committee_scoped and not identity.read_only)
 scoped = identity.committee_scoped
 TODAY = date.today()
 
-shell.environment_banner()
 if scoped and identity.committee_id is None:
     shell.page_header("Events", "The club calendar, and what your committee's events cost.")
     shell.empty_state("No committee assigned to your account", " Ask the treasurer to add your email under Officer Access.")

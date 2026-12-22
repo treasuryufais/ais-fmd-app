@@ -118,6 +118,31 @@ def test_income_far_dates_and_linked_purchases_get_no_suggestion():
     assert ev.suggest_links(txns, EVENTS, links) == []
 
 
+def test_the_purchase_date_is_read_through_the_banks_padding():
+    """Wells Fargo pads this text with runs of spaces; one space only missed it (2026-12-22)."""
+    padded = "PURCHASE                                AUTHORIZED ON   10/30 PUBLIX #0123"
+    assert ev.spend_day(padded, date(2026, 11, 2)) == date(2026, 10, 30)
+    party = pd.DataFrame([{"event_id": 5, "event_date": "2026-10-31", "title": "Watch Party", "location": None,
+                           "committee_id": ev.MEMBERSHIP}])
+    [s] = ev.suggest_links(pd.DataFrame([_txn(20, "2026-11-02", padded, -29.5, ev.MEMBERSHIP)]), party, pd.DataFrame())
+    assert s.event_id == 5 and "1 day before" in s.reason.lower()
+
+
+def test_a_purchase_dated_after_an_event_is_not_offered_to_it():
+    """A posting lag excuses an undated charge, never one with its purchase date printed."""
+    event = pd.DataFrame([{"event_id": 6, "event_date": "2026-10-10", "title": "Barcade Tab", "location": None,
+                           "committee_id": ev.MEMBERSHIP}])
+
+    def offered(details, posted="2026-10-12"):
+        return ev.suggest_links(pd.DataFrame([_txn(21, posted, details, -20, ev.MEMBERSHIP)]), event, pd.DataFrame())
+
+    assert offered("PURCHASE AUTHORIZED ON 10/12 PUBLIX") == []
+    assert offered("PUBLIX")                                       # undated: may have posted late
+    assert offered("ZELLE TO DOE J REIMBURSE BARCADE", "2026-10-20")   # reimbursements come later
+    [late] = offered("PURCHASE AUTHORIZED ON 10/11 PUBLIX")        # past midnight: possible, but weak
+    assert late.confidence == ev.LOW
+
+
 def test_spend_day_reads_the_authorized_date_across_new_year():
     assert ev.spend_day("PURCHASE AUTHORIZED ON 12/31 X", date(2027, 1, 2)) == date(2026, 12, 31)
     assert ev.purchase_label("PURCHASE AUTHORIZED ON 08/18 PUBLIX GAINESVILLE FL S386230123 CARD 4417") == \

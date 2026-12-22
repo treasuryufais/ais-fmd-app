@@ -1,5 +1,5 @@
 """
-Page shell: header, banner, metrics, empty states.
+Page shell: header, metrics, empty states.
 
 FINDING (consistency). Every page in the original invented its own introduction,
 its own filter placement, and its own way of saying "no data". One shell means
@@ -63,24 +63,19 @@ def bootstrap(page_title: str = "UF AIS Financial Management") -> None:
     st.markdown(theme.app_css(), unsafe_allow_html=True)
 
 
-def environment_banner() -> None:
-    """Impossible to mistake the sandbox for the real system."""
+def environment_note() -> None:
+    """
+    Which database this site uses, as one quiet line.
+
+    Every page carried this as a banner until 2026-12-22. It now shows only on
+    Treasury, for the people who might need to check.
+    """
     from html import escape
 
     label = settings.environment_label()
-    # Only the real database gets the dark production bar.
-    css_class = "ais-banner ais-banner-prod" if label == "PRODUCTION" else "ais-banner"
-    # banner_text() opens with the label itself; drawing both read "SANDBOX — SANDBOX —".
-    text = settings.banner_text()
-    for prefix in (f"{label} — ", f"{label} - ", label):
-        if text.startswith(prefix):
-            text = text[len(prefix):]
-            break
-    st.markdown(
-        f'<div class="{css_class}" title="{escape(text, quote=True)}"><b>{label}</b>'
-        f'<span class="ais-banner-text">{escape(text)}</span></div>',
-        unsafe_allow_html=True,
-    )
+    # banner_text() opens with the label itself, and the label is drawn separately.
+    text = settings.banner_text().removeprefix(label).lstrip(" —-")
+    html(f'<div class="ais-env-note"><b>{label.title()} site.</b> {escape(text[:1].upper() + text[1:])}</div>')
 
 
 def page_header(title: str, subtitle: str = "") -> None:
@@ -112,7 +107,8 @@ def page_header(title: str, subtitle: str = "") -> None:
                 "View", labels, key=key, selection_mode="single", label_visibility="collapsed"
             )
     show_flash()
-    st.markdown('<hr class="ais-rule" />', unsafe_allow_html=True)
+    # Only spacing: the title already separates the header from the page.
+    st.markdown('<div class="ais-head-gap"></div>', unsafe_allow_html=True)
 
 
 def section_header(title: str, subtitle: str = "", *, anchor: str | None = None) -> None:

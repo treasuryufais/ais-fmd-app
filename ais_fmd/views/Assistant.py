@@ -22,7 +22,6 @@ from ais_fmd.ui import charts, shell, theme
 
 identity = auth.require(auth.Role.MEMBER)
 
-shell.environment_banner()
 shell.page_header(
     "Assistant",
     "Ask about the finances, or where something is in the app. Answers are computed "

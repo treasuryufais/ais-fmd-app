@@ -19,12 +19,12 @@ from ais_fmd.ui import charts, shell
 
 identity = auth.require(auth.Role.TREASURER)
 
-shell.environment_banner()
 auth.read_only_notice(identity)
 shell.page_header(
     "Treasury",
     "Allocate budgets, manage academic terms, and export the books.",
 )
+shell.environment_note()
 
 # Statement upload moved to Transactions → Import (ImportStatement.py).
 tab_budgets, tab_terms, tab_export = st.tabs(["Budgets", "Terms", "Export"])
