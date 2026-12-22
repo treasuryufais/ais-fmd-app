@@ -673,3 +673,19 @@ progress.neutral::-moz-progress-bar { background: var(--ink); }
 @media (max-width: 820px) {
   .pick.three { grid-template-columns: minmax(0, 1fr); gap: 10px; }
 }
+
+/* --- Help (the runbook) --------------------------------------------------------------- */
+.runbook { max-width: 760px; font-size: 15px; line-height: 1.65; }
+.runbook h2 { font-size: 18px; font-weight: 600; margin: 28px 0 10px; }
+.runbook h2:first-child { margin-top: 20px; }
+.runbook p { margin: 0 0 12px; }
+.runbook ol, .runbook ul { margin: 0 0 14px; padding-left: 22px; }
+.runbook li { margin-bottom: 8px; }
+.runbook code { font-size: .88em; background: color-mix(in srgb, var(--ink) 8%, transparent); padding: 1px 5px; border-radius: 5px; overflow-wrap: anywhere; }
+.runbook a { color: inherit; text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+.runbook .grid { margin: 0 0 8px; }
+.runbook .grid th[scope="row"] { font-weight: 500; white-space: normal; }
+/* Tabs stay on one line and scroll sideways on a phone. The rule under them is a
+   shadow, so the current tab's underline sits on it without spilling out of the box. */
+.tabs { overflow-x: auto; scrollbar-width: none; border-bottom: 0; box-shadow: inset 0 -1px 0 var(--grid); }
+.tabs a { white-space: nowrap; flex: none; margin-bottom: 0; }

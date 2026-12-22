@@ -124,7 +124,7 @@ Everything in `CLAUDE.md` applies. In particular:
 | Phase | State |
 |---|---|
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
-| 1. Read-only pages | Home, Dues, the Transactions list, My Committee, Alerts & Data Quality, Reconciliation (reading) and the Audit Log done 2026-12-21. Next: Runbook |
+| 1. Read-only pages | Done 2026-12-21: Home, Dues, the Transactions list, My Committee, Alerts & Data Quality, Reconciliation (reading), the Audit Log and Help (the runbook). Every part of those pages that writes is phase 2 |
 | 2 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -141,7 +141,7 @@ a page saying it is still in the Streamlit app.
 | Transactions (`TransactionsHub`: `ImportStatement` for the treasurer, `Transactions`, `ReviewQueue` for the treasurer) | Everyone but a VP | `/transactions/import`, `/transactions`, `/transactions/review` | All transactions: the list moved 2026-12-21, read-only. Compared with Streamlit as Treasurer on the sample data: the same rows in the same order, the same counts for each filter and search tried. Differences, all meant: see "Transactions" under the table. Saving the staged changes is phase 2. The other two: not moved |
 | Events (`EventsHub`: `Events` = Calendar, `EventPlan` = Plan, `EventCharges` = Charges; Plan and Charges for officers) | Everyone | `/events`, `/events/plan`, `/events/charges` | Plan: the prototype only (made-up history, in memory, never saved). Calendar and Charges: not moved |
 | Planner (`Planner`) | Treasurer | `/planner` | Not moved |
-| Assistant (`AssistantHub`: `Assistant`, `Runbook` = Help; a VP gets Assistant without Help) | Everyone | `/assistant`, `/assistant/help` | Not moved |
+| Assistant (`AssistantHub`: `Assistant`, `Runbook` = Help; a VP gets Assistant without Help) | Everyone | `/assistant`, `/assistant/help` | Help: moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer: the live figures and all four sections word for word, apart from the two additions listed under "Help" below the table. Assistant: not moved (phase 4), so until then the Assistant link opens Help for everyone but a VP. Not yet seen by Mason |
 | My Committee (`Officer`) | Officers | `/committee`, `/committee/report` | Moved 2026-12-21. Compared with Streamlit on the sample data as the Membership, Operations and Marketing VPs, the President, and the Treasurer picking Operations in Fall 2024 (an overspent term): every word and figure on the page agrees, and "See the numbers" row for row. A VP naming another committee is refused on the page and on the report, before anything is read. Differences, all meant: see "My Committee" under the table. Not yet seen by Mason |
 | A VP's own navigation (`nav.py`: `MyTransactions`, `MyPlan`) | VPs only | `/committee/transactions`, `/committee/plan` | Not moved |
 | Treasury (`Treasury`) | Treasurer | `/treasury` | Not moved |
@@ -212,6 +212,17 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
   searching "0" matched every row.
 - A blank is an empty cell, not the word "None". Long values wrap instead of running off the side.
 - The moment is shown to the second in the zone it was stored in, whichever form the database returns it in.
+
+### Help (the runbook): what differs from the Streamlit page
+
+- The section showing lives in the address: `/assistant/help?section=close`.
+- A page the text names is a link where the reader can open it (a Member gets Reconciliation and Alerts; a
+  treasurer gets Import, Review Queue, Data Quality and Treasury too). Elsewhere it stays words.
+- Reference has one more row ("This site": `web/`, its tests and `web/DEPLOY.md`) and one more sentence under
+  Secrets pointing at `web/DEPLOY.md` for this site's own names. The rest of the text is unchanged.
+- "Current mode" reads "Sandbox" on sample data and "FMD Staging, a copy of live" otherwise. The sandbox
+  database is named by its place in the project, never by a full path: every member can read this page.
+- The table of terms is plain (five rows; nothing to sort or filter).
 
 ### My Committee: what differs from the Streamlit page
 

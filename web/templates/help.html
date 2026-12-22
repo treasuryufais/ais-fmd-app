@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{# A page the text names: a link where this reader can open it, plain words where they cannot. #}
+{% macro to(place, words) %}{% if go[place] %}<a href="{{ go[place] }}">{{ words }}</a>{% else %}{{ words }}{% endif %}{% endmacro %}
+{% block title %}Runbook{% endblock %}
+{% block heading %}
+<h1>Runbook</h1>
+<p class="lede">How to operate this system, written for whoever inherits it.</p>
+{% endblock %}
+{% block body %}
+<h2 class="sectionhead small">Where things stand right now</h2>
+<div class="kpis">
+  {% for label, value in state %}
+  <div class="card"><div class="metric"><span class="metric-label">{{ label }}</span><span class="metric-value">{{ value }}</span></div></div>
+  {% endfor %}
+</div>
+<p class="caption small">{% if latest %}Most recent statement imported: <b>{{ latest.name }}</b> ({{ latest.rows }} rows) on {{ latest.when }}.{% else %}No statements imported yet.{% endif %}</p>
+<hr class="rule">
+
+<div id="help-body">
+<nav class="tabs" aria-label="Sections of the runbook">
+  {% for s in sections %}<a href="{{ s.href }}" hx-get="{{ s.href }}" hx-target="#help-body" hx-select="#help-body" hx-swap="outerHTML" hx-push-url="true" {% if s.current %}aria-current="page"{% endif %}>{{ s.label }}</a>{% endfor %}
+</nav>
+
+<article class="runbook">
+{% if section == "monthly" %}
+  <h2>The monthly routine</h2>
+  <p>Roughly 20 minutes if nothing is unusual.</p>
+  <p><b>1. Export the statements.</b> Wells Fargo checking as CSV; Venmo as CSV. Export the full statement period, not a filtered view — the importer rejects duplicates, so overlapping ranges are safe and gaps are not.</p>
+  <p><b>2. Import them.</b> {{ to("import", "Transactions → Import") }}. The parser validates the file's shape before reading it and will refuse a file whose layout it does not recognise, rather than importing nonsense. Read any warning it shows.</p>
+  <p><b>3. Record the statement balances.</b> {{ to("reconciliation", "Reconciliation") }} → Record a statement period. Take the opening and closing balance straight off the statement header. This is the step that catches a missing import, and it is the one most often skipped.</p>
+  <p><b>4. Work the review queue.</b> {{ to("review", "Review Queue") }}, largest amounts first. Leave "Remember this merchant" ticked — each correction teaches the merchant table, so the queue shrinks every month instead of regenerating at the same size.</p>
+  <p><b>5. Check alerts.</b> {{ to("alerts", "Alerts & Reports → Alerts") }}. Anything critical should be resolved or explained before you stop.</p>
+  <p><b>6. Attach receipts.</b> Reimbursements → Receipt coverage, for anything large that lacks one. Far easier now than at audit time.</p>
+
+{% elif section == "close" %}
+  <h2>Closing a term</h2>
+  <p>Do these in order. Locking is last because it makes the period read-only.</p>
+  <ol>
+    <li><b>Import every statement</b> covering the term. Check {{ to("reconciliation", "Reconciliation") }} shows no activity gaps.</li>
+    <li><b>Reconcile every period.</b> Every statement period should balance. An unexplained gap means a transaction is missing, not that the maths is wrong.</li>
+    <li><b>Clear the review queue</b> for that term, or accept what remains knowingly — uncategorized spending is excluded from budget-vs-actual, so committee figures understate reality while anything is outstanding.</li>
+    <li><b>Resolve outstanding reimbursements.</b> Approved-but-unpaid requests are money committed but not yet reflected.</li>
+    <li><b>Generate the board pack</b> ({{ to("pack", "Alerts & Reports → Board pack") }}) and file it.</li>
+    <li><b>Lock the term</b> ({{ to("treasury", "Treasury → Terms") }}). After this, transactions dated inside it cannot be edited or imported until someone reopens it — enforced in the data layer, so no page can bypass it.</li>
+  </ol>
+  {% if locked %}<p class="notice good">Currently closed: {{ locked | join(", ") }}.</p>{% else %}<p class="notice">No terms are closed yet.</p>{% endif %}
+
+{% elif section == "problems" %}
+  <h2>When something breaks</h2>
+  <p><b>A statement is rejected on import.</b> The bank changed its export layout. The error names which columns it could not identify. Open the CSV and check the header row against <code>ais_fmd/domain/parsers/wells_fargo.py</code>, which documents both layouts it accepts. This has happened before: the file that prompted the current parser had <code>DESCRIPTION</code> and <code>AMOUNT</code> in the opposite positions from what the old code assumed, and the old code imported every transaction as $0.00 without complaint.</p>
+  <p><b>Transactions import but the amounts look wrong.</b> Stop and do not categorize them. Check for $0.00 rows on the {{ to("quality", "Data Quality") }} page — a cluster of them is the fingerprint of a misread column. Delete the import and fix the parser before continuing.</p>
+  <p><b>A period will not reconcile.</b> The ledger and the bank disagree. In order of likelihood: a statement was never imported; a statement was imported twice under different filenames; the opening balance was typed wrong. The {{ to("reconciliation", "Reconciliation") }} page shows activity gaps, which point at the first case.</p>
+  <p><b>Everything is uncategorized after an import.</b> The rules did not fire. Most often this means the description format changed — the categorizer reads the purchase date out of the description, and if that pattern moves, the meeting-food rule stops matching.</p>
+  <p><b>The app will not start.</b> Check the Python version (3.13 is what it was built against) and that the venv is activated. <code>python -m pytest</code> will localise a real breakage quickly.</p>
+
+{% else %}
+  <h2>Where things live</h2>
+  <div class="grid plain">
+    <table>
+      <thead><tr><th scope="col">Thing</th><th scope="col">Where</th></tr></thead>
+      <tbody>
+        <tr><th scope="row" data-label="Thing">Categories, committee IDs, purposes</th><td class="wrap" data-label="Where"><span><code>ais_fmd/config/categories.py</code> — the only place they are defined</span></td></tr>
+        <tr><th scope="row" data-label="Thing">Categorization rules</th><td class="wrap" data-label="Where"><span><code>ais_fmd/domain/categorize/predicates.py</code></span></td></tr>
+        <tr><th scope="row" data-label="Thing">Statement parsers</th><td class="wrap" data-label="Where"><span><code>ais_fmd/domain/parsers/</code></span></td></tr>
+        <tr><th scope="row" data-label="Thing">Database schema (production)</th><td class="wrap" data-label="Where"><span><code>ais_fmd/data/schema_postgres.sql</code></span></td></tr>
+        <tr><th scope="row" data-label="Thing">Tests</th><td class="wrap" data-label="Where"><span><code>tests/</code> — run with <code>python -m pytest</code></span></td></tr>
+        <tr><th scope="row" data-label="Thing">This site</th><td class="wrap" data-label="Where"><span><code>web/</code> — its pages, its own tests in <code>web/tests/</code>, and how it is hosted in <code>web/DEPLOY.md</code></span></td></tr>
+        <tr><th scope="row" data-label="Thing">Current mode</th><td class="wrap" data-label="Where"><span><b>{% if sample %}Sandbox{% else %}FMD Staging, a copy of live{% endif %}</b></span></td></tr>
+        {% if sample %}<tr><th scope="row" data-label="Thing">Sandbox database</th><td class="wrap" data-label="Where"><span><code>{{ sandbox_file }}</code></span></td></tr>{% endif %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Secrets</h2>
+  <p>Nothing secret is stored in the repository, and the sandbox needs none.</p>
+  <p>For production, set as environment variables (never commit them):</p>
+  <ul>
+    <li><code>AIS_FMD_ENV=production</code> — the <em>only</em> value that leaves sandbox mode</li>
+    <li><code>SUPABASE_URL</code>, <code>SUPABASE_SERVICE_KEY</code> (the secret key; the publishable key is not used)</li>
+    <li><code>ANTHROPIC_API_KEY</code> — optional; the Claude key behind the spend review and the categorizer's model pass. Put it in its own Anthropic workspace with a spend limit and prepaid credit (no auto-reload). Absent = both passes stay off.</li>
+    <li><code>AIS_FMD_LLM_ENABLED=0</code> — the off switch for every model call, key or not</li>
+    <li><code>AIS_FMD_LLM_MONTHLY_CAP_USD</code> — the app's own monthly cap (default <code>2.00</code>), counted from the <code>llm_runs</code> ledger (migration 013)</li>
+  </ul>
+  <p>This site needs a few more of its own, for signing in. <code>web/DEPLOY.md</code> lists every name; no value is written down anywhere.</p>
+  <p>If a key is ever exposed, rotate it in the Supabase dashboard first and update the environment second.</p>
+
+  <h2>Decisions someone made on purpose</h2>
+  <p>Written down because they look like bugs otherwise:</p>
+  <ul>
+    <li><b>Two purpose mappings contradict the reference table</b> — "Professional Development" books to Consulting, "Food &amp; Drink" to Membership. The original behaviour was preserved so historical figures would not shift. {{ to("quality", "Data Quality") }} shows how many transactions each affects. Decide, then edit <code>PURPOSE_TO_COMMITTEE</code>.</li>
+    <li><b>Duplicate detection asks "do we already have this many of it"</b>, not "does this row exist" — so two genuine identical same-day purchases both import, while re-uploading a statement imports nothing.</li>
+    <li><b>Venmo and Zelle transfers never create merchant rules.</b> They are person-specific; learning them would make one useless rule per member.</li>
+    <li><b>Uncategorized dues still count</b> toward collection figures, so the total is not understated purely because nobody has worked the review queue.</li>
+  </ul>
+
+  {% if terms %}
+  <h2>Terms on record</h2>
+  <div class="grid plain">
+    <table>
+      <thead><tr><th scope="col">Term</th><th scope="col">Semester</th><th scope="col">Start</th><th scope="col">End</th><th scope="col">Status</th></tr></thead>
+      <tbody>
+        {% for t in terms %}
+        <tr><th scope="row" data-label="Term">{{ t.term }}</th><td data-label="Semester">{{ t.semester }}</td><td class="date" data-label="Start">{{ t.start }}</td><td class="date" data-label="End">{{ t.end }}</td><td data-label="Status">{% if t.status == "closed" %}<span class="pill muted">closed</span>{% else %}open{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+{% endif %}
+</article>
+</div>
+{% endblock %}
