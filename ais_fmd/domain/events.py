@@ -391,7 +391,10 @@ def _tokens(*texts: object) -> set[str]:
     return words
 
 
-AUTHORIZED_ON = re.compile(r"AUTHORIZED ON (\d{2})/(\d{2})", re.IGNORECASE)
+# `\s+`, not a space: Wells Fargo exports pad this with runs of spaces
+# ("PURCHASE      AUTHORIZED ON   10/30 PUBLIX"). A single space missed those,
+# and the purchase was dated by its posting day, up to four days late.
+AUTHORIZED_ON = re.compile(r"AUTHORIZED\s+ON\s+(\d{2})/(\d{2})", re.IGNORECASE)
 
 
 def spend_day(details: object, posted: date) -> date:
@@ -427,8 +430,16 @@ def _score(txn: dict, event: dict, committees: dict[int, str]) -> tuple[float, l
     details = str(txn.get("details") or "")
     is_reimbursement = "reimburse" in details.lower()
     gap = (txn["_day"] - event["_day"]).days  # negative: spent before the event
+    # The bank printed the purchase date, so there is no posting lag to allow
+    # for: money spent after an event didn't pay for it. One day after still
+    # counts, weakly, for a tab closed past midnight.
+    dated = AUTHORIZED_ON.search(details) is not None and not is_reimbursement
+    if dated and gap > 1:
+        return 0.0, []
     if gap == 0:
         score, when = 1.0, "same day"
+    elif dated and gap == 1:
+        score, when = 0.5, "1 day after"
     elif -1 <= gap <= 1:
         score, when = 0.8, f"{abs(gap)} day {'before' if gap < 0 else 'after'}"
     elif -6 <= gap <= 2:

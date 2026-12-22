@@ -587,7 +587,10 @@ def _charges_area() -> None:
                 st.session_state.pop(CLOSED_KEY, None)   # reopen the charge's dialog with that event picked
         elif kind == "drop":
             charge = full.charges.get(first)
-            if charge is None or second not in full.events or charge.event_id == second:
+            if charge is None or second not in full.events:
+                return
+            # Already there -- unless it is only suggested, when dropping it on that event accepts it.
+            if charge.event_id == second and charge.state != cl.SUGGESTED:
                 return
             _link(charge, second)
             return
