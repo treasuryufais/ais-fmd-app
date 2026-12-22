@@ -21,16 +21,16 @@
       <div class="tipbar">
         <span>Drag to move · click a day to add · + to add a suggestion</span>
         <button type="button" class="btn" {% if not v.can_undo %}disabled{% endif %}
-                hx-post="/plan/act" hx-vals='{"type": "undo"}' hx-include="#month" hx-target="#planner" hx-swap="outerHTML">
+                hx-post="/events/plan/act" hx-vals='{"type": "undo"}' hx-include="#month" hx-target="#planner" hx-swap="outerHTML">
           <span class="icon" aria-hidden="true" style="font-size:16px;vertical-align:-3px">undo</span> Undo last change</button>
       </div>
       <div class="legend"><span><i class="l-planned"></i>Planned</span><span><i class="l-suggested"></i>Suggested, not planned yet</span><span><i class="l-club"></i>Club calendar</span></div>
       <div class="monthnav">
         <button type="button" class="btn" {% if not v.prev %}disabled{% endif %} aria-label="Previous month"
-                hx-get="/plan/view?month={{ v.prev }}" hx-target="#planner" hx-swap="outerHTML">‹</button>
+                hx-get="/events/plan/view?month={{ v.prev }}" hx-target="#planner" hx-swap="outerHTML">‹</button>
         <h3>{{ v.month_name }}</h3>
         <button type="button" class="btn" {% if not v.next %}disabled{% endif %} aria-label="Next month"
-                hx-get="/plan/view?month={{ v.next }}" hx-target="#planner" hx-swap="outerHTML">›</button>
+                hx-get="/events/plan/view?month={{ v.next }}" hx-target="#planner" hx-swap="outerHTML">›</button>
       </div>
       <div class="pc-head" aria-hidden="true">{% for d in ["MON","TUE","WED","THU","FRI","SAT","SUN"] %}<span>{{ d }}</span>{% endfor %}</div>
       {% for week in v.weeks %}
@@ -43,7 +43,7 @@
             <span>{{ it.title }}{% if it.meta %}<small>{{ it.meta }}</small>{% endif %}</span>
             {% if it.state == 'suggested' %}
             <button type="button" class="plus" aria-label="Add {{ it.title }} to the plan"
-                    hx-post="/plan/act" hx-vals='{"type": "add", "key": "{{ it.key }}"}' hx-include="#month" hx-target="#planner" hx-swap="outerHTML">+</button>
+                    hx-post="/events/plan/act" hx-vals='{"type": "add", "key": "{{ it.key }}"}' hx-include="#month" hx-target="#planner" hx-swap="outerHTML">+</button>
             {% endif %}
           </div>
           {% endfor %}{% endif %}
@@ -60,7 +60,7 @@
         <table>
           {% for e in v.plan %}
           <tr><td>{{ e.when }}</td><td>{{ e.title }}</td><td class="num">{{ e.cost | money }}</td>
-            <td class="num"><button type="button" class="linkbtn" hx-post="/plan/act" hx-vals='{"type": "remove", "id": {{ e.id }}}' hx-include="#month" hx-target="#planner" hx-swap="outerHTML">Remove</button></td></tr>
+            <td class="num"><button type="button" class="linkbtn" hx-post="/events/plan/act" hx-vals='{"type": "remove", "id": {{ e.id }}}' hx-include="#month" hx-target="#planner" hx-swap="outerHTML">Remove</button></td></tr>
           {% endfor %}
         </table>
         {% else %}
@@ -73,14 +73,14 @@
       <h2>Suggestions · {{ v.suggestions | length }}</h2>
       <p>From {{ v.committee }}'s past four semesters. Each one is dated like the last times it was held.</p>
       <button type="button" class="btn" {% if not v.suggestions %}disabled{% endif %}
-              hx-post="/plan/act" hx-vals='{"type": "add_all"}' hx-include="#month" hx-target="#planner" hx-swap="outerHTML">Add all ({{ v.suggestions | length }} · {{ v.fits | money }})</button>
+              hx-post="/events/plan/act" hx-vals='{"type": "add_all"}' hx-include="#month" hx-target="#planner" hx-swap="outerHTML">Add all ({{ v.suggestions | length }} · {{ v.fits | money }})</button>
       <ul class="sugg">
         {% for s in v.suggestions %}
         <li>
           <b>{{ s.title }}</b>
           <span class="acts">
-            <button type="button" hx-post="/plan/act" hx-vals='{"type": "skip", "key": "{{ s.key }}"}' hx-include="#month" hx-target="#planner" hx-swap="outerHTML">Skip</button>
-            <button type="button" class="add" hx-post="/plan/act" hx-vals='{"type": "add", "key": "{{ s.key }}"}' hx-include="#month" hx-target="#planner" hx-swap="outerHTML">Add</button>
+            <button type="button" hx-post="/events/plan/act" hx-vals='{"type": "skip", "key": "{{ s.key }}"}' hx-include="#month" hx-target="#planner" hx-swap="outerHTML">Skip</button>
+            <button type="button" class="add" hx-post="/events/plan/act" hx-vals='{"type": "add", "key": "{{ s.key }}"}' hx-include="#month" hx-target="#planner" hx-swap="outerHTML">Add</button>
           </span>
           <span class="when">{{ s.date | long_date }} · {{ s.cost | money }} · about {{ s.people }} people</span>
           <span class="why">{{ s.reason }}</span>

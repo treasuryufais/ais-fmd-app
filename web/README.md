@@ -2,7 +2,7 @@
 
 The replacement for the Streamlit app. Plan, phases and the page-by-page parity table:
 [`docs/web-rewrite.md`](../docs/web-rewrite.md). Kickoff prompt for a Claude session:
-[`docs/web-rewrite-prompt.md`](../docs/web-rewrite-prompt.md).
+[`docs/web-rewrite-prompt.md`](../docs/web-rewrite-prompt.md). Hosting: [`DEPLOY.md`](DEPLOY.md).
 
 It imports `ais_fmd` (domain, config, data) from the repository root, so the money rules have one copy that
 both apps use.
@@ -12,24 +12,55 @@ both apps use.
 From the repository root:
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r web/requirements.txt
+python3 -m venv .venv && .venv/bin/pip install -r web/requirements-dev.txt
 .venv/bin/uvicorn app:app --app-dir web --port 8000 --reload --reload-dir web
 ```
 
-Then open http://localhost:8000 (Transactions) and http://localhost:8000/plan (Events > Plan).
+Then open http://localhost:8000. To put a page next to its Streamlit original on the same sample data, also
+`pip install -r requirements.txt` and run:
+
+```bash
+AIS_FMD_SANDBOX_DB=web/.sandbox/dev.db .venv/bin/python -m streamlit run app.py
+```
+
+## Test it
+
+```bash
+.venv/bin/python -m pytest web/tests
+```
+
+The tests use sample data in a temporary file and never read `web/.env`. CI runs them in their own job
+(`web` in `.github/workflows/tests.yml`), without Streamlit installed, as the site is deployed.
 
 ## Data
 
-- With no `web/.env`, it uses sample data in `web/.sandbox/dev.db`, created on first run.
+- With no `web/.env`, it uses sample data in `web/.sandbox/dev.db`, created on first run. The site is open, and
+  the profile menu (top right) switches between the President, the Treasurer and each VP.
 - To read FMD Staging, copy `.env.example` to `web/.env` and paste the staging secret key (Mason does this).
+  The site then asks for sign-in: set `TREASURY_PASSWORD` and `WEB_SESSION_SECRET` in the same file.
 - `data.py` refuses any other Supabase project, so a live key can never reach this site before cutover.
+
+## Who can open what
+
+- `nav.py` lists every page, its address and its minimum role, in the same shape as `PAGES` in the root
+  `app.py`. The shared `ais_fmd.nav.visible_pages` decides what each person sees.
+- Every route is gated by `identity.page(...)` or `identity.tab(...)`, which ask that same function. A page
+  outside someone's navigation answers 403, whatever address is typed.
+- A VP is limited to their own committee by `identity.lines_for`, on the server.
 
 ## What exists so far
 
-| Path | What | State |
-|---|---|---|
-| `app.py` | Routes and template filters | Transactions and Plan only |
-| `data.py` | Reads through `ais_fmd`, with the staging guard | Read-only |
-| `planner.py` | The semester planner's rules, on made-up history | In memory, never saved |
-| `templates/` | Pages and the partials HTMX swaps in | Matches today's look |
-| `static/fmd.css` | Today's design tokens and components | Copied from `ais_fmd/ui/theme.py` |
+| Path | What |
+|---|---|
+| `app.py` | The app: session cookie, routers, the sign-in and refusal handlers |
+| `boot.py` | Import path, `web/.env`, and the Streamlit stand-in. Imported first by everything |
+| `streamlit_standin.py` | What `import streamlit` means here, so shared modules load unchanged |
+| `identity.py` | The session, Google and password sign-in, the role and committee gates |
+| `nav.py` | Pages, hub tabs, routes, and which have been moved (`built`) |
+| `render.py` | Templates and what every page is handed |
+| `data.py` | Reads through `ais_fmd`, with the guard against the live database |
+| `routes/` | One module per page. `pending.py` serves every page not moved yet |
+| `planner.py` | The Events > Plan prototype, on made-up history, in memory |
+| `templates/`, `static/` | Pages, the partials HTMX swaps in, today's look, HTMX itself (2.0.4) |
+| `build.py`, `vercel.json` | The host's build step and settings (see `DEPLOY.md`) |
+| `tests/` | Test-client tests: navigation, every route per role, sign-in, the guards |

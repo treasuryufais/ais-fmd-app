@@ -1,0 +1,154 @@
+# Deploying the new site to Vercel
+
+For Mason. Everything here is a setting or the **name** of a secret. No value of any key or password belongs in
+this file, in a PR, or in a chat with Claude. You paste those yourself.
+
+Nothing in this file has been run yet: there is no Vercel account. The first deploy is the test, and
+"[What has not been checked](#what-has-not-been-checked)" lists what to watch for.
+
+## What was checked on Vercel's site (2026-12-21)
+
+| Question | Answer on the Hobby plan | Fits? |
+|---|---|---|
+| Python versions | 3.12 (default), 3.13, 3.14, 3.15. Chosen by `web/.python-version` (3.13) | Yes |
+| FastAPI | Detected from `fastapi` in `requirements.txt`; the entry point is `app` in `app.py` at the project root | Yes, with Root Directory `web` |
+| Bundle size | 500 MB uncompressed for Python | Yes. `web/requirements.txt` leaves Streamlit out to stay far under it |
+| Time per request | 300 seconds | Yes |
+| Memory | 2 GB, 1 vCPU | Yes |
+| Request and response size | 4.5 MB each | Yes. A statement upload is well under 1 MB; tables are paged |
+| Included use per month | 1,000,000 function calls, 4 CPU-hours, 100 GB transfer | Yes, for about ten officers |
+| Deployments | 100 a day, one building at a time | Yes |
+| Environment variables | Set per environment (Production, Preview), and per branch within Preview | Yes: staging keys go on Preview only |
+| **Connecting the GitHub repository** | **Not possible.** Hobby cannot connect a repository owned by a GitHub organization, and `treasuryufais` is one | **No. See below** |
+| Who can open a preview | New projects have Vercel Authentication on: only your own Vercel login can open a preview address | Fine for your look. It has to change before two VPs try it (cutover list) |
+
+Sources: vercel.com/docs/functions/runtimes/python, /docs/frameworks/backend/fastapi,
+/docs/functions/limitations, /docs/plans/hobby, /docs/limits, /docs/builds/configure-a-build,
+/docs/deployment-protection, /docs/environment-variables, /docs/git/external-pipelines.
+
+### The repository cannot be connected, so GitHub deploys it instead
+
+Vercel's limits page: a Hobby project cannot be connected to a Git repository owned by a Git organization.
+The three ways round it:
+
+1. **Deploy from GitHub Actions with a Vercel token (what this file sets up).** Free. A push to `web` runs
+   `.github/workflows/web-preview.yml`, which uploads the repository and has Vercel build a preview. Vercel
+   documents deploying from GitHub Actions without a Git connection. The cost is three more secrets in GitHub,
+   and that the preview address is read from the workflow's summary instead of appearing on the PR.
+2. Move the repository to a personal GitHub account. Free, but it changes the repository's address for
+   Streamlit Community Cloud and everyone's clones.
+3. Pay for a Vercel Pro team, which can connect organization repositories. (Its price was not checked.)
+
+If you would rather have 2 or 3, say so and the workflow goes away.
+
+## What you do, once
+
+### 1. The account and the project
+
+1. Create the Vercel account with the treasury Google account, on the Hobby plan.
+2. Add New > Project. Do not import from GitHub (it will refuse the organization). Create an empty project
+   instead: the simplest way is the CLI on your own machine, from the repository root:
+
+   ```bash
+   npx vercel@latest link
+   ```
+
+   Answer: your account as the scope, "link to existing project?" no, name `ais-fmd`, directory `./`.
+   This writes `.vercel/project.json` (git ignores it). It holds two IDs you need in step 3.
+3. In the project's Settings:
+
+   | Where | Setting | Value |
+   |---|---|---|
+   | Build and Deployment | Root Directory | `web` |
+   | Build and Deployment | Include files outside the root directory in the Build Step | On (the default) |
+   | Build and Deployment | Framework Preset | FastAPI (or "Other" if it is not offered; `web/vercel.json` carries the rest) |
+   | Build and Deployment | Build Command, Output Directory, Install Command | Leave empty. `web/vercel.json` sets the build command |
+   | Environment Variables | Enable access to System Environment Variables | On. The site uses `VERCEL` to mark its cookie HTTPS-only |
+   | Deployment Protection | Vercel Authentication | Leave on (Standard Protection) for now |
+
+### 2. Environment variables on Vercel
+
+Settings > Environment Variables. Tick **Preview only** for every one of these. Production gets none until
+cutover; with none, the production address shows a "not configured" page and reads no data.
+
+| Name | What it is | Secret? |
+|---|---|---|
+| `AIS_FMD_ENV` | The word `production`. It means "use Supabase, require sign-in", not "live" | No |
+| `SUPABASE_URL` | FMD Staging's URL, the one already in `web/.env.example`. The site refuses to start on any other project | No |
+| `SUPABASE_SERVICE_KEY` | FMD Staging's secret key (Supabase > FMD Staging > Project Settings > API Keys) | **Yes** |
+| `WEB_SESSION_SECRET` | Signs the sign-in cookie. Any random text of 32 characters or more, made by you (below) | **Yes** |
+| `TREASURY_PASSWORD` | The password for the treasury sign-in on this site. Choose a new one; do not reuse the live app's | **Yes** |
+| `TREASURY_OPERATOR_EMAIL` | Optional. The name written in the audit log for password sign-ins. Defaults to `treasurer` | No |
+| `AIS_FMD_LLM_ENABLED` | `0`. The model stays off on staging | No |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Later, for Google sign-in (step 5). Without them the site offers the password only | Secret: **yes** for the second |
+
+Mark the secret ones "Sensitive" when adding them. To make a cookie secret, run this yourself and paste the
+output straight into Vercel:
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+FMD Staging is a copy of live, with real names and amounts. The preview is only as private as its sign-in, so
+`TREASURY_PASSWORD` should be long.
+
+### 3. Secrets on GitHub
+
+Repository > Settings > Secrets and variables > Actions.
+
+| Kind | Name | Where the value comes from |
+|---|---|---|
+| Secret | `VERCEL_TOKEN` | Vercel > Account Settings > Tokens > Create. Scope it to your account; give it an expiry |
+| Secret | `VERCEL_ORG_ID` | `orgId` in `.vercel/project.json` from step 1 |
+| Secret | `VERCEL_PROJECT_ID` | `projectId` in the same file |
+| Variable | `VERCEL_PREVIEW` | The word `on`. This is the switch: until it is set, the workflow does nothing |
+
+### 4. The first deploy
+
+Actions > "web preview" > Run workflow, on branch `web`. The preview's address is in the run's summary.
+
+Vercel treats the very first deployment of a new project as production, whatever is asked for. That is harmless
+here: production has no variables, so that first address shows "This site is not configured yet". Run the
+workflow a second time and you get a real preview, which reads FMD Staging and asks you to sign in.
+
+Then tell Claude: "the Vercel preview is up", and whether the page loaded. Claude does not need the address,
+the token or any value.
+
+### 5. Google sign-in on the preview (can wait)
+
+Google only sends people back to addresses listed in the OAuth client, and a preview address changes with
+every deploy. So this waits for a stable address: either a domain you add in Vercel, or the production address
+at cutover. Then, in the FMD1 Google Cloud project's OAuth client, add the redirect URI
+`https://<that address>/auth/google/callback`, and add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` on Vercel.
+Until then the preview signs in with the treasury password.
+
+## When Claude needs you
+
+- **Now:** nothing. The site is being built locally on sample data.
+- **`web/.env`:** whenever you want the local site on FMD Staging instead of sample data. Copy
+  `web/.env.example`, paste the staging key, restart the server.
+- **This file, steps 1 to 4:** any time. It is not blocking the page-by-page work. It is needed before you can
+  look at pages without running anything, and before phase 5's check on staging.
+
+## What has not been checked
+
+No account existed, so none of this has run. In order of how likely it is to need a fix:
+
+1. **Whether the bundle includes `ais_fmd`.** The package lives outside `web/`. `web/build.py` copies it in
+   during the build, and `vercel.json` runs that as the build command. Vercel's docs do not say whether a build
+   command runs for the FastAPI preset. If the first preview fails with `No module named 'ais_fmd'`, send Claude
+   that line; the fallback is a `pyproject.toml` build script, which the docs do describe.
+2. **Whether the CLI upload from the repository root honours Root Directory `web`.** The docs say to run the
+   CLI from the repository root for this layout but do not spell out the upload.
+3. **The "FastAPI" framework preset's exact name** in the dashboard.
+4. **Whether the Hobby plan's terms allow a student organization's internal tool.** The plan and fair-use pages
+   do not say; the terms of service were not read. Worth a look before relying on it at cutover.
+
+## What the site does to stay safe on the host
+
+- `web/data.py` refuses to start on any Supabase project but FMD Staging, and refuses live by name.
+- With no variables (production before cutover, or a preview with a missing one), it resolves to sample mode,
+  and sample mode is refused on any host: nobody is handed a Treasurer session by a missing setting.
+- With no `WEB_SESSION_SECRET` or no `TREASURY_PASSWORD`, sign-in says "not configured" and lets nobody in.
+- Ten wrong passwords from one address lock that address out for 15 minutes.
+- The sign-in cookie is signed, HTTPS-only on the host, and expires after 12 hours.

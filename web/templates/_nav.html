@@ -1,6 +1,55 @@
-<nav class="topbar" aria-label="Main">
-  {% for icon, label in [("home","Home"),("groups","Dues"),("table_rows","Transactions"),("calendar_month","Events"),("insights","Planner"),("smart_toy","Assistant"),("badge","My Committee"),("account_balance","Treasury")] %}
-  <a href="{{ {'Transactions': '/', 'Events': '/plan'}.get(label, '#') }}" {% if label == active %}aria-current="page"{% endif %}><span class="icon" aria-hidden="true">{{ icon }}</span>{{ label }}</a>
-  {% endfor %}
-  <span class="user"><span class="icon" aria-hidden="true">account_circle</span>Treasurer<span class="icon" aria-hidden="true">expand_more</span></span>
-</nav>
+<header class="topbar">
+  <nav class="pills" aria-label="Main">
+    {% for item in nav_primary %}
+    <a href="{{ item.href }}" {% if item.current %}aria-current="page"{% endif %}><span class="icon" aria-hidden="true">{{ item.icon }}</span>{{ item.title }}</a>
+    {% endfor %}
+  </nav>
+
+  <details class="profile">
+    <summary aria-label="Profile menu, signed in as {{ me_label }}">
+      <span class="icon" aria-hidden="true">account_circle</span>{{ me_label }}<span class="icon chev" aria-hidden="true">expand_more</span>
+    </summary>
+    <div class="menu">
+      <div class="who"><b title="{{ me.email }}">{{ me.email }}</b><span>{{ me_label }}{% if me_committee %} · {{ me_committee }}{% endif %}</span></div>
+
+      {% if nav_profile %}
+      <hr>
+      {% for item in nav_profile %}
+      <a class="menulink" href="{{ item.href }}" {% if item.current %}aria-current="page"{% endif %}><span class="icon" aria-hidden="true">{{ item.icon }}</span>{{ item.title }}</a>
+      {% endfor %}
+      {% endif %}
+
+      <hr>
+      <form method="post" action="/profile/appearance" class="segmented" role="group" aria-label="Appearance">
+        <span class="label" title="System follows your device.">Appearance</span>
+        <div>
+          {% for value, label in [("system", "System"), ("light", "Light"), ("dark", "Dark")] %}
+          <button type="submit" name="appearance" value="{{ value }}" {% if appearance == value %}aria-pressed="true"{% else %}aria-pressed="false"{% endif %}>{{ label }}</button>
+          {% endfor %}
+        </div>
+      </form>
+
+      {% if open_mode %}
+      <hr>
+      <form method="post" action="/profile/as">
+        <label class="field"><span title="Sample site only. On the real site this comes from Google sign-in and Officer Access.">Signed in as</span>
+          <select class="control" name="person" onchange="this.form.submit()">
+            {% if not person %}<option value="" selected>Someone else</option>{% endif %}
+            {% for name in people %}<option {% if name == person %}selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+        </label>
+        <noscript><button class="btn" type="submit">Switch</button></noscript>
+      </form>
+      <form method="post" action="/profile/reseed">
+        <button class="btn wide" type="submit" title="Wipes and regenerates the local sample database. Nothing outside this folder is touched.">
+          <span class="icon" aria-hidden="true">restart_alt</span>Reset &amp; reseed data</button>
+      </form>
+      {% else %}
+      <hr>
+      <form method="post" action="/logout">
+        <button class="btn wide" type="submit"><span class="icon" aria-hidden="true">logout</span>Sign out</button>
+      </form>
+      {% endif %}
+    </div>
+  </details>
+</header>

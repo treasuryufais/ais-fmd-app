@@ -55,6 +55,11 @@ Why the same repository and not a new one or a fork:
   (decided 2026-12-21). Branch previews read FMD Staging. The production environment gets no database secrets
   until cutover. Phase 0 confirms on Vercel's site that the current Python limits still fit, and writes
   `web/DEPLOY.md`: the settings and the names of the secrets Mason pastes, never their values.
+  Checked 2026-12-21: the limits fit, but Hobby cannot connect a repository owned by a GitHub organization,
+  which this one is. So previews are deployed from GitHub Actions (`.github/workflows/web-preview.yml`, off
+  until Mason sets it up); `web/DEPLOY.md` has the steps and the alternatives.
+- The new site runs without Streamlit installed. `ais_fmd/auth.py` and `ais_fmd/data/repositories.py` import
+  it at the top, so `web/streamlit_standin.py` stands in for that import and both are used unchanged.
 
 ## How the work is run (decided 2026-12-21)
 
@@ -112,22 +117,36 @@ Everything in `CLAUDE.md` applies. In particular:
 - [ ] Switch the link the officers use. Keep aisfmd.streamlit.app running, read-only if possible, for two weeks.
 - [ ] Retire the Streamlit apps and delete `app.py`, `ais_fmd/views`, `ais_fmd/ui` and `.streamlit/`.
 
+## Where it stands
+
+| Phase | State |
+|---|---|
+| 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
+| 1. Read-only pages | Next: Home |
+| 2 to 8 | Not started |
+
+Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
+
 ## Parity table
+
+Every route below exists and is gated for the right roles since phase 0. "Not moved" means the address shows
+a page saying it is still in the Streamlit app.
 
 | Streamlit page (tabs inside it) | Who sees it | New route | Status |
 |---|---|---|---|
-| Home (`Home.py`; the old `Dashboard.py` merged into it) | Everyone | `/` | |
-| Dues (`DuesHub`: `Dues`, `Roster`) | Everyone | `/dues` | |
-| Transactions (`TransactionsHub`: `ImportStatement` for the treasurer, `Transactions`, `ReviewQueue` for the treasurer) | Everyone | `/transactions` | |
-| Events (`EventsHub`: `Events` = Calendar, `EventPlan` = Plan, `EventCharges` = Charges) | Everyone | `/events` | |
-| Planner (`Planner`) | Treasurer | `/planner` | |
-| Assistant (`AssistantHub`: `Assistant`, `Runbook` = Help) | Everyone | `/assistant` | |
-| My Committee (`Officer`) | Officers | `/committee` | |
-| A VP's own navigation (`nav.py`: `MyTransactions`, `MyPlan`) | Officers | `/committee/transactions`, `/committee/plan` | |
-| Treasury (`Treasury`) | Treasurer | `/treasury` | |
-| Alerts & Data Quality (`AlertsHub`: `DataQuality`, `Reports`), from the profile menu | Everyone | `/alerts` | |
-| Reconciliation (`Reconciliation`), from the profile menu | Everyone | `/reconciliation` | |
-| Settings (`SettingsHub`: `OfficerAccess`, `AuditLog`), from the profile menu | Treasurer | `/settings` | |
+| Home (`Home.py`; the old `Dashboard.py` merged into it) | Everyone but a VP, who lands on My Committee | `/` | Not moved |
+| Dues (`DuesHub`: `Dues`, `Roster` for the treasurer) | Everyone but a VP | `/dues`, `/dues/roster` | Not moved |
+| Transactions (`TransactionsHub`: `ImportStatement` for the treasurer, `Transactions`, `ReviewQueue` for the treasurer) | Everyone but a VP | `/transactions/import`, `/transactions`, `/transactions/review` | All transactions: the list, its filters and paging are moved from the prototype, read-only, with a phone layout; sorting, totals and a full comparison with Streamlit are phase 1; saving is phase 2. The other two: not moved |
+| Events (`EventsHub`: `Events` = Calendar, `EventPlan` = Plan, `EventCharges` = Charges; Plan and Charges for officers) | Everyone | `/events`, `/events/plan`, `/events/charges` | Plan: the prototype only (made-up history, in memory, never saved). Calendar and Charges: not moved |
+| Planner (`Planner`) | Treasurer | `/planner` | Not moved |
+| Assistant (`AssistantHub`: `Assistant`, `Runbook` = Help; a VP gets Assistant without Help) | Everyone | `/assistant`, `/assistant/help` | Not moved |
+| My Committee (`Officer`) | Officers | `/committee` | Not moved. A VP naming another committee (`?committee=`) is already refused |
+| A VP's own navigation (`nav.py`: `MyTransactions`, `MyPlan`) | VPs only | `/committee/transactions`, `/committee/plan` | Not moved |
+| Treasury (`Treasury`) | Treasurer | `/treasury` | Not moved |
+| Alerts & Data Quality (`AlertsHub`: `Reports`, `DataQuality` for the treasurer), from the profile menu | Everyone but a VP | `/alerts`, `/alerts/data-quality` | Not moved |
+| Reconciliation (`Reconciliation`), from the profile menu | Everyone but a VP | `/reconciliation` | Not moved |
+| Settings (`SettingsHub`: `OfficerAccess`, `AuditLog`), from the profile menu | Treasurer | `/settings`, `/settings/audit` | Not moved |
+| Sign-in, the profile menu, navigation (`auth.login_gate`, `shell.profile_menu`, `nav.py`) | Everyone | `/login`, `/logout`, `/auth/google`, `/profile/*` | Moved: Google and the treasury password, sign out, appearance, the sample site's person switcher and reseed. Google is tested with a stand-in for Google; a real sign-in waits for the host |
 | Reimbursements (`Reimbursements`) | Deferred in the MVP, not in the menu | | |
 
 `app.py` and `ais_fmd/nav.py` decide which pages each role sees. Read them before building navigation.

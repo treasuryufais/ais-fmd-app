@@ -5,35 +5,20 @@ The money logic (folding retired lines,
 semesters, readable merchant names, event matching) is the app's own Python,
 imported unchanged from `ais_fmd`. Only the screens are new.
 
-Read-only by construction: nothing here calls a write method. And it refuses to
-start against anything but the sample data or the FMD Staging copy, so a stray
-live key can never reach it.
+Read-only so far: nothing here calls a write method. And it refuses to start
+against anything but the sample data or the FMD Staging copy, so a stray live key
+can never reach it.
 """
 
 from __future__ import annotations
 
-import os
-import sys
 import time
 from dataclasses import dataclass
-from pathlib import Path
+from functools import lru_cache
 
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
-# FMD Staging: the keys come from web/.env (copied from .env.example and
-# never committed). Without that file, the site shows the sample data.
-_env_file = ROOT / "web" / ".env"
-if _env_file.exists():
-    for _line in _env_file.read_text().splitlines():
-        _name, _sep, _value = _line.partition("=")
-        if _sep and _name.strip() and not _name.lstrip().startswith("#") and _value.strip():
-            os.environ.setdefault(_name.strip(), _value.strip().strip('"'))
-
-# Sample mode keeps its own SQLite file so the real sandbox database is untouched.
-os.environ.setdefault("AIS_FMD_SANDBOX_DB", str(ROOT / "web" / ".sandbox" / "dev.db"))
+import boot  # noqa: F401  (import path, web/.env, the Streamlit stand-in)
 
 from ais_fmd import settings  # noqa: E402
 from ais_fmd.config.categories import COMMITTEES, PURPOSES, committee_label, current_committee_id  # noqa: E402
@@ -61,16 +46,40 @@ def _guard() -> str:
 SOURCE = _guard()
 
 
-def _backend():
-    backend = get_backend()
-    if SOURCE == "sample" and backend.fetch_transactions().empty:
+@lru_cache(maxsize=1)
+def backend():
+    """
+    The database, opened on first use rather than at import.
+
+    Sample mode writes a SQLite file, which a read-only host cannot do. There the
+    request is refused before it gets here (identity.current), so importing this
+    module must not touch the disk.
+    """
+    found = get_backend()
+    if SOURCE == "sample" and found.fetch_transactions().empty:
         from ais_fmd.data.seed import seed
 
-        seed(backend)
-    return backend
+        seed(found)
+    return found
 
 
-BACKEND = _backend()
+def reseed() -> dict:
+    """Sample mode only: wipe and regenerate the local SQLite file."""
+    if SOURCE != "sample":
+        raise RuntimeError("Only the sample data can be reseeded.")
+    from ais_fmd.data.seed import seed
+
+    summary = seed(backend())
+    forget()
+    return summary
+
+
+def forget() -> None:
+    """Drop the snapshot, so the next page reads the database again."""
+    global _cache
+    _cache = None
+
+
 COMMITTEE_NAMES = {c.id: c.name for c in COMMITTEES}
 
 
@@ -91,14 +100,15 @@ def snapshot(max_age: float = 120) -> Snapshot:
     """Everything the page reads, cached for two minutes like the app's own cache."""
     global _cache
     if _cache is None or time.time() - _cache.loaded > max_age:
-        terms = BACKEND.fetch_terms()
-        tagged = attach_semester(fold_transactions(BACKEND.fetch_transactions()), terms)
+        db = backend()
+        terms = db.fetch_terms()
+        tagged = attach_semester(fold_transactions(db.fetch_transactions()), terms)
         _cache = Snapshot(
             transactions=tagged,
             semesters=ordered_semesters(terms),
-            events=BACKEND.fetch_events(),
-            links=BACKEND.fetch_event_links(),
-            committees=BACKEND.fetch_committees(),
+            events=db.fetch_events(),
+            links=db.fetch_event_links(),
+            committees=db.fetch_committees(),
             loaded=time.time(),
         )
     return _cache

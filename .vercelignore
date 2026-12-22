@@ -1,0 +1,14 @@
+# What a deployment of the new site (web/) does not need uploaded. The CLI also
+# leaves out everything .gitignore names, so secrets and exports never go up.
+/tests
+/docs
+/supabase
+/scripts
+/.streamlit
+/.claude
+/.github
+/sandbox_data
+/web/tests
+/web/.sandbox
+/app.py
+/Pipfile

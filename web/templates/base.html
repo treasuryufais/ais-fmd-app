@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"{% if appearance != "system" %} data-theme="{{ appearance }}"{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block title %}{{ active.title if active else "" }}{% endblock %} · UF AIS Financial Management</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0,0&display=block" rel="stylesheet">
+  <link href="{{ static('fmd.css') }}" rel="stylesheet">
+  <script src="{{ static('htmx.min.js') }}"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+  {% if me %}{% include "_nav.html" %}{% endif %}
+
+  <main class="page" id="main">
+    {% block envpill %}<span class="envpill"><b>NEW SITE</b><span>In progress · {{ source_note }}</span></span>{% endblock %}
+    {% block heading %}{% endblock %}
+    {% if tabs %}
+    <nav class="subtabs" aria-label="{{ active.title }} views">
+      {% for t in tabs %}<a href="{{ t.href }}" {% if t.current %}aria-current="page"{% endif %}>{{ t.label }}</a>{% endfor %}
+    </nav>
+    {% endif %}
+    {% block rule %}<hr class="rule">{% endblock %}
+    {% block body %}{% endblock %}
+  </main>
+  {% block after %}{% endblock %}
+  <script>
+    // On a narrow screen the pills scroll; bring the current one into view.
+    document.querySelectorAll(".pills [aria-current], .subtabs [aria-current]").forEach((el) => {
+      const row = el.parentElement;
+      row.scrollLeft = el.offsetLeft - row.offsetLeft - (row.clientWidth - el.offsetWidth) / 2;
+    });
+    // The profile menu closes on Escape or a click anywhere else.
+    (() => {
+      const menu = document.querySelector("details.profile");
+      if (!menu) return;
+      document.addEventListener("click", (e) => { if (menu.open && !menu.contains(e.target)) menu.open = false; });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && menu.open) { menu.open = false; menu.querySelector("summary").focus(); }
+      });
+    })();
+  </script>
+</body>
+</html>

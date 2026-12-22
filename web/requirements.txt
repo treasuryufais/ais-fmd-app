@@ -1,6 +1,19 @@
-# The new site: the app's own requirements (ais_fmd), plus the web server.
--r ../requirements.txt
+# What the new site needs to run, and all the host installs. Streamlit is
+# deliberately absent: the shared modules that import it get web/streamlit_standin.py
+# instead, which keeps the deployed bundle small.
+#
+# Local work and CI use requirements-dev.txt, which includes this file.
 fastapi>=0.115
-uvicorn[standard]>=0.30
 jinja2>=3.1
 python-multipart>=0.0.9
+# Signs the session cookie (starlette.middleware.sessions).
+itsdangerous>=2.1
+# ais_fmd's own needs, at the floors the root requirements.txt explains.
+pandas>=2.3
+openpyxl>=3.1.5
+# Google sign-in. Authlib's Starlette client imports httpx without depending on it.
+Authlib>=1.3.2
+httpx>=0.27
+# FMD Staging. Installing it does not reach anything by itself: AIS_FMD_ENV must be
+# "production" and web/data.py refuses every project but the staging one.
+supabase>=2.15

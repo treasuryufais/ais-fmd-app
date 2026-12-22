@@ -1,34 +1,20 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>UF AIS Financial Management · Plan</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0,0&display=block" rel="stylesheet">
-  <link href="/static/fmd.css" rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js"></script>
-</head>
-<body>
-  {% set active = "Events" %}{% include "_nav.html" %}
-  <main class="page">
-    <span class="envpill"><b>NEW SITE</b>In progress · sample history and costs. The plan lives in memory and is never saved.</span>
-    <h1>Plan</h1>
-    <p class="lede">Plan a committee's events from what it did before. Suggestions stay dashed until added.</p>
-    <div class="subtabs">
-      <a href="#">Calendar</a><a href="/plan" aria-current="page">Plan</a><a href="#">Charges</a>
-    </div>
-    <hr class="rule">
+{% extends "base.html" %}
+{% block title %}Plan{% endblock %}
+{% block envpill %}<span class="envpill"><b>NEW SITE</b><span>In progress · sample history and costs. The plan lives in memory and is never saved.</span></span>{% endblock %}
+{% block heading %}
+<h1>Plan</h1>
+<p class="lede">Plan a committee's events from what it did before. Suggestions stay dashed until added.</p>
+{% endblock %}
+{% block body %}
     <div class="filters" style="grid-template-columns: 1fr 1fr 2fr;">
       <label class="field"><span>Semester to plan</span><select class="control" disabled><option>{{ v.semester }}</option></select></label>
       <label class="field"><span>Committee</span><select class="control" disabled><option>{{ v.committee }}</option></select></label>
     </div>
     {% include "_planner.html" %}
-  </main>
-
+{% endblock %}
+{% block after %}
   <dialog class="addevent" id="adddialog" aria-labelledby="addtitle">
-    <form hx-post="/plan/act" hx-target="#planner" hx-swap="outerHTML" hx-include="#month"
+    <form hx-post="/events/plan/act" hx-target="#planner" hx-swap="outerHTML" hx-include="#month"
           hx-on::after-request="this.closest('dialog').close(); this.reset()">
       <h2 id="addtitle">Add an event</h2>
       <input type="hidden" name="type" value="new">
@@ -63,7 +49,7 @@
     const day = e.target.closest(".pc-day:not(.out)");
     if (!day) return;
     e.preventDefault();
-    htmx.ajax("POST", "/plan/act", {
+    htmx.ajax("POST", "/events/plan/act", {
       target: "#planner", swap: "outerHTML",
       values: { type: "move", ref: e.dataTransfer.getData("text/plain"), date: day.dataset.date, month: document.getElementById("month").value },
     });
@@ -76,5 +62,4 @@
     document.getElementById("adddialog").showModal();
   });
 </script>
-</body>
-</html>
+{% endblock %}

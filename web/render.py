@@ -1,0 +1,113 @@
+"""
+Templates, their filters, and what every page is handed: who is signed in, their
+navigation, the hub tabs, and which data this is.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+from fastapi import Request
+from fastapi.templating import Jinja2Templates
+
+import boot  # noqa: F401
+import data
+import identity as who
+import nav
+from ais_fmd.config.categories import committee_name
+
+WEB = Path(__file__).parent
+APPEARANCES = ("system", "light", "dark")
+APPEARANCE_COOKIE = "fmd_appearance"
+
+
+def money(value: float, signed: bool = False) -> str:
+    text = f"${abs(value):,.2f}"
+    if signed and value:
+        return ("+" if value > 0 else "−") + text
+    return text
+
+
+def short_date(iso: str) -> str:
+    d = date.fromisoformat(iso)
+    return f"{d:%b} {d.day}"
+
+
+def long_date(iso: str) -> str:
+    d = date.fromisoformat(iso)
+    return f"{d:%A, %B} {d.day}, {d.year}"
+
+
+def by_month(rows: list[dict]) -> list[tuple[str, list[dict]]]:
+    """Rows grouped by month, newest first, keeping the order they arrived in."""
+    groups: dict[str, list[dict]] = {}
+    for row in rows:
+        groups.setdefault(row["month"], []).append(row)
+    return list(groups.items())
+
+
+def _static(name: str) -> str:
+    """A static file's address, changing whenever the file does, so browsers refetch it."""
+    try:
+        stamp = int((WEB / "static" / name).stat().st_mtime)
+    except OSError:
+        stamp = 0
+    return f"/static/{name}?v={stamp}"
+
+
+def _common(request: Request) -> dict:
+    """Added to every template. Works with nobody signed in (the sign-in page)."""
+    me = getattr(request.state, "identity", None)
+    active = getattr(request.state, "page", None)
+    active_tab = getattr(request.state, "tab", None)
+    appearance = request.cookies.get(APPEARANCE_COOKIE, "system")
+    context = {
+        "me": me,
+        "source": data.SOURCE,
+        "source_note": "FMD Staging, a copy of live" if data.SOURCE == "staging" else "sample data",
+        "open_mode": who.open_mode(),
+        "appearance": appearance if appearance in APPEARANCES else "system",
+        "static": _static,
+        "active": active,
+        "path": request.url.path,
+    }
+    if me is None:
+        return context
+
+    visible = nav.visible(me)
+
+    def links(pages):
+        return [
+            {"title": p.title, "icon": p.icon, "href": nav.href(me, p), "current": active is not None and p.key == active.key}
+            for p in pages
+        ]
+
+    tabs = nav.tabs_for(me, active) if active is not None else []
+    context.update(
+        me_label=me.role.label,
+        me_committee=committee_name(me.committee_id) if me.committee_id is not None else "",
+        nav_primary=links(visible.get("", [])),
+        nav_profile=links(visible.get(nav.PROFILE, [])),
+        # One view needs no switcher, exactly as in the Streamlit hubs.
+        tabs=[
+            {"label": t.label, "href": t.route, "current": t is active_tab, "built": t.built}
+            for t in tabs
+        ] if len(tabs) > 1 else [],
+    )
+    if context["open_mode"]:
+        context.update(people=who.sample_people(), person=who.person_label(me))
+    return context
+
+
+templates = Jinja2Templates(directory=WEB / "templates", context_processors=[_common])
+templates.env.filters["long_date"] = long_date
+templates.env.filters["short_date"] = short_date
+templates.env.filters["by_month"] = by_month
+templates.env.filters["money"] = money
+templates.env.filters["whole"] = lambda v: ("-" if v < 0 else "") + f"${abs(v):,.0f}"
+templates.env.filters["dollar"] = lambda v: ("-" if v < 0 else "") + f"${abs(v):,.2f}"
+
+
+def page(request: Request, template: str, context: dict | None = None, status: int = 200):
+    return templates.TemplateResponse(request, template, context or {}, status_code=status)

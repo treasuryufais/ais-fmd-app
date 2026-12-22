@@ -1,0 +1,349 @@
+"""
+Who is asking, checked on every request.
+
+The Streamlit app answers this once per browser session in `auth.login_gate`. Here
+each request is separate, so the identity lives in a signed session cookie and is
+rebuilt, and checked against the page being asked for, every time.
+
+The shape is the shared one (`ais_fmd.auth.Identity`, `Role`), and so are the two
+ways in:
+
+  1. Google sign-in. The verified email is looked up with the shared
+     `auth._identity_for_google_user`: `officer_roster.json` first, then the
+     `profiles` table. No row means refused, never a silent downgrade.
+  2. The shared treasury password, which signs in as ADMIN.
+
+With sample data and no login switch, the site is open and the person is chosen
+from the profile menu, but only when the browser is on the machine running it.
+
+Routes use three dependencies:
+
+  Depends(current)         any signed-in person
+  Depends(page("dues"))    a page in that person's navigation (nav.py)
+  Depends(tab("dues", "/dues/roster"))   one view inside a hub page
+
+and `lines_for(identity, committee)` wherever a committee is named in a request.
+"""
+
+from __future__ import annotations
+
+import hmac
+import os
+import time
+from collections import defaultdict, deque
+from urllib.parse import urlsplit
+
+from fastapi import Depends, Request
+
+import boot  # noqa: F401
+import nav
+import streamlit_standin
+from ais_fmd import auth, settings
+from ais_fmd.auth import Identity, Role
+from ais_fmd.config import vp_committees
+
+SESSION_IDENTITY = "identity"   # who signed in (gate mode)
+SESSION_SAMPLE = "as"           # who the open sample site is being viewed as
+SESSION_HOURS = 12
+
+
+# --- Refusals ------------------------------------------------------------------------
+
+
+class SignInNeeded(Exception):
+    """No identity in the session. The handler in app.py sends the browser to /login."""
+
+
+class NotServed(Exception):
+    """Sample mode reached from another machine. Refused outright, as Streamlit does."""
+
+
+class Refused(Exception):
+    """Signed in, but not allowed. Rendered as a 403 page with the reason."""
+
+    def __init__(self, headline: str, detail: str = "", status: int = 403):
+        super().__init__(headline)
+        self.headline = headline
+        self.detail = detail
+        self.status = status
+
+
+# --- Which mode ----------------------------------------------------------------------
+
+
+def open_mode() -> bool:
+    """Sample data without the login gate: the person is picked from the profile menu."""
+    return auth._sandbox_open()  # noqa: SLF001 - the shared definition of "open sandbox"
+
+
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def served_locally(request: Request) -> bool:
+    """
+    True when the browser reached this server through a loopback address.
+
+    Sample mode is what a deployment with missing settings resolves to, and it
+    fabricates a Treasurer. So it is only ever served to the machine it runs on;
+    a host is never local, whatever its Host header says.
+    """
+    if os.environ.get("VERCEL"):
+        return False
+    host = (request.url.hostname or "").lower()
+    return host in _LOCAL_HOSTS or host.endswith(".localhost")
+
+
+# --- The session cookie --------------------------------------------------------------
+
+
+def session_secret() -> str | None:
+    value = os.environ.get("WEB_SESSION_SECRET", "").strip()
+    return value if len(value) >= 32 else None
+
+
+def to_session(identity: Identity, via: str) -> dict:
+    return {
+        "email": identity.email,
+        "role": identity.role.name,
+        "committee_id": identity.committee_id,
+        "via": via,
+    }
+
+
+def from_session(raw: object) -> Identity | None:
+    """The identity a session holds, or None if it is missing or not one we wrote."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        committee = raw.get("committee_id")
+        return Identity(
+            email=str(raw["email"]),
+            role=Role[str(raw["role"])],
+            committee_id=None if committee is None else int(committee),
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+# --- The request's identity ----------------------------------------------------------
+
+
+async def current(request: Request) -> Identity:
+    """
+    The person making this request, or an exception that ends it.
+
+    `async` on purpose: it also hands the identity to shared code through the
+    Streamlit stand-in's session_state, which is a context variable, and one set
+    from a threadpool dependency would not reach the route.
+    """
+    if open_mode():
+        if not served_locally(request):
+            raise NotServed
+        identity = from_session(request.session.get(SESSION_SAMPLE)) or auth._default_identity()  # noqa: SLF001
+    else:
+        identity = from_session(request.session.get(SESSION_IDENTITY))
+        if identity is None:
+            raise SignInNeeded
+    streamlit_standin.start_request()[auth.SESSION_KEY] = identity
+    request.state.identity = identity
+    return identity
+
+
+def _role_refusal(identity: Identity, required: Role) -> Refused:
+    return Refused(
+        f"{required.label} access required.",
+        f"You are signed in as {identity.role.label}. {auth.ROLE_DESCRIPTIONS[required]}",
+    )
+
+
+def page(key: str):
+    """Gate a route to the people whose navigation holds this page."""
+    entry = nav.BY_KEY[key]
+
+    async def gate(request: Request, identity: Identity = Depends(current)) -> Identity:
+        request.state.page = entry
+        if key in nav.keys_for(identity):
+            return identity
+        if not identity.can(entry.role):
+            raise _role_refusal(identity, entry.role)
+        # Everything left is a VP asking for a page that shows every committee,
+        # or anyone else asking for a VP's own page.
+        if identity.committee_scoped:
+            raise Refused(
+                f"{entry.title} shows every committee.",
+                "A VP sees their own committee's pages: My Committee, My Transactions, "
+                "My Plan, Events and the Assistant.",
+            )
+        raise Refused(
+            f"{entry.title} is a VP's page.",
+            "It shows one VP's own committee. My Committee and Transactions hold the same "
+            "figures for everyone else.",
+        )
+
+    return gate
+
+
+def tab(key: str, route: str):
+    """Gate one view inside a hub page: the page's gate, then the view's own role."""
+    entry = nav.BY_KEY[key]
+    view = next(t for t in entry.tabs if t.route == route)
+    page_gate = page(key)
+
+    async def gate(request: Request, identity: Identity = Depends(page_gate)) -> Identity:
+        request.state.tab = view
+        if view not in nav.tabs_for(identity, entry):
+            if not identity.can(view.role):
+                raise _role_refusal(identity, view.role)
+            raise Refused(f"{view.label} is not part of a VP's pages.")
+        return identity
+
+    return gate
+
+
+async def writer(identity: Identity = Depends(current)) -> Identity:
+    """For routes that change data: the Treasurer or Admin, never the read-only President."""
+    if identity.can_write:
+        return identity
+    if identity.read_only:
+        raise Refused("Read-only access.", f"You are signed in as {identity.role.label}, who can see everything and change nothing.")
+    raise _role_refusal(identity, Role.TREASURER)
+
+
+# --- Committee scope -----------------------------------------------------------------
+
+
+def lines_for(identity: Identity, requested: int | None = None) -> tuple[int, ...]:
+    """
+    The budget lines this request may read.
+
+    A VP gets the lines their own committee owns, and a request that names any
+    other line is refused here, on the server, whatever the page showed them.
+    Everyone above a VP may name any committee; with none named they get the one
+    on their profile (the President's own line), which may be nothing.
+    """
+    own = vp_committees.budget_ids_for(identity.committee_id)
+    if identity.committee_scoped:
+        if requested is not None and int(requested) not in own:
+            raise Refused(
+                "That is another committee's page.",
+                f"You are signed in as the {vp_committees.title_for(identity.committee_id)} VP "
+                "and can open your own committee only."
+                if identity.committee_id is not None
+                else "Your profile has no committee on it yet. Ask the treasurer to set one under Officer Access.",
+            )
+        return own
+    if requested is not None:
+        return vp_committees.budget_ids_for(int(requested))
+    return own
+
+
+# --- Requests that change something must come from this site ---------------------------
+
+
+async def same_origin(request: Request) -> None:
+    """
+    Refuse a form post made by another website with this person's cookie.
+
+    The session cookie is SameSite=Lax, which already keeps it off cross-site
+    posts; this is the second lock. Browsers say where a request came from in
+    Sec-Fetch-Site and Origin, and a page cannot forge either.
+    """
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return
+    site = request.headers.get("sec-fetch-site")
+    origin = request.headers.get("origin")
+    foreign_site = site is not None and site not in ("same-origin", "none")
+    foreign_origin = origin is not None and urlsplit(origin).netloc != request.headers.get("host")
+    if foreign_site or foreign_origin:
+        raise Refused("That request came from another site.", "Open the page here and try again.")
+
+
+# --- Signing in ----------------------------------------------------------------------
+
+MAX_LOGIN_ATTEMPTS = auth.MAX_LOGIN_ATTEMPTS
+_ATTEMPT_WINDOW_SECONDS = 15 * 60
+_failures: dict[str, deque[float]] = defaultdict(deque)
+
+
+def configured_password() -> str | None:
+    value = os.environ.get("TREASURY_PASSWORD", "").strip()
+    return value or None
+
+
+def operator_email() -> str:
+    return os.environ.get("TREASURY_OPERATOR_EMAIL", "").strip() or "treasurer"
+
+
+def _client(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    return forwarded or (request.client.host if request.client else "unknown")
+
+
+def too_many_attempts(request: Request) -> bool:
+    """
+    Ten wrong passwords from one address locks that address out for 15 minutes.
+
+    Kept in memory, so it is per server instance: a brake on guessing, not a
+    guarantee. The password itself has to be long enough to make guessing futile.
+    """
+    recent = _failures[_client(request)]
+    cutoff = time.time() - _ATTEMPT_WINDOW_SECONDS
+    while recent and recent[0] < cutoff:
+        recent.popleft()
+    return len(recent) >= MAX_LOGIN_ATTEMPTS
+
+
+def check_password(request: Request, supplied: str) -> Identity | None:
+    """The ADMIN identity for the right password, else None and one more strike."""
+    expected = configured_password()
+    # Constant-time, and trimmed like the stored value: a pasted password often
+    # carries a trailing space or newline.
+    if expected is not None and hmac.compare_digest(supplied.strip().encode(), expected.encode()):
+        _failures.pop(_client(request), None)
+        return Identity(email=operator_email(), role=Role.ADMIN)
+    _failures[_client(request)].append(time.time())
+    return None
+
+
+def google_configured() -> bool:
+    return bool(os.environ.get("GOOGLE_CLIENT_ID", "").strip()) and bool(os.environ.get("GOOGLE_CLIENT_SECRET", "").strip())
+
+
+def profile_lookup(email: str) -> dict | None:
+    """officer_roster.json first, then anyone added under Officer Access."""
+    listed = auth._roster_profile(email)  # noqa: SLF001
+    if listed is not None:
+        return listed
+    import data
+
+    try:
+        return data.backend().fetch_profile(email)
+    except Exception:  # noqa: BLE001 - no `profiles` table yet means "not listed", not a crash
+        return None
+
+
+def identity_for_google(claims: dict) -> Identity | None:
+    """A signed-in Google account, resolved by the shared rule, or None on a miss."""
+    return auth._identity_for_google_user(claims, fetch_profile=profile_lookup)  # noqa: SLF001
+
+
+# --- The open sample site's people ---------------------------------------------------
+
+
+def sample_people() -> list[str]:
+    return [label for label, _role, _committee in auth.sandbox_people()]
+
+
+def sample_person(label: str) -> Identity | None:
+    for name, role, committee_id in auth.sandbox_people():
+        if name == label:
+            return Identity(email=auth._default_identity().email, role=role, committee_id=committee_id)  # noqa: SLF001
+    return None
+
+
+def person_label(identity: Identity) -> str | None:
+    return auth.person_label(identity)
+
+
+def environment() -> str:
+    return settings.environment_label()

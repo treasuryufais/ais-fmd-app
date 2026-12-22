@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ "Not found" if missing else "No access" }}{% endblock %}
+{% block heading %}{% if active and not missing %}<h1>{{ active.title }}</h1>{% endif %}{% endblock %}
+{% block body %}
+<div class="notice warn big" role="alert">
+  <p><b>{{ headline }}</b></p>
+  {% if detail %}<p>{{ detail }}</p>{% endif %}
+  {% if me and open_mode and not missing %}<p class="caption">Switch people from the profile menu (top right) to see this page.</p>{% endif %}
+</div>
+{% if me and nav_primary %}<p><a class="btn" href="{{ nav_primary[0].href }}">Go to {{ nav_primary[0].title }}</a></p>
+{% elif not me %}<p><a class="btn" href="/login">Sign in</a></p>{% endif %}
+{% endblock %}

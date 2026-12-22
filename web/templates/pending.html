@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ pending.label }}{% endblock %}
+{% block heading %}<h1>{{ active.title }}</h1>{% endblock %}
+{% block body %}
+<div class="empty">
+  <p><b>{{ pending.label }} has not been moved to the new site yet.</b></p>
+  <p>Until it is, it is in the Streamlit app.{% if committee_title %} Here it will show {{ committee_title }}.{% endif %}
+    The order pages are being moved in is in docs/web-rewrite.md.</p>
+</div>
+{% endblock %}

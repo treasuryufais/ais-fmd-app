@@ -1,0 +1,6 @@
+# Local work and CI: the site's own requirements, a server to run it, and pytest.
+# To compare a page with the Streamlit app, install the root requirements.txt into
+# the same environment as well.
+-r requirements.txt
+uvicorn[standard]>=0.30
+pytest>=8.0

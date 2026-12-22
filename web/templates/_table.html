@@ -15,37 +15,44 @@
         <th scope="col">Date</th>
         <th scope="col" class="num">Amount</th>
         <th scope="col">Details</th>
-        <th scope="col"><span class="icon" aria-hidden="true">edit_note</span>Committee</th>
-        <th scope="col"><span class="icon" aria-hidden="true">edit_note</span>Purpose</th>
+        <th scope="col">{% if can_edit %}<span class="icon" aria-hidden="true">edit_note</span>{% endif %}Committee</th>
+        <th scope="col">{% if can_edit %}<span class="icon" aria-hidden="true">edit_note</span>{% endif %}Purpose</th>
         <th scope="col">Event</th>
         <th scope="col">Match</th>
-        <th scope="col" class="center"><span class="icon" aria-hidden="true">edit_note</span>Confirm</th>
+        {% if can_edit %}<th scope="col" class="center"><span class="icon" aria-hidden="true">edit_note</span>Confirm</th>{% endif %}
       </tr>
     </thead>
     <tbody>
       {% for t in r.rows %}
       <tr>
-        <td class="date">{{ t.date }}</td>
-        <td class="num">{{ t.amount | dollar }}</td>
-        <td class="details" title="{{ t.raw }}">{{ t.raw if raw else t.details }}</td>
-        <td class="edit">
+        <td class="date" data-label="Date">{{ t.date }}</td>
+        <td class="num" data-label="Amount">{{ t.amount | dollar }}</td>
+        <td class="details" data-label="Details" title="{{ t.raw }}">{{ t.raw if raw else t.details }}</td>
+        {% if can_edit %}
+        <td class="edit" data-label="Committee">
           <select name="committee" data-id="{{ t.id }}" data-original="{{ t.committee_id or '' }}" aria-label="Committee for {{ t.details }}">
             <option value="">—</option>
             {% for c in r.committees %}<option value="{{ c.id }}" {% if c.id == t.committee_id %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
           </select>
         </td>
-        <td class="edit">
+        <td class="edit" data-label="Purpose">
           <select name="purpose" data-id="{{ t.id }}" data-original="{{ t.purpose or '' }}" aria-label="Purpose for {{ t.details }}">
             <option value="">—</option>
             {% for p in r.purposes %}<option {% if p == t.purpose %}selected{% endif %}>{{ p }}</option>{% endfor %}
           </select>
         </td>
-        <td class="event">{{ t.event }}</td>
-        <td>{{ t.match }}</td>
-        <td class="center">
+        {% else %}
+        <td data-label="Committee">{{ t.committee_label }}</td>
+        <td data-label="Purpose">{{ t.purpose or "" }}</td>
+        {% endif %}
+        <td class="event" data-label="Event">{{ t.event }}</td>
+        <td data-label="Match">{{ t.match }}</td>
+        {% if can_edit %}
+        <td class="center" data-label="Confirm">
           <input type="checkbox" name="confirm" data-id="{{ t.id }}" data-original="" aria-label="Confirm the suggested event"
                  {% if not t.event or t.match == "Confirmed" %}disabled{% endif %}>
         </td>
+        {% endif %}
       </tr>
       {% endfor %}
     </tbody>
@@ -55,13 +62,15 @@
 {% if r.pages > 1 %}
 <div class="pager">
   <span>Page {{ r.page }} of {{ r.pages }} (showing {{ r.size }} at a time)</span>
-  <button type="button" class="btn" {% if r.page <= 1 %}disabled{% endif %} hx-get="/table" hx-include="#filters" hx-vals='{"page": {{ r.page - 1 }}}' hx-target="#results">Previous</button>
-  <button type="button" class="btn" {% if r.page >= r.pages %}disabled{% endif %} hx-get="/table" hx-include="#filters" hx-vals='{"page": {{ r.page + 1 }}}' hx-target="#results">Next</button>
+  <button type="button" class="btn" {% if r.page <= 1 %}disabled{% endif %} hx-get="/transactions/table" hx-include="#filters" hx-vals='{"page": {{ r.page - 1 }}}' hx-target="#results">Previous</button>
+  <button type="button" class="btn" {% if r.page >= r.pages %}disabled{% endif %} hx-get="/transactions/table" hx-include="#filters" hx-vals='{"page": {{ r.page + 1 }}}' hx-target="#results">Next</button>
 </div>
 {% endif %}
 
+{% if can_edit %}
 <div class="saverow">
   <button type="button" class="btn primary" id="save" disabled>Save 0 changes</button>
   <span class="caption" id="status">No changes staged.</span>
 </div>
+{% endif %}
 {% endif %}

@@ -16,7 +16,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-import data  # noqa: F401  (sets up ais_fmd on the path and the sample database)
+import data  # also sets up the import path (boot.py)
 from ais_fmd.domain import event_ideas
 from ais_fmd.domain import event_recommender as recommender
 
@@ -67,7 +67,7 @@ PROFILES = recommender.build_profiles(
     _history(),
     pd.DataFrame(columns=["transaction_id", "event_id", "status", "confidence"]),
     pd.DataFrame(columns=["transactionid", "transaction_date", "amount", "details", "budget_category", "purpose"]),
-    data.BACKEND.fetch_terms(),
+    data.backend().fetch_terms(),
     COMMITTEE_ID,
     today=date(2026, 12, 10),
 )

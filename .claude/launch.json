@@ -45,6 +45,23 @@
         "true"
       ],
       "port": 8501
+    },
+    {
+      "name": "streamlit-web-data",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "AIS_FMD_SANDBOX_DB=web/.sandbox/dev.db",
+        ".venv/bin/python",
+        "-m",
+        "streamlit",
+        "run",
+        "app.py",
+        "--server.port",
+        "8501",
+        "--server.headless",
+        "true"
+      ],
+      "port": 8501
     }
   ]
 }
