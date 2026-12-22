@@ -149,11 +149,12 @@ def test_the_reference_names_the_mode_and_the_terms_without_a_path_off_the_proje
 
 
 def test_the_reference_lists_secret_names_and_never_a_value(visit, monkeypatch):
-    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "sb_secret_made_up_for_this_test")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-made-up-for-this-test")
+    # The stand-in values are deliberately not shaped like real keys: tests/test_no_secrets.py scans this file too.
+    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "made-up-service-key-for-this-test")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "made-up-model-key-for-this-test")
     page = visit("member").get(PAGE, params={"section": "reference"}).text
     assert "SUPABASE_SERVICE_KEY" in page and "ANTHROPIC_API_KEY" in page
-    assert "sb_secret_made_up_for_this_test" not in page and "sk-ant-made-up-for-this-test" not in page
+    assert "made-up-service-key-for-this-test" not in page and "made-up-model-key-for-this-test" not in page
 
 
 def test_a_closed_term_is_marked_in_the_reference(visit, monkeypatch):
