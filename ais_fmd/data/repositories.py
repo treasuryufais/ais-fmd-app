@@ -269,6 +269,28 @@ def upsert_budgets(term_id: str, allocations: dict[int, float], actor: str) -> U
     return result
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def _budget_buffers(version: int) -> pd.DataFrame:
+    return backend().fetch_budget_buffers()
+
+
+def load_budget_buffers() -> pd.DataFrame:
+    """
+    The treasurer's hidden buffer per committee and term. `load_budgets` is what a
+    VP sees; the real budget is that plus `buffer_amount`. Only the Treasurer's and
+    President's pages may read this. Raises where the table does not exist yet.
+    """
+    return _budget_buffers(data_version())
+
+
+@_blocked_when_read_only(_update_refusal)
+def save_budget_buffers(term_id: str, percent: float, amounts: dict[int, float], actor: str) -> UpdateResult:
+    result = backend().save_budget_buffers(term_id, percent, amounts, actor)
+    if result.updated:
+        invalidate()
+    return result
+
+
 @_blocked_when_read_only(_update_refusal)
 def insert_term(term_id: str, semester: str, start_date: str, end_date: str, actor: str) -> UpdateResult:
     result = backend().insert_term(term_id, semester, start_date, end_date, actor)
