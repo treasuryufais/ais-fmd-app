@@ -38,8 +38,20 @@
       const row = el.parentElement;
       row.scrollLeft = el.offsetLeft - row.offsetLeft - (row.clientWidth - el.offsetWidth) / 2;
     });
-    settle();
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(settle);
+    // Where the tabs run on past an edge, that edge fades out (fmd.css), so a cut-off tab reads as more to scroll to.
+    const pills = document.querySelector(".pills");
+    const edges = () => {
+      if (!pills) return;
+      const left = pills.scrollLeft, right = pills.scrollWidth - pills.clientWidth - left;
+      pills.classList.toggle("more-before", left > 4);
+      pills.classList.toggle("more-after", right > 4);
+    };
+    settle(); edges();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { settle(); edges(); });
+    if (pills) {
+      pills.addEventListener("scroll", edges, { passive: true });
+      window.addEventListener("resize", edges);
+    }
     // The profile menu closes on Escape or a click anywhere else.
     (() => {
       const menu = document.querySelector("details.profile");

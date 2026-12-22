@@ -848,6 +848,15 @@ wash and the device's own typeface all draw as in Chromium. What it found, all f
 The sample site answers only at `127.0.0.1` on the simulator: the server listens on IPv4, and Safari
 tried `localhost` over IPv6 and waited.
 
+**The phone's navigation (2026-12-22).** Mason's note on a screenshot: the bar looked wrong on a phone. Tabs
+were cut off hard by the capsule's curve at both ends ("Ev nts", "Ass"), and the profile's name took two
+fifths of the width, leaving room for two tabs. Now a tab on a phone is its word alone and the profile is
+its icon, so three or four show; at any width the edge the tabs run past fades out. Looked at on the
+simulator in light and dark (Home, Planner, the menu open), and measured in Chromium at 375 for the
+Treasurer, the President and a VP on their first, a middle and their last tab: the tab you are on is always
+whole and in view, and nothing scrolls sideways. A bar at the bottom was not built: Safari on an iPhone
+floats its own there.
+
 Not checked, and why: Firefox; a real phone in a hand (the simulator draws what Safari draws, but says
 nothing of speed or of how the blur costs the battery); an iPad; how fast the blur draws on an old or
 low-powered device; a screen reader actually reading a page (the structure it reads was checked, not the

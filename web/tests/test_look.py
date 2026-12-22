@@ -141,6 +141,27 @@ def test_a_touch_screen_never_gets_a_field_small_enough_to_zoom_the_page():
     assert '<meta name="viewport" content="width=device-width, initial-scale=1">' in base
 
 
+@pytest.mark.parametrize("person", EVERYONE)
+def test_the_phones_navigation_drops_words_only_where_they_are_said_another_way(visit, person):
+    """On a phone the profile is its icon and a tab is its word. Each still has a name."""
+    page = visit(person).get(_landing(person)).text
+    summary = re.search(r"<summary aria-label=\"Profile menu, signed in as ([^\"]+)\">(.*?)</summary>", page, re.S)
+    assert summary and f'<span class="role">{summary.group(1)}</span>' in summary.group(2)
+    for link in re.findall(r"<a href=[^>]+>(<span class=\"icon\" aria-hidden=\"true\">[^<]+</span>)([^<]*)</a>", page.split("</nav>")[0]):
+        assert link[1].strip(), "a tab with no word would be an icon alone on a desktop and nothing at all on a phone"
+    phone = RULES[RULES.rindex("@media (max-width: 640px)"):]
+    assert ".profile > summary .role, .profile > summary .chev { display: none; }" in phone
+    assert ".pills a .icon { display: none; }" in phone and ".profile > summary { width: 44px;" in phone
+
+
+def test_a_tab_that_runs_past_the_capsule_fades_and_is_never_cut_off_hard():
+    base = (Path(__file__).resolve().parents[1] / "templates" / "base.html").read_text(encoding="utf-8")
+    for edge in ("before", "after"):
+        assert f".pills.more-{edge} {{ --fade-{edge}: 28px; }}" in RULES
+        assert f'pills.classList.toggle("more-{edge}"' in base
+    assert "mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-before), #000 calc(100% - var(--fade-after)), transparent 100%)" in RULES
+
+
 def test_nothing_to_press_is_under_the_least_a_pointer_can_hit():
     assert "summary { min-height: 24px; }" in RULES
     for selector in (".grid thead th a.sort", ".golink", ".linkbtn"):

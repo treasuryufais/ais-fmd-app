@@ -190,6 +190,15 @@ summary { min-height: 24px; }
 }
 .pills { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 4px 0; padding-left: 2px; }
 .pills::-webkit-scrollbar { display: none; }
+/* Tabs that do not fit scroll. The edge they run past fades out, so a tab is never cut off hard by the capsule;
+   the page's script says which edges have more (base.html). */
+.pills {
+  --fade-before: 0px; --fade-after: 0px; border-radius: 999px; overscroll-behavior-x: contain;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-before), #000 calc(100% - var(--fade-after)), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-before), #000 calc(100% - var(--fade-after)), transparent 100%);
+}
+.pills.more-before { --fade-before: 28px; }
+.pills.more-after { --fade-after: 28px; }
 .pills a {
   display: inline-flex; align-items: center; gap: 8px; flex: none;
   height: 44px; padding: 0 14px; border-radius: 999px;
@@ -1598,7 +1607,16 @@ dialog.planeditor { width: min(620px, 94vw); }
   .topbar { width: calc(100% - 20px); padding: 0 6px; }
 }
 @media (max-width: 640px) {
-  .topbar { top: 8px; margin-top: 8px; width: calc(100% - 16px); height: 56px; }
+  .topbar { top: 8px; margin-top: 8px; width: calc(100% - 16px); height: 56px; gap: 6px; }
+  /* On a phone the tabs are words alone and the profile is its icon, so three or four tabs show at once
+     and not two. The profile's name is still its label for a screen reader, and the menu's first line. */
+  .pills { padding-left: 0; }
+  .pills a { padding: 0 14px; font-size: 15px; }
+  .pills a .icon { display: none; }
+  .profile > summary { width: 44px; padding: 0; justify-content: center; }
+  .profile > summary .role, .profile > summary .chev { display: none; }
+  .profile > summary > .icon { font-size: 26px; }
+  .profile[open] > summary { background: var(--fill); color: var(--action-ink); }
   h1 { font-size: 30px; }
   .card { padding: 16px; border-radius: 22px; }
   .metric-value { font-size: 30px; }

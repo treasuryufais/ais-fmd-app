@@ -7,7 +7,7 @@
 
   <details class="profile">
     <summary aria-label="Profile menu, signed in as {{ me_label }}">
-      <span class="icon" aria-hidden="true">account_circle</span>{{ me_label }}<span class="icon chev" aria-hidden="true">expand_more</span>
+      <span class="icon" aria-hidden="true">account_circle</span><span class="role">{{ me_label }}</span><span class="icon chev" aria-hidden="true">expand_more</span>
     </summary>
     <div class="menu">
       <div class="who"><b title="{{ me.email }}">{{ me.email }}</b><span>{{ me_label }}{% if me_committee %} · {{ me_committee }}{% endif %}</span></div>

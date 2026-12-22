@@ -90,6 +90,9 @@ typeface exchanged for this site's as each is built (`web/charts.py`, `SITE`).
 ## Components
 
 - **Navigation:** one floating capsule, sticky. The page you are on is a filled well in action blue ink.
+  Tabs that do not fit scroll inside it, and the edge they run past fades, so a tab is never cut off hard.
+  On a phone a tab is its word alone and the profile is its icon, which shows three or four tabs and not two.
+  It stays at the top: Safari on an iPhone floats its own bar at the bottom.
 - **A choice of one** (`.subtabs`, `.segs`, `.segmented`): a grey track with the chosen item raised in
   white. Use it for views of one thing, never for actions.
 - **Buttons:** one primary per region, solid `--action` with white text. Every other button is thick
