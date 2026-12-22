@@ -59,9 +59,10 @@ The tests use sample data in a temporary file and never read `web/.env`. CI runs
 | `nav.py` | Pages, hub tabs, routes, and which have been moved (`built`) |
 | `render.py` | Templates and what every page is handed |
 | `data.py` | Reads through `ais_fmd`, with the guard against the live database |
-| `routes/` | One module per page. `pending.py` serves every page not moved yet |
+| `routes/` | One module per page. `pending.py` stood in for pages not moved yet; every page is moved now and it serves nothing |
 | `tables.py`, `templates/_tablekit.html` | Tables sorted on the server, the order held in the address |
 | `charts.py`, `static/charts.js` | Charts: the shared Plotly figures, drawn for light and dark, shown by plotly.js |
+| `routes/assistant.py`, `static/assistant.js` | Assistant: a question in the address, answered by `ais_fmd.domain.assistant` (which also decides who may be told what); the answer's table, chart and the page to check it on; answers stack as a conversation when scripts are on |
 | `routes/help.py` | Assistant > Help: the runbook, with its live figures and one section per address |
 | `routes/audit.py` | Settings > Audit Log: who changed what, filtered, sorted and paged on the server |
 | `routes/reconciliation.py` | Reconciliation: the ledger against the statement balances, and recording a statement period |

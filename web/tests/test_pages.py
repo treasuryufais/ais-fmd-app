@@ -53,11 +53,13 @@ def test_a_nonsense_filter_falls_back_instead_of_failing(visit):
     assert visit("treasurer").get("/transactions", params={"status": "??", "kind": "sideways", "page": "x"}).status_code == 200
 
 
-@pytest.mark.parametrize("route, label", [("/assistant", "Assistant")])
-def test_a_page_not_moved_yet_says_so(visit, route, label):
-    page = visit("treasurer").get(route)
-    assert page.status_code == 200
-    assert f"{label} has not been moved to the new site yet." in page.text
+def test_no_page_is_still_waiting_to_be_moved():
+    """Every page and hub view has its own module now; the stand-in for unmoved ones serves nothing."""
+    import nav
+    from routes import pending
+
+    assert all(tab.built for page in nav.PAGES + nav.VP_ONLY for tab in page.tabs)
+    assert pending.router.routes == []
 
 
 def test_the_profile_menu_holds_the_admin_pages_for_those_who_have_them(visit):

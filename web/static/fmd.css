@@ -1369,3 +1369,32 @@ dialog.planeditor { width: min(620px, 94vw); }
   .plantable td.acts { text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) { .switch i, .switch i::after { transition: none; } }
+
+
+/* ---------- Assistant ---------- */
+.ask { margin-bottom: 20px; }
+.ask-try { margin: 0 0 10px; }
+.ask-examples { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.ask-examples .btn { white-space: normal; text-align: left; justify-content: flex-start; height: auto; min-height: 40px; padding-block: 8px; line-height: 1.35; }
+.ask-form { display: flex; gap: 10px; align-items: center; }
+.ask-form .control { flex: 1; min-width: 0; }
+.ask-form .btn { flex: none; }
+.ask-wait { margin: 8px 0 0; visibility: hidden; }
+.ask-wait.htmx-request { visibility: visible; }
+.talk { display: grid; gap: 18px; }
+.turn { display: grid; gap: 10px; scroll-margin-top: 90px; }
+.turn-q { justify-self: end; max-width: min(640px, 85%); margin: 0; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: var(--accent-tint); color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.turn-a { padding: 16px 18px; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--grid); min-width: 0; }
+.turn-text p { margin: 0 0 8px; line-height: 1.55; overflow-wrap: anywhere; }
+.turn-text p:last-child { margin-bottom: 0; }
+.turn[data-status="refused"] .turn-a { box-shadow: inset 0 0 0 1px var(--warning); }
+.turn-how { margin: 10px 0 0; }
+.turn-a .grid { margin-top: 12px; }
+.turn-a .chart { margin-top: 12px; }
+.ask-clear { margin: 16px 0 0; }
+.ask-how-body { padding: 0 16px 14px; }
+.ask-how-body p { line-height: 1.55; max-width: 78ch; }
+@media (max-width: 760px) {
+  .ask-examples { grid-template-columns: 1fr; }
+  .turn-q { max-width: 100%; }
+}

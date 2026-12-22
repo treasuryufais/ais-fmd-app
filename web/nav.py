@@ -84,7 +84,7 @@ PAGES: tuple[Page, ...] = (
     _page("planner", "Planner", "insights", Role.TREASURER, "Planner.py",
           Tab("Planner", "/planner", "Planner.py", Role.TREASURER, built=True)),
     _page("assistant", "Assistant", "smart_toy", Role.MEMBER, "AssistantHub.py",
-          Tab("Assistant", "/assistant", "Assistant.py"),
+          Tab("Assistant", "/assistant", "Assistant.py", built=True),
           Tab("Help", "/assistant/help", "Runbook.py", for_vp=False, built=True)),
     _page("committee", "My Committee", "badge", Role.OFFICER, "Officer.py",
           Tab("My Committee", "/committee", "Officer.py", Role.OFFICER, built=True)),
