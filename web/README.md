@@ -65,7 +65,7 @@ The tests use sample data in a temporary file and never read `web/.env`. CI runs
 | `routes/help.py` | Assistant > Help: the runbook, with its live figures and one section per address |
 | `routes/audit.py` | Settings > Audit Log: who changed what, filtered, sorted and paged on the server |
 | `routes/reconciliation.py` | Reconciliation: the ledger against the statement balances, and recording a statement period |
-| `routes/review.py`, `attention.py`, `disputes.py` | Needs attention: the uncategorized rows with the categorizer's suggestions and booking them; the VPs' flags and the treasurer's verdict on each |
+| `routes/review.py`, `attention.py`, `disputes.py`, `aicheck.py` | Needs attention: the uncategorized rows with the categorizer's suggestions and booking them; the VPs' flags and the treasurer's verdict on each; the AI check's run and its flags |
 | `routes/alerts.py`, `routes/quality.py` | Alerts & Reports with the board pack file, and Data Quality with its drill-down rows |
 | `routes/committee.py`, `templates/committee.html` | My Committee and its printable report. `_scope` decides whose committee a request is about |
 | `planner.py` | The Events > Plan prototype, on made-up history, in memory |

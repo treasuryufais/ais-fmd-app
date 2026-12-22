@@ -151,8 +151,7 @@
 {% elif view == "disputes" %}
 {% include "_disputes.html" %}
 {% else %}
-<div class="empty"><p><b>AI check flags has not been moved to the new site yet.</b></p>
-  <p>{{ counts.ai }} open. Until it is moved, it is in the Streamlit app under Transactions, Needs attention.</p></div>
+{% include "_aicheck.html" %}
 {% endif %}
 {% endif %}
 {% endblock %}

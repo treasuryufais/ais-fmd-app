@@ -783,3 +783,16 @@ progress.neutral::-moz-progress-bar { background: var(--ink); }
 .decision.bad legend { color: var(--accent-dim); }
 .closedflags { margin-top: 24px; }
 @media (max-width: 760px) { .verdictgo .btn { flex: 1 1 100%; } }
+
+/* Needs attention > AI check flags */
+.runrow { margin: 14px 0; }
+.runrow .caption { margin: 0 0 8px; }
+.runform { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.checked { margin: 16px 0; }
+.flagshead { margin: 18px 0 0; }
+.aiverdict { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin: 10px 0 6px !important; overflow-wrap: anywhere; }
+.draft { margin: 4px 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--subtle); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.neversent { margin-top: 16px; }
+.neversent summary { cursor: pointer; font-weight: 600; }
+.neversent ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+.checked .grid td:nth-child(3), .checked .grid td:nth-child(7) { white-space: normal; min-width: 220px; overflow-wrap: anywhere; }

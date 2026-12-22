@@ -5,6 +5,8 @@ treasurer, from every statement.
   GET  /transactions/review                 the page; `view` picks one of the three lists
   POST /transactions/review                 book the chosen uncategorized rows
   POST /transactions/review/flags/{id}      the treasurer's verdict on one VP flag
+  POST /transactions/review/check           start one metered run of the AI check
+  POST /transactions/review/checks/{id}     close one of the AI check's flags
 
 Three lists: Uncategorized (rows with no committee, with what the categorizer
 proposes), Disputed by VPs, and AI check flags. With no `view` in the address the
@@ -33,6 +35,7 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 from starlette.exceptions import HTTPException as FormRefused
 
+import aicheck
 import attention
 import charts as draw
 import data
@@ -107,6 +110,9 @@ def _page(request: Request, identity: Identity, *, view: str | None = None, prob
             d=disputes.view(transactions), problem=problem or {}, max_reply=disputes.MAX_REPLY,
             link_verdicts=disputes.LINK_VERDICTS, charges=charges if charges == "/events/charges" else None,
         )
+    else:
+        run = request.query_params.get("run", "")
+        context.update(a=aicheck.view(transactions, int(run) if run.isdigit() and len(run) < 12 else None))
     response = render.page(request, "review.html", context, status=code)
     if request.headers.get("HX-Request") == "true" and view == "uncategorized":
         response.headers["HX-Push-Url"] = context["address"]
@@ -352,3 +358,43 @@ def decide(
     else:
         render.flash(request, "warn", "That flag was already closed, so nothing was changed.")
     return back
+
+
+# --- The AI check ------------------------------------------------------------------------
+
+
+@router.post(ROUTE + "/check")
+def check(request: Request, _reader: Identity = Depends(_gate), identity: Identity = Depends(who.writer)):
+    """
+    One metered run over the charges not yet checked. The shared run decides what is
+    sent and refuses when the model is off, the month's cap is reached or another run
+    is going; this only starts it and says what it did. It changes no booking.
+    """
+    data.backend()
+    report = repo.run_spend_review(identity.email)
+    render.flash(request, *aicheck.summary(report))
+    data.forget()
+    # The run's own table is shown on the page that follows, by its id in the address.
+    return RedirectResponse(_link("ai") + (f"&run={report.run_id}" if report.run_id is not None else ""), status_code=303)
+
+
+@router.post(ROUTE + "/checks/{review_id}")
+def close_check(
+    request: Request,
+    review_id: int,
+    status: str = Form(""),
+    _reader: Identity = Depends(_gate),
+    identity: Identity = Depends(who.writer),
+):
+    if status not in aicheck.CLOSINGS:
+        raise who.Refused("That is not one of the choices.", "A flag is closed as Done or as Fine as booked.", status=422)
+    data.backend()
+    result = repo.resolve_spend_review(review_id, status, identity.email)
+    if result.error:
+        render.flash(request, "error", f"Could not close it: {result.error}")
+    elif result.updated:
+        render.flash(request, "good", "Closed.")
+    else:
+        render.flash(request, "warn", "That flag was already closed, so nothing was changed.")
+    data.forget()
+    return RedirectResponse(_link("ai"), status_code=303)

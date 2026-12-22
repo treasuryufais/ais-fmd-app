@@ -1,0 +1,84 @@
+{# Needs attention > AI check flags: the spend review. A run starts only from the button. #}
+{% if not a.stored %}
+<p class="caption">The AI check is not set up on this deployment yet.</p>
+{% else %}
+<p class="caption">Haiku checks each new charge against its committee's spending profile (config/spend_review_prompt.md) and flags the ones worth a question. It never changes a booking.</p>
+<div class="kpis three">
+  <div class="card"><div class="metric"><span class="metric-label">New charges to check</span><span class="metric-value">{{ "{:,}".format(a.to_check) }}</span></div></div>
+  <div class="card"><div class="metric"><span class="metric-label">Model spend this month</span><span class="metric-value">{{ a.spent }}</span><span class="caption small">Capped at {{ a.cap }}.</span></div></div>
+  <div class="card"><div class="metric"><span class="metric-label">Already checked</span><span class="metric-value">{{ "{:,}".format(a.already) }}</span></div></div>
+</div>
+
+<div class="runrow">
+{% if a.run.state == "off" %}
+  <p class="caption">The model is switched off here, so no review can run.</p>
+{% elif a.run.state == "done" %}
+  <p class="caption">Every eligible charge has been checked.</p>
+{% else %}
+  {% if a.run.later %}<p class="caption">{{ "{:,}".format(a.run.later) }} more will be left for the next run (limit {{ a.run.count }} per run).</p>{% endif %}
+  {% if can_book %}
+  <form method="post" action="/transactions/review/check" class="runform">
+    <button class="btn primary">Check {{ a.run.count }} charge(s) with Haiku · at most ${{ a.run.ceiling }}</button>
+    <span class="caption small">This sends those charges to the model and can take a minute. Stay on the page.</span>
+  </form>
+  {% else %}
+  <p class="caption">{{ a.run.count }} charge(s) are ready for the treasurer to check, at most ${{ a.run.ceiling }}.</p>
+  {% endif %}
+{% endif %}
+</div>
+
+{% if a.checked %}
+<section class="card checked">
+  <h2 class="sectionhead small">What Haiku checked — {{ a.checked.rows | length }} charge(s), {{ a.checked.flagged }} flagged</h2>
+  <div class="grid plain">
+  <table>
+    <thead><tr><th scope="col">Date</th><th scope="col" class="num">Amount</th><th scope="col">Details</th><th scope="col">Booked to</th><th scope="col">Haiku's verdict</th><th scope="col" class="num">Confidence</th><th scope="col">Haiku's reason</th></tr></thead>
+    <tbody>
+      {% for r in a.checked.rows %}
+      <tr>
+        <td data-label="Date"><span class="nb">{{ r.date }}</span></td>
+        <td data-label="Amount" class="num">{{ r.amount | dollar if r.amount is not none else "—" }}</td>
+        <td data-label="Details"><span>{{ r.details }}</span></td>
+        <td data-label="Booked to"><span>{{ r.booked }}</span></td>
+        <td data-label="Haiku's verdict"><span>{{ r.verdict }}</span></td>
+        <td data-label="Confidence" class="num">{{ "%d%%" | format(r.confidence) if r.confidence is not none else "—" }}</td>
+        <td data-label="Haiku's reason"><span>{{ r.reason }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endif %}
+
+{% if a.flags %}
+<p class="flagshead"><b>{{ a.open }} flag(s) to look at</b></p>
+<ul class="inbox">
+  {% for f in a.flags %}
+  <li class="card outline row flag" id="check-{{ f.id }}">
+    <p class="rowtop"><span class="amt{% if f.money_in %} in{% endif %}">{{ f.amount }}</span> <span class="who">{{ f.merchant }}</span> <span class="when">{{ f.day }}</span></p>
+    {% if f.card %}<p class="rowcard">{{ f.card }}</p>{% endif %}
+    <p class="rowwhy"><span class="tag plain">{{ f.tag }}</span></p>
+    <p class="aiverdict"><span class="pill approaching">{{ f.verdict }}</span> <span>{{ f.reason }}</span></p>
+    {% if f.message %}
+    <p class="caption">Draft to the VP (copy it; nothing is sent from here):</p>
+    <pre class="draft">{{ f.message }}</pre>
+    {% else %}
+    <p class="caption">For you, not a VP: check it against the bank record or the roster.</p>
+    {% endif %}
+    {% if can_book %}
+    <form method="post" action="/transactions/review/checks/{{ f.id }}" class="verdictgo">
+      <button class="btn small" name="status" value="resolved">Done</button>
+      <button class="btn small" name="status" value="dismissed">Fine as booked</button>
+    </form>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+<details class="card outline neversent">
+  <summary>What is never sent</summary>
+  <ul>{% for reason, count in a.never_sent %}<li class="caption">{{ "{:,}".format(count) }} — {{ reason }}</li>{% endfor %}</ul>
+</details>
+{% endif %}
