@@ -902,3 +902,19 @@ table.people td.act .btn + form { margin-left: 6px; }
   table.people td.act .btn { width: auto; }
   table.people td.act .btn + form { margin-left: 0; }
 }
+
+/* Treasury */
+.budgets { margin-top: 16px; }
+.budgets > .caption { margin: 0 0 14px; }
+.budgetgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; }
+.budgetgrid .field small { display: block; margin-top: 4px; color: var(--ink-soft); font-size: 13px; }
+.budgetgrid .control.num { text-align: right; font-variant-numeric: tabular-nums; }
+.formend { margin: 18px 0 0; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.exports { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.exports .btn { width: 100%; justify-content: center; }
+@media (max-width: 900px) {
+  .budgetgrid, .exports { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .budgetgrid, .exports { grid-template-columns: minmax(0, 1fr); }
+}

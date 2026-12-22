@@ -89,7 +89,7 @@ PAGES: tuple[Page, ...] = (
     _page("committee", "My Committee", "badge", Role.OFFICER, "Officer.py",
           Tab("My Committee", "/committee", "Officer.py", Role.OFFICER, built=True)),
     _page("treasury", "Treasury", "account_balance", Role.TREASURER, "Treasury.py",
-          Tab("Treasury", "/treasury", "Treasury.py", Role.TREASURER)),
+          Tab("Treasury", "/treasury", "Treasury.py", Role.TREASURER, built=True)),
     # Opened from the profile menu, not the top bar.
     _page("alerts", "Alerts & Data Quality", "notifications", Role.MEMBER, "AlertsHub.py",
           Tab("Alerts & Reports", "/alerts", "Reports.py", built=True),

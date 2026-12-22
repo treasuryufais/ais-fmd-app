@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "_chart.html" import metric %}
+{% block title %}Treasury{% endblock %}
+{% block heading %}
+<h1>Treasury</h1>
+<p class="lede">Allocate budgets, manage academic terms, and export the books.</p>
+{% endblock %}
+{% block body %}
+{% if read_only %}<p class="notice"><span class="icon" aria-hidden="true">lock</span> You are signed in as President: this page is read-only for you.</p>{% endif %}
+<nav class="tabs" aria-label="Treasury">
+  {% for v in views %}<a href="{{ v.href }}" {% if v.current %}aria-current="page"{% endif %}>{{ v.label }}</a>{% endfor %}
+</nav>
+
+{% if view == "" %}
+  {% if no_terms %}
+  <div class="empty"><p><b>No terms defined</b></p><p>Add a term first.</p></div>
+  {% else %}
+  <form class="pick" method="get" action="/treasury">
+    <label class="field"><span>Term</span>
+      <select class="control" name="term" onchange="this.form.submit()">{% for tid, label in b.terms %}<option value="{{ tid }}" {% if tid == b.term %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <noscript><button class="btn" type="submit">Show</button></noscript>
+  </form>
+
+  <div class="kpis three">
+    {% for m in b.figures %}<div class="card">{{ metric(m) }}</div>{% endfor %}
+  </div>
+
+  {% if failure %}<div class="notice error" role="alert"><p><b>{{ failure[0] }}</b></p><p>{{ failure[1] }}</p></div>{% endif %}
+
+  <section class="card budgets" aria-labelledby="alloc-title">
+    <div class="cardhead plain"><h2 id="alloc-title">Allocations by committee</h2></div>
+    <p class="caption">Saved totals above update after you save. Allocations are upserted per committee, so no history is destroyed.</p>
+    {% if can_save %}<form method="post" action="/treasury/budgets">
+      <input type="hidden" name="term" value="{{ b.term }}">{% endif %}
+      <div class="budgetgrid">
+        {% for row in b.rows %}
+        <label class="field{% if problems[row.id] %} bad{% endif %}"><span>{{ row.name }}</span>
+          <input class="control num" name="budget-{{ row.id }}" value="{{ row.value }}" inputmode="decimal" autocomplete="off" required
+                 {% if not can_save %}disabled{% endif %}
+                 aria-describedby="note-{{ row.id }}{% if problems[row.id] %} err-{{ row.id }}{% endif %}" {% if problems[row.id] %}aria-invalid="true"{% endif %}>
+          {% if problems[row.id] %}<small class="fielderr" id="err-{{ row.id }}">{{ problems[row.id] }}</small>{% endif %}
+          <small id="note-{{ row.id }}">{{ row.note }}</small>
+        </label>
+        {% endfor %}
+      </div>
+    {% if can_save %}
+      <p class="formend"><button class="btn primary">Save budgets</button> <span class="caption small">for {{ b.term }} — {{ b.semester }}</span></p>
+    </form>{% endif %}
+  </section>
+  {% endif %}
+
+{% elif view == "terms" %}
+  {% if not terms %}
+  <div class="empty"><p><b>No terms defined</b></p><p>Adding a term has not been moved to the new site yet.</p></div>
+  {% else %}
+  <div class="grid plain"><table>
+    <thead><tr><th scope="col">Term ID</th><th scope="col">Semester</th><th scope="col">Start</th><th scope="col">End</th><th scope="col">Status</th><th scope="col">Dues rates</th><th scope="col">Rates confirmed</th></tr></thead>
+    <tbody>
+      {% for t in terms %}
+      <tr>
+        <th scope="row">{{ t.id }}</th>
+        <td data-label="Semester">{{ t.semester }}</td>
+        <td class="date" data-label="Start">{{ t.start }}</td>
+        <td class="date" data-label="End">{{ t.end }}</td>
+        <td data-label="Status">{{ t.status }}</td>
+        <td data-label="Dues rates">{{ t.rates }}</td>
+        <td data-label="Rates confirmed">{{ t.confirmed }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+  <p class="notice">The forms on this view have not been moved to the new site yet: dues rates, dues price dates, the sponsorship goal and its history, closing or reopening a term, and adding a term. Until they are, use the Streamlit app for those.</p>
+
+{% else %}
+  <h2 class="sectionhead small">Export data</h2>
+  <ul class="exports">
+    {% for t in tables %}
+    <li><a class="btn" href="{{ t.href }}" download><span class="icon" aria-hidden="true">download</span>{{ t.name }} ({{ "{:,}".format(t.rows) }})</a></li>
+    {% endfor %}
+  </ul>
+  <p class="caption small">Each file is made when you ask for it{% if source == "sample" %}, here from the local sample database{% endif %}. The audit log holds its latest 10,000 entries.</p>
+{% endif %}
+{% endblock %}

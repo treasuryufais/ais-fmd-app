@@ -125,7 +125,7 @@ Everything in `CLAUDE.md` applies. In particular:
 |---|---|
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
 | 1. Read-only pages | Done 2026-12-21: Home, Dues, the Transactions list, My Committee, Alerts & Data Quality, Reconciliation (reading), the Audit Log and Help (the runbook). Every part of those pages that writes is phase 2 |
-| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; all of Needs attention (booking rows that have no committee; the treasurer's verdict on a VP's flag; the AI check's run and its flags); Import & review (a statement from the file to the books); Roster (the membership list, who has not paid, confirming a near-miss name). The Dues page itself writes nothing: its price dates are set on Treasury and move with it; Officer Access (who signs in with Google, and as what). Next: Treasury |
+| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; all of Needs attention (booking rows that have no committee; the treasurer's verdict on a VP's flag; the AI check's run and its flags); Import & review (a statement from the file to the books); Roster (the membership list, who has not paid, confirming a near-miss name). The Dues page itself writes nothing: its price dates are set on Treasury and move with it; Officer Access (who signs in with Google, and as what); Treasury's Budgets and Export. Next: Treasury's Terms view (dues rates, price dates, the sponsorship goal and history, closing a term, adding a term), then a VP's My Transactions and My Plan |
 | 3 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -193,7 +193,7 @@ a page saying it is still in the Streamlit app.
 | Assistant (`AssistantHub`: `Assistant`, `Runbook` = Help; a VP gets Assistant without Help) | Everyone | `/assistant`, `/assistant/help` | Help: moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer: the live figures and all four sections word for word, apart from the two additions listed under "Help" below the table. Assistant: not moved (phase 4), so until then the Assistant link opens Help for everyone but a VP. Not yet seen by Mason |
 | My Committee (`Officer`) | Officers | `/committee`, `/committee/report` | Moved 2026-12-21. Compared with Streamlit on the sample data as the Membership, Operations and Marketing VPs, the President, and the Treasurer picking Operations in Fall 2024 (an overspent term): every word and figure on the page agrees, and "See the numbers" row for row. A VP naming another committee is refused on the page and on the report, before anything is read. Differences, all meant: see "My Committee" under the table. Not yet seen by Mason |
 | A VP's own navigation (`nav.py`: `MyTransactions`, `MyPlan`) | VPs only | `/committee/transactions`, `/committee/plan` | Not moved |
-| Treasury (`Treasury`) | Treasurer | `/treasury` | Not moved |
+| Treasury (`Treasury`) | Treasurer | `/treasury`, `/treasury/terms`, `/treasury/export` | Budgets and Export: moved 2026-12-22. Compared with Streamlit as Treasurer on the sample data: the three figures, each committee's stored amount and its "Spent · last term" note, and the six export sizes agree; a saved change reads back the same on both. Terms: the table of terms only. Its six forms are not moved yet, and the view says so. Differences: see "Treasury" under the table |
 | Alerts & Data Quality (`AlertsHub`: `Reports`, `DataQuality` for the treasurer), from the profile menu | Everyone but a VP | `/alerts`, `/alerts/report`, `/alerts/data-quality`, `/alerts/data-quality/rows` | Both views moved 2026-12-21. Compared with Streamlit on the sample data: Alerts as Treasurer (Fall 2026) and President (Spring 2025), the Board pack as Treasurer, and every Data Quality finding as Treasurer, word for word. Differences, all meant: see "Alerts & Data Quality" under the table. Not yet seen by Mason |
 | Reconciliation (`Reconciliation`), from the profile menu | Everyone but a VP | `/reconciliation` | Moved 2026-12-21: the four figures, the periods that do not reconcile, the table of all periods, and "Record a statement period" for the Treasurer and Admin. Compared with Streamlit on the sample data as Treasurer: the figures and the problem period word for word, the table's rows by eye; recording a period gives the same sentence the domain writes for Streamlit. Differences, all meant: see "Reconciliation" under the table. Not yet seen by Mason |
 | Settings (`SettingsHub`: `OfficerAccess`, `AuditLog`), from the profile menu | Treasurer | `/settings`, `/settings/audit` | Audit Log: moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer: the four counts, the caption and the first rows match. Differences, all meant: see "Audit Log" under the table. Officer Access: moved 2026-12-22. Compared with Streamlit as Treasurer and President on the sample data: the same heading, form and empty state; after two people were added here, Streamlit listed the same two with the same roles and committees. Differences: see "Officer Access" under the table. Not checked: a Google sign-in, which the sample site does not have. Not yet seen by Mason |
@@ -341,6 +341,23 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
 - The table has a Total row (periods, transactions, net discrepancy), and a period that is out of balance
   has its discrepancy and status marked.
 - With no statement balances, a reader who cannot record one is told the treasurer does that.
+
+### Treasury: what differs from the Streamlit page
+
+- **Three addresses instead of three tabs**: `/treasury` (Budgets, `?term=FA26`), `/treasury/terms`,
+  `/treasury/export`.
+- **Budgets: every committee's amount must be there and be an amount.** Zero or more, at most two decimal
+  places, at most $1,000,000; "$1,250.50" and "1,250.5" are read as typed. Anything else comes back marked,
+  with what was typed, and nothing is saved. A committee missing from the post is a problem, never a zero.
+  Streamlit's number boxes could not hold a wrong value in the first place.
+- **The committees read across, then down** (Treasury, President, Membership on the first row). Streamlit
+  filled three columns top to bottom.
+- **Export: each table is an address** (`/treasury/export/transactions.csv`), made when asked for and never
+  cached. The same six tables, with the same columns. The President may download them, as in Streamlit.
+- The cells of an export are written as stored, with no guard against a spreadsheet reading one as a formula:
+  an export is a copy of the books, and amounts begin with "-".
+- Not checked against the host: `transactions.csv` on the live data must stay under Vercel's 4.5 MB response
+  limit. On the sample data it is about 180 KB for 1,000 rows.
 
 ### Officer Access: what differs from the Streamlit page
 
