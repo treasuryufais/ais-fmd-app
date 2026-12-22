@@ -69,7 +69,7 @@ PAGES: tuple[Page, ...] = (
     _page("home", "Home", "home", Role.MEMBER, "Home.py",
           Tab("Home", "/", "Home.py", built=True)),
     _page("dues", "Dues", "groups", Role.MEMBER, "DuesHub.py",
-          Tab("Dues", "/dues", "Dues.py"),
+          Tab("Dues", "/dues", "Dues.py", built=True),
           Tab("Roster", "/dues/roster", "Roster.py", Role.TREASURER)),
     _page("transactions", "Transactions", "table_rows", Role.MEMBER, "TransactionsHub.py",
           Tab("Import & review", "/transactions/import", "ImportStatement.py", Role.TREASURER),

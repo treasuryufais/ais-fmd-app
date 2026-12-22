@@ -504,3 +504,46 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
   .grid tfoot tr { background: var(--subtle); border-radius: 14px; padding: 8px 12px; }
   .grid tfoot td { background: none; }
 }
+
+/* --- Sorted tables (web/tables.py) ----------------------------------------------------- */
+
+.grid thead th a.sort { display: inline-flex; align-items: center; gap: 2px; color: inherit; text-decoration: none; cursor: pointer; }
+.grid thead th a.sort:hover { color: var(--ink); text-decoration: underline; }
+.grid thead th a.sort .icon { font-size: 14px; margin: 0; color: var(--ink); }
+.grid thead th[aria-sort] { color: var(--ink); font-weight: 500; }
+.grid td.wrap { white-space: normal; min-width: 260px; line-height: 1.4; padding-top: 6px; padding-bottom: 6px; }
+.grid tr[hidden] { display: none; }
+
+/* --- Dues ------------------------------------------------------------------------------ */
+
+.pick { max-width: none; margin-bottom: 16px; }
+.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.trio .card { display: flex; flex-direction: column; }
+.trio progress { margin-top: 12px; }
+/* A collection rate is a reading, not an alarm, and orange means "needs attention". */
+progress.neutral::-webkit-progress-value { background: var(--ink); }
+progress.neutral::-moz-progress-bar { background: var(--ink); }
+.pill.warn { background: var(--warning-tint); color: var(--warning); white-space: normal; height: auto; min-height: 26px; padding: 4px 10px; line-height: 1.3; }
+.after-cards { margin: 16px 0 0; }
+.cardhead.plain { margin-bottom: 4px; }
+.pair.third { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: stretch; }
+.pair.fifths { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; margin-top: 8px; }
+.card .field { margin: 8px 0 12px; }
+.card .grid { margin-top: 8px; }
+.card .grid + .caption { margin-top: 10px; }
+.card .grid { background: transparent; }
+
+/* Five columns do not fit in two fifths of a laptop-width card: the table goes above the chart. */
+@media (max-width: 1100px) {
+  .pair.fifths { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  .pair.third { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .trio { grid-template-columns: minmax(0, 1fr); }
+  .grid tfoot, .grid tfoot tr { display: block; }
+  .grid tfoot tr { background: var(--subtle); border-radius: 14px; padding: 8px 12px; }
+  .grid tbody th, .grid tfoot th { display: block; height: auto; padding: 4px 0; border: 0; white-space: normal; font-weight: 600; background: none; }
+  .grid tfoot td { background: none; }
+}

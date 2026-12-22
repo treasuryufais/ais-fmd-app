@@ -60,6 +60,7 @@ The tests use sample data in a temporary file and never read `web/.env`. CI runs
 | `render.py` | Templates and what every page is handed |
 | `data.py` | Reads through `ais_fmd`, with the guard against the live database |
 | `routes/` | One module per page. `pending.py` serves every page not moved yet |
+| `tables.py`, `templates/_tablekit.html` | Tables sorted on the server, the order held in the address |
 | `charts.py`, `static/charts.js` | Charts: the shared Plotly figures, drawn for light and dark, shown by plotly.js |
 | `planner.py` | The Events > Plan prototype, on made-up history, in memory |
 | `templates/`, `static/` | Pages, the partials HTMX swaps in, today's look, HTMX itself (2.0.4) |

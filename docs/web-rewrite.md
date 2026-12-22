@@ -124,7 +124,7 @@ Everything in `CLAUDE.md` applies. In particular:
 | Phase | State |
 |---|---|
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
-| 1. Read-only pages | Home done 2026-12-21. Next: Dues |
+| 1. Read-only pages | Home and Dues done 2026-12-21. Next: Transactions (list) |
 | 2 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -137,7 +137,7 @@ a page saying it is still in the Streamlit app.
 | Streamlit page (tabs inside it) | Who sees it | New route | Status |
 |---|---|---|---|
 | Home (`Home.py`; the old `Dashboard.py` merged into it) | Everyone but a VP, who lands on My Committee | `/`, `/home/detail` | Moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer and President: every figure, chart, the scope and semester pickers and the budgets table agree. Differences, all meant: see "Home" under the table. Not yet seen by Mason |
-| Dues (`DuesHub`: `Dues`, `Roster` for the treasurer) | Everyone but a VP | `/dues`, `/dues/roster` | Not moved |
+| Dues (`DuesHub`: `Dues`, `Roster` for the treasurer) | Everyone but a VP | `/dues`, `/dues/roster` | Dues: moved 2026-12-21. Compared with Streamlit as Treasurer and President on the sample data, with and without a roster and dues prices: every figure, the 24 flagged payments, all four tables and the chart agree. Differences, all meant: see "Dues" under the table. Roster: not moved (it saves; phase 2). Not yet seen by Mason |
 | Transactions (`TransactionsHub`: `ImportStatement` for the treasurer, `Transactions`, `ReviewQueue` for the treasurer) | Everyone but a VP | `/transactions/import`, `/transactions`, `/transactions/review` | All transactions: the list, its filters and paging are moved from the prototype, read-only, with a phone layout; sorting, totals and a full comparison with Streamlit are phase 1; saving is phase 2. The other two: not moved |
 | Events (`EventsHub`: `Events` = Calendar, `EventPlan` = Plan, `EventCharges` = Charges; Plan and Charges for officers) | Everyone | `/events`, `/events/plan`, `/events/charges` | Plan: the prototype only (made-up history, in memory, never saved). Calendar and Charges: not moved |
 | Planner (`Planner`) | Treasurer | `/planner` | Not moved |
@@ -166,5 +166,21 @@ a page saying it is still in the Streamlit app.
 
 Not compared in a browser: a Member (neither sample site has one to switch to; the tests cover what a Member is
 and is not shown), the charts' hover text line by line, and real data (no `web/.env` yet).
+
+### Dues: what differs from the Streamlit page
+
+- The semester and each table's order live in the address (`/dues?semester=Fall+2026&payers=payer`).
+- "Who has paid" and "Payments to check" sort by a click on a column heading, on the server (`web/tables.py`),
+  and end in a Total row. "Payment amounts" has a Total row too.
+- "Search members" narrows the rows already on the page instead of asking the server, so a member's name never
+  lands in an address or a log. The Total row follows what is shown.
+- Below 1100px the semesters table sits above its chart. Beside it, as in Streamlit, the last columns were cut off.
+- On a phone each row is a short card. The column headings are not shown there, so a phone keeps the page's own
+  order; a way to sort on a phone is still to do.
+- The sample data has no roster and no dues prices, so those two parts show their empty states until a roster is
+  uploaded and prices are set (both phase 2). To compare them, a made-up roster and prices were put into the local
+  sample database only; "Reset & reseed data" removes them.
+
+Not compared in a browser: a Member (as for Home; covered by the tests).
 
 `app.py` and `ais_fmd/nav.py` decide which pages each role sees. Read them before building navigation.

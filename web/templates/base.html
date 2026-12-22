@@ -28,11 +28,14 @@
   </main>
   {% block after %}{% endblock %}
   <script>
-    // On a narrow screen the pills scroll; bring the current one into view.
-    document.querySelectorAll(".pills [aria-current], .subtabs [aria-current]").forEach((el) => {
+    // On a narrow screen the pills scroll; bring the current one into view. Again once
+    // the icon font is in: until then each icon is its name spelled out, and far wider.
+    const settle = () => document.querySelectorAll(".pills [aria-current], .subtabs [aria-current]").forEach((el) => {
       const row = el.parentElement;
       row.scrollLeft = el.offsetLeft - row.offsetLeft - (row.clientWidth - el.offsetWidth) / 2;
     });
+    settle();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(settle);
     // The profile menu closes on Escape or a click anywhere else.
     (() => {
       const menu = document.querySelector("details.profile");

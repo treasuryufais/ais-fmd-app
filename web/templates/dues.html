@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% from "_chart.html" import chart %}
+{% from "_tablekit.html" import head %}
+{% block title %}Dues{% endblock %}
+{% block heading %}
+<h1>Dues</h1>
+<p class="lede">The organisation's most predictable income line: who has paid, how much is outstanding, and whether collection is tracking previous terms.</p>
+{% endblock %}
+{% block body %}
+{% if empty %}
+<div class="empty"><p><b>{{ empty[0] }}</b></p><p>{{ empty[1] }}</p></div>
+{% else %}
+<form class="pick" method="get" action="/dues" hx-get="/dues" hx-target="#dues-body" hx-select="#dues-body" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change">
+  <label class="field"><span>Semester</span>
+    <select class="control" name="semester">{% for s in semesters %}<option {% if s == semester %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+  </label>
+  <noscript><button class="btn" type="submit">Show</button></noscript>
+</form>
+
+<div id="dues-body" aria-live="polite">
+{% if no_dues %}
+<div class="empty"><p><b>No dues payments found in {{ semester }}</b></p><p>Dues are identified by committee assignment or by the standard payment amounts arriving via Venmo or Zelle.</p></div>
+{% else %}
+
+<div class="trio">
+  <section class="card" aria-label="Collected">
+    <div class="metric"><span class="metric-label">Collected</span><span class="metric-value">{{ h.collected }}</span></div>
+    {% if h.span %}<p class="caption small">{{ h.span }}</p>{% endif %}
+  </section>
+  <section class="card" aria-label="Paid">
+    <div class="metric"><span class="metric-label">{{ "Paid" if h.has_roster else "Members paid" }}</span><span class="metric-value">{{ h.paid }}</span></div>
+    <p class="caption small">{{ h.unpaid }}</p>
+    {% if h.unmatched %}<p><span class="pill warn">{{ h.unmatched }}</span></p>{% endif %}
+  </section>
+  <section class="card" aria-label="Collection rate">
+    <div class="metric"><span class="metric-label">Collection rate</span><span class="metric-value">{{ h.rate }}</span></div>
+    {% if h.rate_value is not none %}
+    <progress class="neutral" max="100" value="{{ h.rate_value | round(1) }}" aria-label="Collection rate">{{ h.rate }}</progress>
+    {% else %}
+    <p class="caption small">Needs the {{ semester }} roster</p>
+    {% endif %}
+  </section>
+</div>
+
+{% if roster_href %}
+<p class="after-cards"><a class="btn small" href="{{ roster_href }}">
+  {% if h.has_roster %}<span class="icon" aria-hidden="true">arrow_forward</span>See who hasn't paid
+  {% else %}<span class="icon" aria-hidden="true">upload</span>Upload roster{% endif %}
+</a></p>
+{% endif %}
+
+<hr class="rule">
+
+<section aria-labelledby="checks-title">
+  <div class="cardhead plain"><h2 id="checks-title">Payments to check</h2>
+    {% if checks.configured %}<span class="pill {{ 'over' if checks.count else 'ontrack' }}">{{ checks.count }}</span>{% endif %}
+  </div>
+  {% if not checks.configured %}
+  <div class="empty"><p><b>No price dates set for {{ semester }}</b></p><p>Set the early price, the day it ends and the late price on Treasury → Terms, and every payment is checked against the price for its date.</p></div>
+  {% else %}
+  <p class="caption small">{{ checks.note }}</p>
+  {% if checks.rows %}
+  <div class="grid" id="checks">
+    <table>
+      {{ head(checks.headers, "#checks") }}
+      <tbody>
+        {% for row in checks.rows %}
+        <tr>
+          <td class="date" data-label="Date">{{ row.date_text }}</td>
+          <td data-label="Payer">{{ row.payer }}</td>
+          <td class="num" data-label="Amount">{{ row.amount | dollar }}</td>
+          <td data-label="Check">{{ row.check }}</td>
+          <td class="wrap" data-label="Detail">{{ row.detail }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot><tr><th scope="row" colspan="2">Total, {{ checks.count }} to check</th><td class="num" data-label="Amount">{{ checks.total | dollar }}</td><td colspan="2"></td></tr></tfoot>
+    </table>
+  </div>
+  {% endif %}
+  {% endif %}
+</section>
+
+<hr class="rule">
+
+<div class="pair third">
+  <section class="card" aria-labelledby="rates-title">
+    <div class="cardhead"><h2 id="rates-title">Payment amounts</h2></div>
+    <div class="grid plain">
+      <table>
+        <thead><tr><th scope="col" class="num">Amount</th><th scope="col" class="num">Payments</th></tr></thead>
+        <tbody>
+          {% for row in rates %}<tr><td class="num" data-label="Amount">{{ row.amount | dollar }}</td><td class="num" data-label="Payments">{{ "{:,}".format(row.payments) }}</td></tr>{% endfor %}
+        </tbody>
+        <tfoot><tr><th scope="row">Total</th><td class="num" data-label="Payments">{{ "{:,}".format(rates_total) }}</td></tr></tfoot>
+      </table>
+    </div>
+    <p class="caption small">Multiple amounts usually mean an instalment rate alongside the full rate.</p>
+  </section>
+
+  <section class="card" aria-labelledby="payers-title">
+    <div class="cardhead"><h2 id="payers-title">Who has paid</h2></div>
+    {% if not payers.rows %}
+    <div class="empty"><p><b>No payer names could be recovered</b></p><p>Names are read from the transfer description, which not every payment carries.</p></div>
+    {% else %}
+    <label class="field"><span>Search members</span>
+      <input class="control" id="payer-search" type="search" placeholder="name…" autocomplete="off" spellcheck="false" aria-controls="payers">
+    </label>
+    <div id="payers">
+      <div class="grid">
+        <table>
+          {{ head(payers.headers, "#payers") }}
+          <tbody>
+            {% for row in payers.rows %}
+            <tr data-name="{{ row.payer | lower }}" data-paid="{{ row.paid }}" data-payments="{{ row.payments }}">
+              <th scope="row">{{ row.payer }}</th>
+              <td class="num" data-label="Paid">{{ row.paid | dollar }}</td>
+              <td class="num" data-label="Payments">{{ "{:,}".format(row.payments) }}</td>
+              <td class="date" data-label="First payment">{{ row.first_text }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot><tr><th scope="row">Total</th><td class="num" data-label="Paid" data-total="paid">{{ payers.total_paid | dollar }}</td><td class="num" data-label="Payments" data-total="payments">{{ "{:,}".format(payers.total_payments) }}</td><td></td></tr></tfoot>
+        </table>
+      </div>
+      <p class="caption small" id="payer-count" data-all="{{ payers.count }}. Repeat payments are aggregated per person.">{{ payers.count }}. Repeat payments are aggregated per person.</p>
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+<hr class="rule">
+
+<section class="card" aria-labelledby="terms-title">
+  <div class="cardhead"><h2 id="terms-title">Across semesters</h2></div>
+  <div class="pair fifths">
+    <div class="grid plain">
+      <table>
+        <thead><tr><th scope="col">Semester</th><th scope="col" class="num">Collected</th><th scope="col" class="num">Payments</th><th scope="col" class="num">Unique payers</th><th scope="col" class="num">Average</th></tr></thead>
+        <tbody>
+          {% for row in terms %}
+          <tr{% if row.current %} aria-current="true"{% endif %}>
+            <th scope="row">{{ row.semester }}</th>
+            <td class="num" data-label="Collected">{{ row.collected | dollar }}</td>
+            <td class="num" data-label="Payments">{{ "{:,}".format(row.payments) }}</td>
+            <td class="num" data-label="Unique payers">{{ "{:,}".format(row.payers) }}</td>
+            <td class="num" data-label="Average">{{ row.average | dollar }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if terms_chart %}
+    {{ chart(terms_chart, "Dues collected in each semester, " ~ semester ~ " picked out. The table beside it has the same figures.") }}
+    {% else %}
+    <div class="empty"><p><b>Nothing to compare yet</b></p></div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+</div>
+{% endif %}
+{% endblock %}
+{% block after %}
+{% if plotly_src %}
+<script src="{{ plotly_src }}" crossorigin="anonymous"></script>
+<script src="{{ static('charts.js') }}"></script>
+{% endif %}
+<script>
+  // "Search members" narrows the rows already here. Nothing is sent anywhere, so a
+  // name never lands in an address or a log; without JavaScript the whole list shows.
+  (() => {
+    const dollars = (n) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
+    const narrow = () => {
+      const box = document.getElementById("payer-search");
+      const count = document.getElementById("payer-count");
+      if (!box || !count) return;
+      const want = box.value.trim().toLowerCase();
+      let shown = 0, paid = 0, payments = 0;
+      document.querySelectorAll("#payers tbody tr").forEach((row) => {
+        const hit = !want || row.dataset.name.includes(want);
+        row.hidden = !hit;
+        if (hit) { shown += 1; paid += Number(row.dataset.paid); payments += Number(row.dataset.payments); }
+      });
+      document.querySelector('#payers [data-total="paid"]').textContent = dollars(paid);
+      document.querySelector('#payers [data-total="payments"]').textContent = payments.toLocaleString("en-US");
+      count.textContent = want
+        ? `${shown.toLocaleString("en-US")} member${shown === 1 ? "" : "s"} match “${box.value.trim()}”.`
+        : count.dataset.all;
+    };
+    document.addEventListener("input", (e) => { if (e.target.id === "payer-search") narrow(); });
+    document.body.addEventListener("htmx:afterSwap", narrow);
+  })();
+</script>
+{% endblock %}
