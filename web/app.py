@@ -16,7 +16,6 @@ Where things are:
 from __future__ import annotations
 
 import os
-import secrets
 import sys
 from pathlib import Path
 from urllib.parse import quote
@@ -32,7 +31,7 @@ from starlette.middleware.sessions import SessionMiddleware  # noqa: E402
 
 import identity as who  # noqa: E402
 import render  # noqa: E402
-from routes import account, alerts, audit, committee, dues, events, help, home, pending, quality, reconciliation, review, transactions  # noqa: E402
+from routes import account, alerts, audit, committee, dues, events, help, home, importer, pending, quality, reconciliation, review, transactions  # noqa: E402
 
 app = FastAPI(
     title="UF AIS Financial Management",
@@ -47,7 +46,7 @@ app = FastAPI(
 # anywhere else, so sign-in is refused there until one is set (routes/account.py).
 app.add_middleware(
     SessionMiddleware,
-    secret_key=who.session_secret() or secrets.token_urlsafe(48),
+    secret_key=who.signing_key(),
     session_cookie="fmd_session",
     max_age=who.SESSION_HOURS * 3600,
     same_site="lax",
@@ -66,6 +65,7 @@ app.include_router(help.router)
 app.include_router(quality.router)
 app.include_router(reconciliation.router)
 app.include_router(review.router)
+app.include_router(importer.router)
 app.include_router(transactions.router)
 app.include_router(events.router)
 app.include_router(pending.router)

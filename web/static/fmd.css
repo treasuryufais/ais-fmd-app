@@ -796,3 +796,65 @@ progress.neutral::-moz-progress-bar { background: var(--ink); }
 .neversent summary { cursor: pointer; font-weight: 600; }
 .neversent ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
 .checked .grid td:nth-child(3), .checked .grid td:nth-child(7) { white-space: normal; min-width: 220px; overflow-wrap: anywhere; }
+
+/* Import & review */
+.status { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px 16px; margin-bottom: 12px; }
+.statustop { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 14px; }
+.statustop b { font-weight: 600; overflow-wrap: anywhere; }
+.statustop span { color: var(--ink-soft); }
+.status ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.status li { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.status .bar, .progress .bar, .meter .bar { display: block; height: 8px; border-radius: 999px; background: var(--grid); overflow: hidden; }
+.status .bar i { display: block; height: 8px; border-radius: 999px; background: var(--accent); }
+.status .done .bar { background: var(--ink); }
+.status .label { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.status .dot { flex: none; width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700; background: var(--subtle); color: var(--ink-soft); }
+.status .done .dot { background: var(--ink); color: var(--on-ink, #fff); }
+.status .active .dot { background: var(--accent); color: #fff; }
+.status .name { display: block; font-weight: 600; line-height: 1.3; }
+.status .sub { display: block; font-size: 13px; color: var(--ink-soft); line-height: 1.35; overflow-wrap: anywhere; }
+.status .needs .sub { color: var(--accent-dim); font-weight: 700; }
+.uploadcard { margin-bottom: 16px; }
+.uploadform { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: end; }
+.uploadform small { grid-column: 1 / -1; color: var(--ink-soft); font-size: 13px; }
+.control.file { height: auto; padding: 8px 10px; }
+.statements .grid td { white-space: normal; vertical-align: middle; }
+.statements td > span { display: flex; flex-direction: column; gap: 2px; }
+.progress { display: flex; flex-direction: column; gap: 4px; color: var(--ink-soft); min-width: 120px; }
+.progress .bar { height: 6px; }
+.progress .bar i { display: block; height: 6px; background: var(--accent); }
+.progress.done { color: var(--ink); }
+.progress.done .bar i { background: var(--ink); }
+.progress.needs { color: var(--accent-dim); font-weight: 700; }
+.filenote { margin: 0 0 12px; overflow-wrap: anywhere; }
+.askhaiku { margin: 16px 0; display: grid; gap: 10px; }
+.askhaiku p { margin: 0; }
+.askform { display: flex; flex-wrap: wrap; gap: 10px; }
+.meter { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-soft); }
+.meter .bar { flex: 0 0 160px; height: 6px; }
+.meter .bar i { display: block; height: 6px; background: var(--ink); }
+.meter b { color: var(--ink); font-weight: 600; }
+.needsyou { margin-top: 8px; }
+.needsyou .sectionhead { margin-bottom: 6px; }
+.needsyou > .caption { margin: 0; }
+.booked, .skipped { margin-top: 16px; }
+.booked > summary, .skipped > summary { cursor: pointer; font-weight: 600; }
+.booked > summary .pill { margin-left: 6px; }
+.booked .caption { margin: 10px 0; }
+.booked .grid td, .skipped .grid td { white-space: normal; }
+.booked .grid td:nth-child(3), .booked .grid td:nth-child(4) { min-width: 150px; }
+.booked .grid td:nth-child(8) { min-width: 240px; overflow-wrap: anywhere; }
+.booked .grid select.control { min-width: 132px; height: 34px; font-size: 13px; }
+.glance { margin-top: 16px; }
+.glance .sectionhead .caption { font-weight: 400; margin-left: 6px; letter-spacing: 0; }
+.glance .kpis { margin-bottom: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.chips span { background: var(--subtle); border-radius: 999px; padding: 5px 12px; font-size: 14px; }
+.glance.htmx-request { opacity: .6; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 20px; }
+@media (max-width: 640px) {
+  .status ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .uploadform { grid-template-columns: minmax(0, 1fr); }
+  .glance .sectionhead .caption { display: block; margin: 4px 0 0; }
+}

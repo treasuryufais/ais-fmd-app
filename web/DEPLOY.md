@@ -76,7 +76,7 @@ cutover; with none, the production address shows a "not configured" page and rea
 | `AIS_FMD_ENV` | The word `production`. It means "use Supabase, require sign-in", not "live" | No |
 | `SUPABASE_URL` | FMD Staging's URL, the one already in `web/.env.example`. The site refuses to start on any other project | No |
 | `SUPABASE_SERVICE_KEY` | FMD Staging's secret key (Supabase > FMD Staging > Project Settings > API Keys) | **Yes** |
-| `WEB_SESSION_SECRET` | Signs the sign-in cookie. Any random text of 32 characters or more, made by you (below) | **Yes** |
+| `WEB_SESSION_SECRET` | Signs the sign-in cookie, and a statement between its upload and its save. Any random text of 32 characters or more, made by you (below). Changing it signs everyone out and makes any half-imported statement need reading again | **Yes** |
 | `TREASURY_PASSWORD` | The password for the treasury sign-in on this site. Choose a new one; do not reuse the live app's | **Yes** |
 | `TREASURY_OPERATOR_EMAIL` | Optional. The name written in the audit log for password sign-ins. Defaults to `treasurer` | No |
 | `AIS_FMD_LLM_ENABLED` | `0`. The model stays off on staging | No |

@@ -1,0 +1,337 @@
+{% extends "base.html" %}
+{% block title %}Import &amp; review{% endblock %}
+{% block heading %}
+<h1>Import &amp; review</h1>
+<p class="lede">Upload a statement, settle what the rules and Haiku couldn't, save it, then let the AI check look it over.</p>
+{% endblock %}
+
+{% macro statusbar(bar) %}
+<section class="card status" id="statusbar" aria-label="Statement status">
+  <div class="statustop"><b>{{ bar.title }}</b><span>{{ bar.right }}</span></div>
+  <ol>
+    {% for s in bar.stages %}
+    <li class="{{ s.state }}{% if s.needs %} needs{% endif %}"{% if s.state == "active" %} aria-current="step"{% endif %}>
+      <span class="bar">{% if s.state == "active" %}<i style="width: {{ s.fill }}%"></i>{% endif %}</span>
+      <div class="label"><span class="dot" aria-hidden="true">{% if s.state == "done" %}&#10003;{% else %}{{ loop.index }}{% endif %}</span>
+        <span><span class="name">{{ s.label }}{% if s.state == "done" %}<span class="sr"> (done)</span>{% endif %}</span><span class="sub">{{ s.sub }}</span></span></div>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endmacro %}
+
+{% macro uploadform() %}
+<section class="card uploadcard">
+  <form method="post" action="/transactions/import" enctype="multipart/form-data" class="uploadform">
+    <label class="field"><span>Choose a {{ source_name }} export, or drop it on the button</span>
+      <input class="control file" type="file" name="statement" accept="{{ kinds }}" required aria-describedby="upload-help"></label>
+    <button class="btn primary">Read this statement</button>
+    <small id="upload-help">{{ source_name }} export (CSV or Excel), up to {{ most_mb }} MB. Rows already in the books are skipped automatically. Reading it saves nothing.</small>
+  </form>
+</section>
+{% endmacro %}
+
+{% macro skipped(duplicates) %}
+{% if duplicates %}
+<details class="card outline skipped">
+  <summary>{{ duplicates | length }} row(s) already in the books — skipped</summary>
+  <div class="grid plain"><table>
+    <thead><tr><th scope="col">Date</th><th scope="col" class="num">Amount</th><th scope="col">Merchant</th></tr></thead>
+    <tbody>{% for d in duplicates %}<tr><td data-label="Date"><span class="nb">{{ d.day }}</span></td><td data-label="Amount" class="num">{{ d.amount | dollar }}</td><td data-label="Merchant"><span>{{ d.merchant }}</span></td></tr>{% endfor %}</tbody>
+  </table></div>
+</details>
+{% endif %}
+{% endmacro %}
+
+{% macro picker(name, chosen, label, committees, extra=None, blank="None (it waits in Needs attention)") %}
+<select class="control" name="{{ name }}" aria-label="{{ label }}">
+  <option value="">{{ blank }}</option>
+  {% if extra %}<option value="{{ extra[0] }}" {% if extra[0] | string == chosen %}selected{% endif %}>{{ extra[1] }}</option>{% endif %}
+  {% for cid, cname in committees %}<option value="{{ cid }}" {% if cid | string == chosen %}selected{% endif %}>{{ cname }}</option>{% endfor %}
+</select>
+{% endmacro %}
+
+{% block body %}
+{% if read_only %}<p class="notice"><span class="icon" aria-hidden="true">lock</span> You are signed in as President: this page is read-only for you. You can read a statement to see how it would be sorted; nothing can be saved.</p>{% endif %}
+{{ statusbar(bar) }}
+{% if notice %}<p class="notice {{ notice[0] }}" role="alert">{{ notice[1] }}</p>{% endif %}
+
+{% if state == "start" %}
+  {% if problem %}<div class="notice error" role="alert"><p><b>{{ problem.headline }}</b></p>{% for part in problem.parts %}<p>{{ part }}</p>{% endfor %}</div>{% endif %}
+  {% for warning in warnings %}<p class="notice warn">{{ warning }}</p>{% endfor %}
+  {{ uploadform() }}
+  <section class="card statements">
+    <h2 class="sectionhead small">Your statements</h2>
+    {% if statements %}
+    <div class="grid plain"><table>
+      <thead><tr><th scope="col">Statement</th><th scope="col">Imported &amp; categorized</th><th scope="col">Review</th><th scope="col">AI check</th></tr></thead>
+      <tbody>
+        {% for s in statements %}
+        <tr>
+          <td data-label="Statement"><span><b>{{ s.name }}</b><span class="caption small">{{ s.when }} · {{ s.total }} rows</span></span></td>
+          {% for label, c in (("Imported & categorized", s.imported), ("Review", s.review), ("AI check", s.ai)) %}
+          <td data-label="{{ label }}"><span class="progress{% if c.done %} done{% endif %}{% if c.needs %} needs{% endif %}"><span class="bar"><i style="width: {{ c.fill }}%"></i></span><span>{{ c.text }}</span></span></td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    <p class="caption">Read from what's already in the books: rows still without a committee, and which charges the AI check has looked at.</p>
+    {% else %}
+    <div class="empty"><p><b>Nothing uploaded yet</b></p><p>Statements you upload above appear here with their review and AI check progress.</p></div>
+    {% endif %}
+  </section>
+
+{% elif state == "nothing" %}
+  {% if caption %}<p class="caption filenote">{{ caption }}</p>{% endif %}
+  {% for warning in warnings %}<p class="notice warn">{{ warning }}</p>{% endfor %}
+  <p class="notice warn" role="status">Every row in this file is already in the books. Nothing to do.</p>
+  {{ uploadform() }}
+  {{ skipped(duplicates) }}
+
+{% elif state == "ask" %}
+  <p class="caption filenote">{{ caption }}</p>
+  {% for warning in warnings %}<p class="notice warn">{{ warning }}</p>{% endfor %}
+  <div class="kpis">
+    {% for label, value in metrics %}<div class="card"><div class="metric"><span class="metric-label">{{ label }}</span><span class="metric-value">{{ value }}</span></div></div>{% endfor %}
+  </div>
+  <section class="card askhaiku">
+    <h2 class="sectionhead small">Ask Haiku about the {{ plan.rows }} row(s) the rules left?</h2>
+    <p class="caption">Haiku sees how the rest of this upload was booked. Anything it's under {{ threshold }} sure of comes back to you with its suggestion attached. One metered run.</p>
+    <form method="post" action="/transactions/import/review" class="askform">
+      <input type="hidden" name="staged" value="{{ sealed }}">
+      <input type="hidden" name="skip" value="1">
+      <button class="btn">Skip, I'll do them</button>
+      {% if can_book %}<button class="btn primary" formaction="/transactions/import/ask">Ask Haiku about {{ plan.rows }} row(s) · at most ${{ plan.ceiling }}</button>{% endif %}
+    </form>
+    <p class="meter"><span>Haiku this month</span><span class="bar" aria-hidden="true"><i style="width: {{ meter.width }}%"></i></span><b>{{ meter.spent }} of {{ meter.cap }}</b></p>
+  </section>
+  {{ skipped(duplicates) }}
+  <p class="caption"><a href="/transactions/import">Choose a different file</a></p>
+
+{% elif state == "review" %}
+  <p class="caption filenote">{{ caption }}</p>
+  {% for warning in warnings %}<p class="notice warn">{{ warning }}</p>{% endfor %}
+  {% if haiku %}<p class="notice {{ haiku.kind }}" role="status">{{ haiku.note }}</p>{% endif %}
+
+  {% if can_book %}<form id="importform" method="post" action="/transactions/import/save" data-purposes='{{ purpose_of | tojson }}'>
+  <input type="hidden" name="staged" value="{{ sealed }}">{% endif %}
+
+  <section class="needsyou" aria-labelledby="needs-head">
+    <h2 class="sectionhead small" id="needs-head">Needs you</h2>
+    {% if not cards %}
+    <p class="notice good">Every new row has a committee. Save when you're ready.</p>
+    {% else %}
+    {% if can_book %}
+    <p class="caption" id="needcount">{{ open_count }} of {{ cards | length }} still need a committee. Choices aren't saved until you press Save below; anything left blank waits in Needs attention.</p>
+    {% else %}
+    <p class="caption">{{ cards | length }} have no committee. The treasurer chooses one here before saving; anything left blank waits in Needs attention.</p>
+    {% endif %}
+    <ul class="inbox" id="cards">
+      {% for c in cards %}
+      <li class="card outline row{% if c.booked %} chosen{% endif %}" data-row="{{ c.i }}">
+        {% if c.group and can_book %}
+        <div class="together" data-group="{{ c.group.ids | join(',') }}" hidden>
+          <p class="caption">{{ c.group.count }} {{ c.group.merchant }} charges on the same card in this upload. Booking them together remembers nothing for next time.</p>
+          {% if c.group.option %}
+          <button type="button" class="btn small" data-book-all="{{ c.group.option[0] }}">Book all {{ c.group.count }} as {{ c.group.option[1] }}</button>
+          {% else %}
+          <label class="field"><span>Book all {{ c.group.count }} as</span>
+            <select class="control" data-book-all-pick>
+              <option value="">Choose a committee</option>
+              {% for cid, name in committees %}<option value="{{ cid }}">{{ name }}</option>{% endfor %}
+            </select>
+          </label>
+          {% endif %}
+        </div>
+        {% endif %}
+        <div class="rowbody">
+          <div class="what">
+            <p class="rowtop"><span class="amt{% if c.money_in %} in{% endif %}">{{ c.amount }}</span> <span class="who">{{ c.merchant }}</span> <span class="when">{{ c.day }}</span></p>
+            {% if c.card %}<p class="rowcard">{{ c.card }}</p>{% endif %}
+            <p class="rowwhy"><span class="tag">{{ c.tag }}</span> <span>{{ c.why }}</span></p>
+            <details class="bankline"><summary>Bank line</summary><code>{{ c.bank_line }}</code></details>
+          </div>
+          {% if can_book %}
+          <div class="choice">
+            {% if c.options %}
+            <fieldset class="bookas">
+              <legend>Book as</legend>
+              <label class="pick"><input type="radio" name="pick-{{ c.i }}" value="" {% if not c.pick %}checked{% endif %}><span>Not yet</span></label>
+              {% for cid, name in c.options %}<label class="pick"><input type="radio" name="pick-{{ c.i }}" value="{{ cid }}" {% if cid | string == c.pick %}checked{% endif %}><span>{{ name }}</span></label>{% endfor %}
+            </fieldset>
+            {% endif %}
+            <label class="field"><span>{{ "Other committee" if c.options else "Book as" }}</span>
+              {{ picker("committee-" ~ c.i, c.other, ("Other committee" if c.options else "Book as") ~ " for " ~ c.merchant ~ ", " ~ c.day, committees, blank="Choose a committee") }}
+            </label>
+            <label class="field purpose"><span>Purpose</span>
+              <select class="control" name="purpose-{{ c.i }}">
+                <option value="">From the committee you pick</option>
+                <option value="{{ no_purpose }}" {% if c.purpose == no_purpose %}selected{% endif %}>None</option>
+                {% for p in purposes %}<option value="{{ p }}" {% if p == c.purpose %}selected{% endif %}>{{ p }}</option>{% endfor %}
+              </select>
+            </label>
+            <p class="caption small">Purpose fills in from the committee you pick; you can change it.</p>
+          </div>
+          {% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+
+  <details class="card outline booked" id="by-haiku">
+    <summary>Booked by Haiku <span class="pill approaching">{{ haiku_rows | length }}</span></summary>
+    {% if not haiku %}
+    <p class="caption">{{ "Haiku didn't run for this upload." if model_on else "Haiku is switched off here, so the rules' results are all there is." }}</p>
+    {% if plan and can_book %}<p><button class="btn" formaction="/transactions/import/ask">Ask Haiku about {{ plan.rows }} row(s) · at most ${{ plan.ceiling }}</button></p>{% endif %}
+    {% elif not haiku_rows %}
+    <p class="caption">Haiku wasn't at least {{ threshold }} sure of any row, so every one it saw is under Needs you.</p>
+    {% else %}
+    <p class="caption">Haiku was at least {{ threshold }} sure of these {{ haiku_rows | length }} and booked them. Change <b>Book as</b> to correct one; clear it to leave the row for Needs attention.</p>
+    <div class="grid plain"><table>
+      <thead><tr><th scope="col">Date</th><th scope="col" class="num">Amount</th><th scope="col">Merchant</th><th scope="col">Card</th><th scope="col">Haiku's pick</th><th scope="col" class="num">Confidence</th><th scope="col">Book as</th><th scope="col">Haiku's reason</th></tr></thead>
+      <tbody>
+        {% for r in haiku_rows %}
+        <tr>
+          <td data-label="Date"><span class="nb">{{ r.day }}</span></td>
+          <td data-label="Amount" class="num">{{ r.plain_amount | dollar }}</td>
+          <td data-label="Merchant"><span>{{ r.merchant }}</span></td>
+          <td data-label="Card"><span>{{ r.card }}</span></td>
+          <td data-label="Haiku's pick"><span>{{ r.pick }}</span></td>
+          <td data-label="Confidence" class="num">{{ "%d%%" | format(r.confidence) if r.confidence is not none else "—" }}</td>
+          <td data-label="Book as">{% if can_book %}{{ picker("committee-" ~ r.i, r.committee, "Book as, for " ~ r.merchant ~ ", " ~ r.day, committees, r.extra) }}{% else %}<span>{{ r.now or "—" }}</span>{% endif %}</td>
+          <td data-label="Haiku's reason"><span>{{ r.reason }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    {% endif %}
+  </details>
+
+  <details class="card outline booked" id="by-rules"{% if not cards %} open{% endif %}>
+    <summary>Booked by card roster or rules <span class="pill approaching">{{ rule_rows | length }}</span></summary>
+    {% if not rule_rows %}
+    <p class="caption">The rules didn't book any new row.</p>
+    {% else %}
+    <p class="caption">{{ rule_rows | length }} booked by the card roster or one of the treasurer's rules. Correct any of them here before saving.</p>
+    <div class="grid plain"><table>
+      <thead><tr><th scope="col">Date</th><th scope="col" class="num">Amount</th><th scope="col">Merchant</th><th scope="col">Card</th><th scope="col">Committee</th><th scope="col">Purpose</th><th scope="col">How</th><th scope="col">Why</th></tr></thead>
+      <tbody>
+        {% for r in rule_rows %}
+        <tr>
+          <td data-label="Date"><span class="nb">{{ r.day }}</span></td>
+          <td data-label="Amount" class="num">{{ r.plain_amount | dollar }}</td>
+          <td data-label="Merchant"><span>{{ r.merchant }}</span></td>
+          <td data-label="Card"><span>{{ r.card }}</span></td>
+          {% if can_book %}
+          <td data-label="Committee">{{ picker("committee-" ~ r.i, r.committee, "Committee for " ~ r.merchant ~ ", " ~ r.day, committees, r.extra) }}</td>
+          <td data-label="Purpose"><select class="control" name="purpose-{{ r.i }}" aria-label="Purpose for {{ r.merchant }}, {{ r.day }}">
+            <option value="{{ no_purpose }}" {% if r.purpose == no_purpose %}selected{% endif %}>None</option>
+            {% if r.extra_purpose %}<option value="{{ r.extra_purpose }}" {% if r.purpose == r.extra_purpose %}selected{% endif %}>{{ r.extra_purpose }}</option>{% endif %}
+            {% for p in purposes %}<option value="{{ p }}" {% if p == r.purpose %}selected{% endif %}>{{ p }}</option>{% endfor %}
+          </select></td>
+          {% else %}
+          <td data-label="Committee"><span>{{ r.now or "—" }}</span></td>
+          <td data-label="Purpose"><span>{{ r.now_purpose or "—" }}</span></td>
+          {% endif %}
+          <td data-label="How"><span>{{ r.how }}</span></td>
+          <td data-label="Why"><span>{{ r.why }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    {% endif %}
+  </details>
+
+  <section class="card glance" id="glance"
+    {% if can_book %}hx-post="/transactions/import/review" hx-trigger="change from:#importform delay:300ms" hx-include="#importform"
+    hx-select="#glance" hx-target="this" hx-swap="outerHTML" hx-select-oob="#statusbar,#savetext,#savebutton,#needcount"{% endif %}>
+    <h2 class="sectionhead small">This statement at a glance <span class="caption">A total that looks wrong usually means a row is booked to the wrong committee.</span></h2>
+    <div class="kpis three inset">
+      <div class="card"><div class="metric"><span class="metric-label">Money in</span><span class="metric-value">{{ glance.money_in }}</span></div></div>
+      <div class="card"><div class="metric"><span class="metric-label">Money out</span><span class="metric-value">{{ glance.money_out }}</span></div></div>
+      <div class="card"><div class="metric"><span class="metric-label">Not booked yet</span><span class="metric-value">{{ glance.unbooked }}</span></div></div>
+    </div>
+    <p class="chips">{% for name, value in glance.totals %}<span><b>{{ name }}</b> {{ value }}</span>{% endfor %}</p>
+    {% if can_book %}<noscript><p><button class="btn small" formaction="/transactions/import/review">Add up again with my choices</button></p></noscript>{% endif %}
+  </section>
+
+  {{ skipped(duplicates) }}
+
+  {% if can_book %}
+  <div class="savebar">
+    <p id="savetext">{% if left %}<b>{{ left }}</b> row(s) still need you. Save now and they wait in Needs attention.{% else %}Every row has a committee.{% endif %}</p>
+    <button class="btn primary" id="savebutton">{{ save_label }}</button>
+  </div>
+  </form>
+  {% endif %}
+  <p class="caption"><a href="/transactions/import" id="another">Choose a different file</a></p>
+
+{% elif state == "done" %}
+  <p class="notice good" role="status">{{ message }}</p>
+  <p class="actions">
+    {% if left %}<a class="btn" href="/transactions/review?view=uncategorized">{{ left }} waiting in Needs attention</a>{% endif %}
+    <a class="btn" href="/transactions/import">Upload another statement</a>
+  </p>
+  <h2 class="sectionhead small">AI check</h2>
+  {% include "_aicheck.html" %}
+{% endif %}
+{% endblock %}
+
+{% block after %}
+{% if state == "review" and can_book %}
+<script>
+  // Every choice is a field of the one form; nothing is saved until the bar at the
+  // bottom is pressed. This keeps a row to one committee, shows the purpose that
+  // choice fills in, and books look-alike rows together.
+  const form = document.getElementById("importform");
+  const purposeOf = JSON.parse(form.dataset.purposes);
+  let changed = false, sending = false;
+
+  function parts(card) {
+    const i = card.dataset.row;
+    return { radios: [...card.querySelectorAll(`input[name="pick-${i}"]`)], other: card.querySelector(`select[name="committee-${i}"]`),
+             purpose: card.querySelector(`select[name="purpose-${i}"]`) };
+  }
+  function sync(card) {
+    const { radios, other, purpose } = parts(card);
+    const picked = radios.find((r) => r.checked && r.value);
+    const committee = other.value || (picked ? picked.value : "");
+    purpose.options[0].textContent = committee ? `${purposeOf[committee] || "None"} (filled in)` : "From the committee you pick";
+    purpose.closest(".field").hidden = !committee;
+    if (!committee) purpose.value = "";
+    card.classList.toggle("chosen", !!committee);
+  }
+  function choose(card, committee) {
+    const { radios, other } = parts(card);
+    const button = committee && radios.find((r) => r.value === String(committee));
+    radios.forEach((r) => { r.checked = button ? r === button : r.value === ""; });
+    other.value = button ? "" : committee;
+    sync(card);
+  }
+  const group = (strip) => strip.dataset.group.split(",").map((i) => document.querySelector(`#cards [data-row="${i}"]`));
+
+  form.addEventListener("change", (e) => {
+    const el = e.target, card = el.closest("#cards .row");
+    changed = true;
+    if (el.matches("[data-book-all-pick]")) {
+      if (el.value) group(el.closest(".together")).forEach((c) => choose(c, el.value));
+      el.value = "";
+    } else if (card && el.name.startsWith("pick-")) { parts(card).other.value = ""; sync(card); }
+    else if (card && el.name.startsWith("committee-")) { parts(card).radios.forEach((r) => { r.checked = r.value === ""; }); sync(card); }
+  }, true);
+  form.addEventListener("click", (e) => {
+    const all = e.target.closest("[data-book-all]");
+    if (!all) return;
+    group(all.closest(".together")).forEach((c) => choose(c, all.dataset.bookAll));
+    form.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  form.addEventListener("submit", () => { sending = true; });
+  window.addEventListener("beforeunload", (e) => { if (changed && !sending) e.preventDefault(); });
+  document.querySelectorAll("#cards .together").forEach((strip) => { strip.hidden = false; });
+  document.querySelectorAll("#cards .row").forEach(sync);
+</script>
+{% endif %}
+{% endblock %}

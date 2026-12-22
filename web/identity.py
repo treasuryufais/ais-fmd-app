@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import hmac
 import os
+import secrets
 import time
 from collections import defaultdict, deque
 from urllib.parse import urlsplit
@@ -99,6 +100,19 @@ def served_locally(request: Request) -> bool:
 def session_secret() -> str | None:
     value = os.environ.get("WEB_SESSION_SECRET", "").strip()
     return value if len(value) >= 32 else None
+
+
+_PROCESS_KEY = secrets.token_urlsafe(48)
+
+
+def signing_key() -> str:
+    """
+    What signs the session cookie, and anything else the site hands a browser to
+    bring back (a statement between upload and save). Without WEB_SESSION_SECRET
+    it is random per process: fine for the open sample site, useless anywhere a
+    second process answers the next request.
+    """
+    return session_secret() or _PROCESS_KEY
 
 
 def to_session(identity: Identity, via: str) -> dict:

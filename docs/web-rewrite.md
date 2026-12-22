@@ -125,7 +125,7 @@ Everything in `CLAUDE.md` applies. In particular:
 |---|---|
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
 | 1. Read-only pages | Done 2026-12-21: Home, Dues, the Transactions list, My Committee, Alerts & Data Quality, Reconciliation (reading), the Audit Log and Help (the runbook). Every part of those pages that writes is phase 2 |
-| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; all of Needs attention (booking rows that have no committee; the treasurer's verdict on a VP's flag; the AI check's run and its flags). Next: Import Statement |
+| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; all of Needs attention (booking rows that have no committee; the treasurer's verdict on a VP's flag; the AI check's run and its flags); Import & review (a statement from the file to the books). Next: Dues checks, then Roster |
 | 3 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -134,6 +134,9 @@ Noticed in shared code while porting, left alone because it also runs the live a
 PR if Mason wants it:
 
 - The board pack's summary says "1 item need attention" (`ais_fmd/domain/report.py`; should read "needs").
+- The Import page offers `.xls` files, but the reader for that format (`xlrd`) is in no requirements file, so an
+  `.xls` export fails with "Could not read the file" on both sites. `.csv` and `.xlsx` work. Either add `xlrd`
+  or stop offering `.xls`.
 - In Streamlit, an AI check flag that has no draft for a VP shows "Draft to the VP" followed by "nan" whenever
   another open flag does have a draft (`ais_fmd/ui/spend_review.py`, `_open_flags`: the empty value arrives as
   NaN, which is truthy). The new site shows the line meant for that case.
@@ -156,6 +159,9 @@ PR if Mason wants it:
   and what is wrong with each field.
 - After a write the route redirects (303), and what the change did is said once on the page that follows
   (`render.flash`), so a reload repeats neither the change nor the message.
+- A page that needs to remember something between two requests (a statement between upload and save) carries
+  it in the page, signed with `who.signing_key()` and checked on the way back. Nothing is kept on the server,
+  because on the host a second request may be answered by a different process.
 - Tests for a write cover: each role that must be refused, with a check that nothing was written; a post from
   another site; what is recorded and under whose name; each field typed wrong; and a failure to save.
 
@@ -168,7 +174,7 @@ a page saying it is still in the Streamlit app.
 |---|---|---|---|
 | Home (`Home.py`; the old `Dashboard.py` merged into it) | Everyone but a VP, who lands on My Committee | `/`, `/home/detail` | Moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer and President: every figure, chart, the scope and semester pickers and the budgets table agree. Differences, all meant: see "Home" under the table. Not yet seen by Mason |
 | Dues (`DuesHub`: `Dues`, `Roster` for the treasurer) | Everyone but a VP | `/dues`, `/dues/roster` | Dues: moved 2026-12-21. Compared with Streamlit as Treasurer and President on the sample data, with and without a roster and dues prices: every figure, the 24 flagged payments, all four tables and the chart agree. Differences, all meant: see "Dues" under the table. Roster: not moved (it saves; phase 2). Not yet seen by Mason |
-| Transactions (`TransactionsHub`: `ImportStatement` for the treasurer, `Transactions`, `ReviewQueue` for the treasurer) | Everyone but a VP | `/transactions/import`, `/transactions`, `/transactions/review` | All transactions: the list moved 2026-12-21, and saving (category changes and event confirmations, Treasurer and Admin) moved the same day in phase 2. Compared with Streamlit as Treasurer on the sample data: the same rows in the same order, the same counts for each filter and search tried; a saved change writes the same two audit entries. Differences, all meant: see "Transactions" under the table. Needs attention: the Uncategorized list and its save moved 2026-12-21. Compared with Streamlit as Treasurer on the sample data: the same three counts, the same figures, the same 12 rows in the same order with the same suggestions and reasons; a booked row writes the same audit entries and the same training label. Disputed by VPs moved the same day: with three flags made on the sample data (a disputed event link, a "not ours", and one whose charge had moved since), the list read the same as Streamlit's word for word, and each verdict wrote the same audit entries. AI check flags moved the same day: with one made-up run in the sample data, the figures and the three open flags read the same as Streamlit's, apart from the "nan" noted below. A real run could not be made (the model is off on sample data). Differences: see "Needs attention" under the table. Import & review: not moved |
+| Transactions (`TransactionsHub`: `ImportStatement` for the treasurer, `Transactions`, `ReviewQueue` for the treasurer) | Everyone but a VP | `/transactions/import`, `/transactions`, `/transactions/review` | All transactions: the list moved 2026-12-21, and saving (category changes and event confirmations, Treasurer and Admin) moved the same day in phase 2. Compared with Streamlit as Treasurer on the sample data: the same rows in the same order, the same counts for each filter and search tried; a saved change writes the same two audit entries. Differences, all meant: see "Transactions" under the table. Needs attention: the Uncategorized list and its save moved 2026-12-21. Compared with Streamlit as Treasurer on the sample data: the same three counts, the same figures, the same 12 rows in the same order with the same suggestions and reasons; a booked row writes the same audit entries and the same training label. Disputed by VPs moved the same day: with three flags made on the sample data (a disputed event link, a "not ours", and one whose charge had moved since), the list read the same as Streamlit's word for word, and each verdict wrote the same audit entries. AI check flags moved the same day: with one made-up run in the sample data, the figures and the three open flags read the same as Streamlit's, apart from the "nan" noted below. A real run could not be made (the model is off on sample data). Differences: see "Needs attention" under the table. Import & review moved 2026-12-22. Compared with Streamlit as Treasurer on the sample data, with one made-up export read by both: the same status bar, the same 22 rows under Needs you in the same order with the same wording, the same totals, and after one choice the same totals again. Saved from the new site (29 rows, 3 of them with a choice, one rule booking corrected): Streamlit then listed the statement the same way and, given the file again, found every row already in the books. Differences: see "Import & review" under the table. Not checked: a Haiku run (the model is off on sample data), and a real export from the bank |
 | Events (`EventsHub`: `Events` = Calendar, `EventPlan` = Plan, `EventCharges` = Charges; Plan and Charges for officers) | Everyone | `/events`, `/events/plan`, `/events/charges` | Plan: the prototype only (made-up history, in memory, never saved). Calendar and Charges: not moved |
 | Planner (`Planner`) | Treasurer | `/planner` | Not moved |
 | Assistant (`AssistantHub`: `Assistant`, `Runbook` = Help; a VP gets Assistant without Help) | Everyone | `/assistant`, `/assistant/help` | Help: moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer: the live figures and all four sections word for word, apart from the two additions listed under "Help" below the table. Assistant: not moved (phase 4), so until then the Assistant link opens Help for everyone but a VP. Not yet seen by Mason |
@@ -215,6 +221,37 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
 - Edits stay staged while the filters change, and are saved even for rows no longer on screen. Leaving the page
   with unsaved edits asks first. After a save the list comes back filtered as it was.
 - Without JavaScript the Save button posts the page as it stands, which is why the comparison is the server's.
+
+### Import & review: what differs from the Streamlit page
+
+- **Where the statement is kept between steps.** The site keeps nothing between requests, so once a file is read
+  its rows travel in the page as a signed field (`web/upload.py`) and every later step starts from that field.
+  It is signed with the session key, names who read the file, and lasts 12 hours. The rows that are saved are the
+  rows that were read: nothing else the browser sends about them is used. Only a row's committee and purpose are
+  taken from the form, and they are checked against what the page offers. If the field cannot be read back (too
+  old, someone else's, or the site restarted with no `WEB_SESSION_SECRET` set), nothing is saved and the page
+  says to read the file again.
+- **A button reads the file.** Streamlit read it the moment it was chosen.
+- **Limits.** A file up to 4 MB and 750 new rows at a time, so the page stays under the host's 4.5 MB limit; a
+  longer export is refused with a note to split it by date. Streamlit took 200 MB and any number of rows.
+- **One page instead of three tabs.** Needs you is on top; Booked by Haiku and Booked by card roster or rules are
+  folded sections under it. All of it is one form, saved by the bar at the bottom.
+- **A row under Needs you stays a card.** Choosing a committee marks the card and shows the purpose that will be
+  filled in; "Not yet" (or an empty list) undoes it. Streamlit folded the row to one line with Undo.
+- **A suggestion on a retired budget line** reads "Operations · Meeting Food" and is booked that way, as on
+  Needs attention.
+- **Clearing Haiku's "Book as"** leaves the row with no committee, to wait in Needs attention. Streamlit moved it
+  up into Needs you. Choosing a different committee in place does the same job here.
+- **"Ask Haiku" from the review** starts the run directly (the button says how many rows and the most it can
+  cost). Streamlit went back to the question screen first. A row the treasurer has already chosen a committee
+  for keeps that choice; Haiku's answer is shown on it as a suggestion.
+- **The totals follow each choice** by asking the server again (`POST /transactions/import/review`, which writes
+  nothing). Without JavaScript there is a button for it.
+- **After saving**, the AI check is on the page as on Needs attention; its buttons lead there, where a run's
+  table is shown. The figures in the status bar come from the session and from the books.
+- **The President** may read a file and sees how it would be sorted, with no controls. Streamlit showed the
+  controls greyed out.
+- The rows that were skipped as already stored are listed on the review too, not only on the Haiku screen.
 
 ### Needs attention (Uncategorized): what differs from the Streamlit page
 
