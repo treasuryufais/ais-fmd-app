@@ -40,7 +40,7 @@ def test_everyone_signed_in_opens_the_directions(visit, person):
     # Each direction, and today's look, is offered on the pages this person may open, and no others.
     offered = {"member": ["Home", "Transactions"], "vp": ["My Committee", "My Transactions", "Events > Plan"]}.get(
         person, ["Home", "Transactions", "Events > Plan"])
-    assert re.findall(r">See ([^<]+)</button>", text) == offered * 4
+    assert re.findall(r">See ([^<]+)</button>", text) == offered * (len(looks.LOOKS) + 1)      # each direction, and today's look
     for to in re.findall(r'name="to" value="([^"]+)"', text):
         assert visit(person).get(to).status_code == 200
 
@@ -167,7 +167,7 @@ def test_each_directions_text_can_be_read(look, mode):
             assert ratio >= 4.5, f"{look}: --{text} on --{ground} is {ratio:.2f} to 1"
     # What sits on each direction's own colour.
     on_colour = {"ledger": [("#FFFFFF", "shell")], "statement": [("#FFFFFF", "action"), ("ink", "field"), ("ink-soft", "field")],
-                 "gameday": [("#000000", "field")]}[look]
+                 "gameday": [("#000000", "field")], "glass": [("#FFFFFF", "action")]}[look]
     for text, ground in on_colour:
         colour = text if text.startswith("#") else tokens[text][mode]
         assert _contrast(colour, tokens[ground][mode]) >= 4.5, f"{look}: {text} on --{ground}"
@@ -177,7 +177,8 @@ def test_each_directions_text_can_be_read(look, mode):
 def test_charts_are_drawn_in_the_directions_colours(look):
     swaps = looks.LOOKS[look].charts()
     tokens = _tokens(look)
-    assert swaps["font"] == looks.LOOKS[look].font and f'"{swaps["font"]}"' in (LOOKS / f"{look}.css").read_text(encoding="utf-8")
+    css = (LOOKS / f"{look}.css").read_text(encoding="utf-8")
+    assert swaps["font"] == looks.LOOKS[look].font and re.search(r"--font: \"?" + re.escape(swaps["font"]) + r"\b", css)
     for mode, palette in (("light", theme.LIGHT), ("dark", theme.DARK)):
         old = {pair[0]: pair[1] for pair in swaps[mode]}
         # The colours swapped out are the shared theme's own, so a change there is noticed here.
@@ -192,3 +193,69 @@ def test_the_swatches_shown_are_the_stylesheets_own_colours():
         used = (LOOKS / f"{look.key}.css").read_text(encoding="utf-8").upper()
         for role, light, dark in look.swatches:
             assert light.upper() in used and dark.upper() in used, f"{look.name}: {role} {light} / {dark} is not in its stylesheet"
+
+
+# --- Glass: what is read through a pane ----------------------------------------------------------
+
+
+def _over(top: str, under: str, share: float) -> str:
+    """`top` at `share` opacity laid over `under`."""
+    return "#" + "".join(f"{round(int(top[i:i + 2], 16) * share + int(under[i:i + 2], 16) * (1 - share)):02X}" for i in (1, 3, 5))
+
+
+@pytest.mark.parametrize("mode", [0, 1], ids=["light", "dark"])
+def test_text_on_glass_can_be_read_over_the_wash(mode):
+    """
+    A pane is its own fill at some share, with the page showing through the rest. The
+    worst it can have behind it is the wash at full strength, which no screen quite
+    reaches. (The blur also deepens the colour behind a little; this does not model that.)
+    """
+    css = (LOOKS / "glass.css").read_text(encoding="utf-8")
+    tokens = _tokens("glass")
+    shares = {name: int(share) / 100 for name, share in re.findall(r"--(glass[\w-]*): color-mix\(in srgb, var\(--card\) (\d+)%, transparent\)", css)}
+    assert set(shares) == {"glass", "glass-thick", "glass-thin"} and min(shares.values()) >= 0.3
+    washes = [tokens["wash-blue"][mode], tokens["wash-orange"][mode]]
+    grounds = {f"the {wash} wash": wash for wash in washes}
+    for name, share in shares.items():
+        for under in washes + [tokens["canvas"][mode]]:
+            grounds[f"--{name} over {under}"] = _over(tokens["card"][mode], under, share)
+    for text in ("ink", "ink-soft", "ink-mute", "accent-dim", "positive", "warning", "action-ink"):
+        for where, ground in grounds.items():
+            ratio = _contrast(tokens[text][mode], ground)
+            assert ratio >= 4.5, f"glass: --{text} on {where} is {ratio:.2f} to 1"
+
+
+def test_glass_is_solid_where_transparency_is_unwanted_or_cannot_be_drawn():
+    css = re.sub(r"\s+", " ", re.sub(r"/\*.*?\*/", "", (LOOKS / "glass.css").read_text(encoding="utf-8"), flags=re.S))
+    solid = "{ --glass: var(--card); --glass-thick: var(--card); --glass-thin: var(--subtle);"
+    asked = '{ html:root[data-look="glass"]:not([data-glass="clear"]) '
+    assert "@media (prefers-reduced-transparency: reduce) " + asked + solid + " --blur: none; }" in css
+    assert '@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { html:root[data-look="glass"] ' + solid + " }" in css
+    # Every blur is drawn through the one setting those two switch off.
+    blurs = re.findall(r"(?<=[{;] )(?:-webkit-)?backdrop-filter: ([^;]+);", css)        # declarations, not the @supports test
+    assert blurs and set(blurs) == {"var(--blur)", "none"}
+
+
+def test_glass_follows_the_devices_setting_unless_this_browser_asks_otherwise(visit):
+    """Less transparency is an accessibility setting. Only the person judging Glass can set it aside, and only for themself."""
+    browser = visit("treasurer")
+    _choose(browser, "glass")
+    page = browser.get("/design").text
+    assert 'data-look="glass"' in page and "data-glass" not in page and "Show the glass anyway" in page
+    answer = browser.post("/design/look", data={"look": "glass", "to": "/design", "clear": "yes"})
+    assert answer.status_code == 303 and browser.cookies.get(looks.CLEAR_COOKIE) == "clear"
+    page = browser.get("/design").text
+    assert 'data-look="glass" data-glass="clear"' in page and "Follow the device\'s setting" in html.unescape(page)
+    # Switching direction from the bar leaves that choice alone; no other direction is touched by it.
+    _choose(browser, "statement")
+    assert "data-glass" not in browser.get("/").text and browser.cookies.get(looks.CLEAR_COOKIE) == "clear"
+    _choose(browser, "glass")
+    assert 'data-glass="clear"' in browser.get("/").text
+    browser.post("/design/look", data={"look": "glass", "to": "/design", "clear": "no"})
+    assert browser.cookies.get(looks.CLEAR_COOKIE) is None and "data-glass" not in browser.get("/").text
+    # A cookie written by hand with anything else in it does nothing, and neither does one with no direction chosen.
+    browser.cookies.set(looks.CLEAR_COOKIE, "yes")
+    assert "data-glass" not in browser.get("/").text
+    _choose(browser, "")
+    browser.cookies.set(looks.CLEAR_COOKIE, "clear")
+    assert "data-glass" not in browser.get("/").text

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"{% if appearance != "system" %} data-theme="{{ appearance }}"{% endif %}{% if look %} data-look="{{ look.key }}"{% endif %}>
+<html lang="en"{% if appearance != "system" %} data-theme="{{ appearance }}"{% endif %}{% if look %} data-look="{{ look.key }}"{% if look.key == "glass" and glass_clear %} data-glass="clear"{% endif %}{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">

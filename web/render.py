@@ -100,6 +100,7 @@ def _common(request: Request) -> dict:
         # A design direction this browser asked to see (phase 7): None for everyone who has not.
         "look": looks.chosen(request.cookies),
         "looks": list(looks.LOOKS.values()),
+        "glass_clear": looks.clear_glass(request.cookies),
         "look_here": request.url.path + (f"?{request.url.query}" if request.url.query else ""),
     }
     if me is None:

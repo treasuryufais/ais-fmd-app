@@ -1,0 +1,200 @@
+/*
+ * Design direction "Glass" (phase 7, web/looks.py). Laid over fmd.css only in a
+ * browser that asked for it on /design. After Apple's glass: the navigation floats as
+ * one capsule and the page scrolls under it; cards and tables are panes of frosted
+ * glass over a wash of the two school colours. Blue acts and orange warns.
+ *
+ * Glass is only as readable as what shows through it, so every pane is mostly its own
+ * fill (55% or more), the wash is pale, and the tests measure the text on a pane laid
+ * over the wash at full strength. Where the device asks for less transparency, or the
+ * browser cannot blur, every pane is solid. (On /design, someone whose device asks for
+ * less can choose to see the glass anyway while judging it: data-glass="clear".)
+ */
+
+html:root[data-look="glass"] {
+  --canvas: light-dark(#F2F3F8, #07080D);
+  --card: light-dark(#FFFFFF, #1B1E2A);
+  --subtle: light-dark(#ECEEF4, #262A39);
+  --accent: light-dark(#D6400E, #F0552A);
+  --accent-dim: light-dark(#9C2E09, #FF9A74);
+  --accent-tint: light-dark(#FFE9E0, #3A2017);
+  --positive: light-dark(#0B5C31, #5CCB86);
+  --positive-tint: light-dark(#E3F3EA, #17301F);
+  --warning: light-dark(#7C4A03, #E8AC4A);
+  --warning-tint: light-dark(#FDF0D8, #352912);
+  --ink: light-dark(#0B0D14, #F4F5FA);
+  --ink-soft: light-dark(#363946, #BEC2D2);
+  --ink-mute: light-dark(#4B4F5E, #969BAE);
+  --grid: light-dark(#E1E3EB, #2E3242);
+  --edge: light-dark(#B7BBC9, #565C72);
+  --on-ink: light-dark(#FFFFFF, #07080D);
+  --history-1: light-dark(#8A8FA0, #969BAE); --history-2: light-dark(#B7BBC9, #565C72); --history-3: light-dark(#D8DBE5, #363B4E);
+  --shadow: none;
+  --action: light-dark(#0064E0, #1F6FEB);
+  --action-ink: light-dark(#004CB3, #8AB4FF);
+  --action-tint: light-dark(#DCEAFF, #15294D);
+  --wash-blue: light-dark(#BECCFA, #18235C);
+  --wash-orange: light-dark(#FFCDB6, #4A2413);
+  --glass: color-mix(in srgb, var(--card) 55%, transparent);
+  --glass-thick: color-mix(in srgb, var(--card) 80%, transparent);
+  --glass-thin: color-mix(in srgb, var(--card) 30%, transparent);
+  --blur: blur(22px) saturate(170%);
+  --rim: light-dark(rgba(255,255,255,.80), rgba(255,255,255,.12));
+  --shine: light-dark(rgba(255,255,255,.95), rgba(255,255,255,.20));
+  --hair: light-dark(rgba(11,13,20,.09), rgba(255,255,255,.10));
+  --fill: light-dark(rgba(116,120,138,.13), rgba(138,144,168,.20));
+  --lens: light-dark(#FFFFFF, rgba(255,255,255,.17));
+  --drop-near: light-dark(rgba(20,28,60,.06), rgba(0,0,0,.30));
+  --drop-far: light-dark(rgba(20,28,60,.09), rgba(0,0,0,.34));
+  --pane: inset 0 0 0 1px var(--rim), inset 0 1px 0 var(--shine), 0 1px 2px var(--drop-near), 0 12px 32px var(--drop-far);
+  --font: -apple-system, BlinkMacSystemFont, Inter, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
+}
+@media (prefers-reduced-transparency: reduce) {
+  html:root[data-look="glass"]:not([data-glass="clear"]) { --glass: var(--card); --glass-thick: var(--card); --glass-thin: var(--subtle); --blur: none; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html:root[data-look="glass"] { --glass: var(--card); --glass-thick: var(--card); --glass-thin: var(--subtle); }
+}
+
+/* The wash: the two school colours, pale, held still behind the page so the panes pass over them. */
+html[data-look="glass"] body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(70% 78% at 0% 0%, var(--wash-blue) 0 18%, transparent 78%),
+    radial-gradient(52% 62% at 100% 4%, var(--wash-orange) 0 12%, transparent 76%),
+    radial-gradient(64% 60% at 82% 104%, var(--wash-blue) 0 14%, transparent 74%),
+    radial-gradient(40% 44% at 8% 100%, var(--wash-orange), transparent 72%);
+}
+
+/* The navigation: one capsule of glass that the page scrolls under. The glass is drawn on a layer of
+   its own, so the profile menu inside it can still blur the page (a blurred box cannot blur past its parent). */
+html[data-look="glass"] .topbar { top: 10px; width: calc(100% - 32px); max-width: 1312px; margin: 10px auto 0; padding: 0 8px; border-radius: 999px; background: transparent; }
+html[data-look="glass"] .topbar::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+  background: var(--glass-thick); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--pane);
+}
+html[data-look="glass"] .pills { padding-left: 2px; }
+html[data-look="glass"] .pills a:hover { background: var(--fill); }
+html[data-look="glass"] .pills a[aria-current="page"] { background: var(--fill); color: var(--action-ink); font-weight: 600; }
+html[data-look="glass"] .pills a[aria-current="page"] .icon { color: var(--action-ink); }
+html[data-look="glass"] .profile > summary { background: transparent; border-color: transparent; }
+html[data-look="glass"] .profile > summary:hover { background: var(--fill); }
+html[data-look="glass"] .profile .menu {
+  top: 58px; border-radius: 22px; background: var(--glass-thick); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+  box-shadow: inset 0 0 0 1px var(--rim), inset 0 1px 0 var(--shine), 0 2px 6px var(--drop-near), 0 20px 48px var(--drop-far);
+}
+html[data-look="glass"] .profile .menu hr { border-top-color: var(--hair); }
+html[data-look="glass"] .menulink:hover, html[data-look="glass"] .menulink[aria-current="page"] { background: var(--fill); }
+
+/* A choice of one is a track with the chosen one raised on it: Appearance, a hub's views, a month or a span. */
+html[data-look="glass"] .segmented > div { border: 0; border-radius: 11px; padding: 2px; gap: 2px; background: var(--fill); overflow: visible; }
+html[data-look="glass"] .segmented button { background: transparent; border-radius: 9px; height: 32px; }
+html[data-look="glass"] .segmented button + button { border-left: 0; }
+html[data-look="glass"] .segmented button[aria-pressed="true"] { background: var(--lens); color: var(--ink); box-shadow: 0 1px 2px var(--drop-near), 0 2px 8px var(--drop-far); }
+html[data-look="glass"] .subtabs { display: inline-flex; max-width: 100%; gap: 2px; padding: 3px; border-radius: 999px; background: var(--fill); }
+html[data-look="glass"] .subtabs a { border: 0; background: transparent; height: 34px; font-weight: 500; }
+html[data-look="glass"] .segs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 20px; background: var(--fill); }
+html[data-look="glass"] .segs a { background: transparent; box-shadow: none; min-height: 32px; }
+html[data-look="glass"] .subtabs a[aria-current="page"], html[data-look="glass"] .segs a[aria-current] { background: var(--lens); color: var(--ink); box-shadow: 0 1px 2px var(--drop-near), 0 2px 8px var(--drop-far); }
+
+html[data-look="glass"] .envpill { background: var(--glass); color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--rim); }
+html[data-look="glass"] .envpill b { color: var(--accent-dim); }
+html[data-look="glass"] h1 { font-weight: 700; letter-spacing: -.028em; line-height: 1.1; margin-top: 12px; }
+html[data-look="glass"] .lede { font-size: 17px; margin-top: 6px; }
+html[data-look="glass"] .rule { border-color: transparent; margin: 22px 0 18px; }
+
+/* Panes. A pane inside a pane is a tinted well with no blur of its own. */
+html[data-look="glass"] .card { background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--pane); border-radius: 26px; padding: 22px 24px; }
+html[data-look="glass"] .card .card, html[data-look="glass"] .kpis.inset .card { background: var(--fill); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; border-radius: 16px; }
+html[data-look="glass"] .card.outline { background: var(--glass-thin); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: inset 0 0 0 1px var(--rim); }
+html[data-look="glass"] .card.herocard { background: var(--action); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 12px 32px var(--drop-far); }
+html[data-look="glass"] .herocard .metric-delta { color: #0050B8; }
+html[data-look="glass"] .cardhead h2.big, html[data-look="glass"] .sectionhead, html[data-look="glass"] .detailhead h2 { font-weight: 700; letter-spacing: -.022em; }
+html[data-look="glass"] .sectionhead.small { font-weight: 600; letter-spacing: -.01em; }
+html[data-look="glass"] .metric-value { font-size: 34px; font-weight: 600; letter-spacing: -.02em; line-height: 1.2; }
+html[data-look="glass"] .kpis .metric-value { font-size: 28px; }
+html[data-look="glass"] .kpis.five .metric-value { font-size: 24px; }
+html[data-look="glass"] :is(.tablebox > summary, .payfold, .sg-card, .empty, .turn-a, .agenda-day, .pc-agenda-day) { background: var(--glass-thick); box-shadow: inset 0 0 0 1px var(--rim), 0 1px 2px var(--drop-near); }
+html[data-look="glass"] .empty { border-radius: 22px; }
+
+/* Tables: a pane of their own; the headings and the total are nearly solid, so a row passing under them leaves no ghost of its text. */
+html[data-look="glass"] .grid { border-radius: 20px; background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--pane); }
+html[data-look="glass"] .card .grid, html[data-look="glass"] .turn-a .grid { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: inset 0 0 0 1px var(--hair); border-radius: 14px; }
+html[data-look="glass"] .grid th, html[data-look="glass"] .grid td, html[data-look="glass"] .grid tbody th { border-right: 0; border-bottom-color: var(--hair); height: 40px; padding: 0 14px; }
+html[data-look="glass"] .grid td.edit { padding: 0 6px; }
+html[data-look="glass"] .grid td.edit select { height: 39px; }
+html[data-look="glass"] .grid thead th { background: color-mix(in srgb, var(--card) 92%, transparent); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); font-size: 12.5px; font-weight: 500; color: var(--ink-mute); }
+html[data-look="glass"] .grid tfoot th, html[data-look="glass"] .grid tfoot td { background: color-mix(in srgb, var(--card) 92%, transparent); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+html[data-look="glass"] .grid tbody tr:hover td { background: var(--fill); }
+html[data-look="glass"] .grid input[type="checkbox"]:checked { background: var(--action); border-color: var(--action); }
+
+/* Blue acts. Orange is left for what needs attention. */
+html[data-look="glass"] :focus-visible { outline-color: var(--action); }
+html[data-look="glass"] ::selection { background: var(--action-tint); }
+html[data-look="glass"] .btn { background: var(--glass-thick); border-color: transparent; box-shadow: inset 0 0 0 1px var(--hair), 0 1px 2px var(--drop-near); font-weight: 500; }
+html[data-look="glass"] .btn:hover:not(:disabled) { background: var(--card); }
+html[data-look="glass"] .btn.primary:not(:disabled), html[data-look="glass"] a.btn.primary { background: var(--action); border-color: transparent; color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 1px 2px var(--drop-near); }
+html[data-look="glass"] .savebar { background: color-mix(in srgb, var(--ink) 80%, transparent); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: 0 2px 6px var(--drop-near), 0 20px 48px var(--drop-far); }
+html[data-look="glass"] .savebar .btn { background: var(--action); color: #fff; }
+html[data-look="glass"] .control { background-color: var(--fill); border-color: transparent; border-radius: 12px; }
+html[data-look="glass"] .control:hover { border-color: var(--edge); }
+html[data-look="glass"] .toggle input:checked, html[data-look="glass"] .switch[aria-checked="true"] i { background: var(--action); }
+html[data-look="glass"] progress, html[data-look="glass"] progress::-webkit-progress-bar { background: var(--fill); }
+html[data-look="glass"] progress::-webkit-progress-value { background: var(--action); }
+html[data-look="glass"] progress::-moz-progress-bar { background: var(--action); }
+html[data-look="glass"] .tabs a[aria-current="page"] { border-bottom-color: var(--action); }
+html[data-look="glass"] label.pick input:checked + span, html[data-look="glass"] .level.on { background: var(--action); color: #fff; }
+html[data-look="glass"] label.pick input:focus-visible + span { outline-color: var(--action); }
+html[data-look="glass"] .turn-q { background: var(--action-tint); }
+html[data-look="glass"] .direction.showing { outline-color: var(--action); }
+html[data-look="glass"] .filterform { background: var(--glass-thick); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--pane); border-radius: 20px; }
+html[data-look="glass"] dialog.eventpanel { border-radius: 28px; background: var(--glass-thick); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: inset 0 0 0 1px var(--rim), inset 0 1px 0 var(--shine), 0 24px 64px rgba(0,0,0,.30); }
+html[data-look="glass"] dialog.eventpanel::backdrop { background: rgba(8,10,20,.30); }
+
+/* Events: a day is a small pane, thicker once something is on it. Days are too many to blur each one. */
+html[data-look="glass"] .pc-day, html[data-look="glass"] .cal-day { background: var(--glass); box-shadow: inset 0 0 0 1px var(--rim); border-radius: 14px; }
+html[data-look="glass"] .pc-day.empty, html[data-look="glass"] .cal-day.empty { background: var(--glass-thin); border: 0; box-shadow: none; }
+html[data-look="glass"] .pc-day.we, html[data-look="glass"] .cal-day.we { background: color-mix(in srgb, var(--card) 16%, transparent); box-shadow: none; }
+html[data-look="glass"] .pc-day.out, html[data-look="glass"] .cal-day.out { background: transparent; border: 1px dashed var(--edge); box-shadow: none; }
+html[data-look="glass"] :is(.pc-day, .cal-day, .agenda-day, .pc-agenda-day).today { outline-color: var(--action); }
+html[data-look="glass"] .pc-day.today .pc-num, html[data-look="glass"] .cal-day.today .cal-num, html[data-look="glass"] a.pc-num:hover { color: var(--action-ink); }
+html[data-look="glass"] .pc-day.drop { outline-color: var(--action); background: var(--action-tint); }
+html[data-look="glass"] .pc-pick { border-color: var(--action); color: var(--action-ink); }
+html[data-look="glass"] .pc-pick:hover, html[data-look="glass"] .pc-pick:focus-visible, html[data-look="glass"] .pc-chip:has(.pc-open:focus-visible) .pc-pick { background: var(--action); color: #fff; }
+html[data-look="glass"] :is(.pc-open, .pc-pick, .pc-add, .cal-ev):focus-visible, html[data-look="glass"] .pc-chip:has(.pc-open:focus-visible) { outline-color: var(--action); }
+html[data-look="glass"] .planbar-track { background: var(--fill); }
+html[data-look="glass"] .planbar-track .seg.planned, html[data-look="glass"] .planlegend .l-planned { background: var(--action); }
+html[data-look="glass"] .planbar-track .seg.room { background: transparent; }
+html[data-look="glass"] .planbar-track .seg.room i { background: var(--action-tint); border-right-color: var(--action); }
+html[data-look="glass"] .span-semester .pc-day.odd:not(.we) { background: var(--glass); }
+html[data-look="glass"] .span-semester .pc-day:not(.odd):not(.we):not(.out) { background: var(--glass-thin); }
+html[data-look="glass"] .cm-week, html[data-look="glass"] .cm-group { background: var(--fill); }
+html[data-look="glass"] .cm-charge.sel, html[data-look="glass"] .cm-li.sel, html[data-look="glass"] :is(.cm-charge, .cm-event, .cm-li):focus-within, html[data-look="glass"] .cm-event.over { outline-color: var(--action); }
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-look="glass"] .btn { transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms; }
+  html[data-look="glass"] .btn:active:not(:disabled) { transform: scale(.97); }
+}
+
+@media (max-width: 900px) {
+  html[data-look="glass"] .topbar { width: calc(100% - 20px); padding: 0 6px; }
+}
+@media (max-width: 640px) {
+  html[data-look="glass"] .topbar { top: 8px; margin-top: 8px; width: calc(100% - 16px); height: 56px; }
+  html[data-look="glass"] h1 { font-size: 30px; }
+  html[data-look="glass"] .card { padding: 16px; border-radius: 22px; }
+  html[data-look="glass"] .metric-value { font-size: 30px; }
+  /* A table is a stack of small panes here, one per row; two hundred of them are not blurred. */
+  html[data-look="glass"] .grid { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; border-radius: 0; }
+  html[data-look="glass"] .card .grid { box-shadow: none; }
+  html[data-look="glass"] .grid tbody tr { background: var(--glass-thick); box-shadow: inset 0 0 0 1px var(--rim), 0 1px 2px var(--drop-near); border-radius: 18px; }
+  html[data-look="glass"] .card .grid tbody tr { background: var(--fill); box-shadow: none; }
+  html[data-look="glass"] .grid td, html[data-look="glass"] .grid td.edit, html[data-look="glass"] .grid tbody th { height: auto; padding: 4px 0; }
+  html[data-look="glass"] .grid tbody tr:hover td { background: none; }
+  html[data-look="glass"] .grid tfoot tr { background: var(--glass-thick); box-shadow: inset 0 0 0 1px var(--rim); border-radius: 18px; }
+  html[data-look="glass"] .grid tfoot th, html[data-look="glass"] .grid tfoot td { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html[data-look="glass"] .grid thead:has(a.sort) a.sort { background: var(--glass-thick); box-shadow: inset 0 0 0 1px var(--rim); }
+  html[data-look="glass"] .grid thead:has(a.sort) th[aria-sort] a.sort { background: var(--action); color: #fff; box-shadow: none; }
+  html[data-look="glass"] .grid thead:has(a.sort) th[aria-sort] a.sort .icon { color: #fff; }
+  html[data-look="glass"] .grid thead:has(a.sort) th:has(a.sort) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

@@ -12,6 +12,9 @@ drawn from the shared theme's colours (`ais_fmd/ui/theme.py`), which this must n
 edit, so a direction lists which of those colours to swap for its own and
 `static/charts.js` swaps them as it draws. Once a direction is picked that becomes
 a proper palette in `web/`, and the other stylesheets are deleted.
+
+Glass was added after the first three, when Mason had picked Statement and asked to see
+one after Apple's glass beside it.
 """
 
 from __future__ import annotations
@@ -19,6 +22,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 COOKIE = "fmd_look"
+# Glass is solid on a device that asks for less transparency. Whoever is judging it there may ask to see it anyway.
+CLEAR_COOKIE = "fmd_glass"
 
 # The shared theme's colours a chart is drawn in (light, dark), by role.
 _PEBBLE = {
@@ -66,7 +71,7 @@ LOOKS: dict[str, Look] = {look.key: look for look in (
         swatches=(("Shell", "#0021A5", "#0B1A66"), ("Paper", "#F4F5F7", "#0E1220"), ("Ink", "#0F1730", "#E8EBF4"),
                   ("Action", "#D6400E", "#F0552A"), ("Rule", "#DCE0E8", "#2A3350")),
         signature="The accountant's double rule under every total, and a calendar ruled like a ledger page.",
-        risk="The plainest of the three. It gives up warmth for room: about a third more rows fit on a screen.",
+        risk="The plainest of them. It gives up warmth for room: about a third more rows fit on a screen.",
         palette={"ink": ("#0F1730", "#E8EBF4"), "ink_soft": ("#4A5368", "#AEB6CC"), "ink_mute": ("#5C667F", "#8590AB"),
                  "grid": ("#DCE0E8", "#2A3350"), "accent": ("#D6400E", "#F0552A"), "accent_dim": ("#A8320B", "#FF9A74")},
     ),
@@ -99,8 +104,30 @@ LOOKS: dict[str, Look] = {look.key: look for look in (
         palette={"ink": ("#000000", "#FFFFFF"), "ink_soft": ("#3D3D3D", "#C8C8C8"), "ink_mute": ("#6A6A6A", "#8F8F8F"),
                  "grid": ("#D9D9D9", "#2E2E2E"), "accent": ("#FA4616", "#FA4616"), "accent_dim": ("#B83208", "#FF8A5C")},
     ),
+    Look(
+        key="glass", name="Glass", kind="Spatial glass",
+        thesis="After Apple's glass: the navigation floats as one capsule the page scrolls under, and cards and tables "
+               "are panes of frosted glass over a pale wash of the two school colours.",
+        refuses="Glass laid over nothing, which is only grey. Every pane here has colour or moving content behind it.",
+        type="The device's own face: San Francisco on a Mac or iPhone, Inter elsewhere",
+        font="-apple-system, BlinkMacSystemFont, Inter",
+        fonts="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap",
+        swatches=(("Wash, blue", "#BECCFA", "#18235C"), ("Wash, orange", "#FFCDB6", "#4A2413"), ("Paper", "#F2F3F8", "#07080D"),
+                  ("Ink", "#0B0D14", "#F4F5FA"), ("Action", "#0064E0", "#1F6FEB"), ("Attention", "#D6400E", "#F0552A")),
+        signature="The floating glass capsule of navigation, and a choice of one drawn as a track with the chosen one raised on it. "
+                  "Blue acts and orange warns, as in Statement.",
+        risk="It leans on the browser's blur: an old laptop draws it slower, and where the device asks for less transparency "
+             "it falls back to plain solid cards. About as dense as Statement.",
+        palette={"ink": ("#0B0D14", "#F4F5FA"), "ink_soft": ("#363946", "#BEC2D2"), "ink_mute": ("#4B4F5E", "#969BAE"),
+                 "grid": ("#E1E3EB", "#2E3242"), "accent": ("#D6400E", "#F0552A"), "accent_dim": ("#9C2E09", "#FF9A74")},
+    ),
 )}
 
 def chosen(cookies) -> Look | None:
     """The direction this browser asked to see, if it is one of ours."""
     return LOOKS.get(str(cookies.get(COOKIE) or ""))
+
+
+def clear_glass(cookies) -> bool:
+    """Whether this browser asked to see Glass as glass on a device that asks for less transparency."""
+    return cookies.get(CLEAR_COOKIE) == "clear"

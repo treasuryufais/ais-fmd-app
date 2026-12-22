@@ -4,7 +4,9 @@ Phase 7: the design directions, for Mason to choose between (`web/looks.py`).
   GET  /design           the directions side by side: what each one is, and links
                          that open Home, Transactions and Events > Plan in it
   POST /design/look      look=<a direction, or nothing for today's look> &to=<a page here>
-                         remembers the choice in this browser and goes to that page
+                         remembers the choice in this browser and goes to that page.
+                         &clear=yes|no: on a device that asks for less transparency Glass is
+                         solid; "yes" shows it as glass in this browser anyway, "no" goes back
 
 Anyone signed in may look: a direction is a stylesheet for their own browser and
 nothing else. It reads no data and changes none; the choice is a cookie, like
@@ -57,10 +59,14 @@ def directions(request: Request, identity: Identity = Depends(who.current)):
 
 
 @router.post("/design/look")
-def choose(look: str = Form(""), to: str = Form("/design"), _: Identity = Depends(who.current)):
+def choose(look: str = Form(""), to: str = Form("/design"), clear: str = Form(""), _: Identity = Depends(who.current)):
     response = RedirectResponse(_local(to), status_code=303)
     if look in looks.LOOKS:
         response.set_cookie(looks.COOKIE, look, max_age=30 * 24 * 3600, samesite="lax")
     else:
         response.delete_cookie(looks.COOKIE)
+    if clear == "yes":
+        response.set_cookie(looks.CLEAR_COOKIE, "clear", max_age=30 * 24 * 3600, samesite="lax")
+    elif clear == "no":
+        response.delete_cookie(looks.CLEAR_COOKIE)
     return response

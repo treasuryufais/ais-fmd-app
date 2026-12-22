@@ -130,7 +130,7 @@ Everything in `CLAUDE.md` applies. In particular:
 | 4. Assistant | Done 2026-12-22: the question box, the examples for each role, answers with the tool that gave them and the page to check them on, their tables and charts, the conversation, and the explainer. **Every page of the Streamlit app now has its own page here**; `routes/pending.py` serves nothing. Next: phase 5, the parity check |
 | 5. Parity check | Done 2026-12-22 on the sample data; what was compared, and how, is under "The parity check" below the parity table. Two things changed on the new site because of it (the Transactions list's opening term; sorting on a phone). Still open, and not something a sweep on sample data can close: a real Member in the browser, FMD Staging, and Mason's own look at each page |
 | 6. Richer planner | Done 2026-12-22: Events > Plan shows a month, the whole semester or one week (`span=` in the address); a drag crosses months in the semester view, and from a month onto the neighbouring month's days shown beside it; the page says the plan is the committee's one saved plan and who last changed it. See "Events > Plan: the semester and the week" |
-| 7. Fresh design | **Waiting for Mason's pick** since 2026-12-22. Three directions (Ledger, Statement, Gameday) can each be switched on for one browser at `/design` and seen on every real page; nobody who has not asked sees any of it, and nothing is restyled until one is picked. What each is, what was checked and what happens after the pick: "The design directions" below the parity table |
+| 7. Fresh design | **Waiting for Mason's pick** since 2026-12-22. He picked Statement the same day, then asked for a fourth direction after Apple's glass to compare with it before anything is made permanent; Glass was added and the pick is now between those two. Four directions (Ledger, Statement, Gameday, Glass) can each be switched on for one browser at `/design` and seen on every real page; nobody who has not asked sees any of it, and nothing is restyled until one is picked. What each is, what was checked and what happens after the pick: "The design directions" below the parity table |
 | 8. Cutover | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -752,14 +752,14 @@ them there; the tests cover the VP and the treasurer by name); a touch drag, whi
 
 ### The design directions (phase 7, 2026-12-22)
 
-Three directions to choose between. Each is one stylesheet (`web/static/looks/<name>.css`) laid over
+Four directions to choose between (Glass was added the same day, at Mason's request, after he had picked Statement from the first three). Each is one stylesheet (`web/static/looks/<name>.css`) laid over
 `fmd.css`, described in `web/looks.py` and switched by `web/routes/design.py`. No template, route or figure
 differs between them, so what is being judged is only the look.
 
 **How to see them.** Open `/design` (it is not in the navigation; type the address). Each direction has a
 button for Home, Transactions and Events > Plan (a VP gets My Committee and My Transactions, the pages that
 stand in for the first two). The button sets a cookie, `fmd_look`, in that browser only, and from then on
-every page is drawn in that direction, with a bar at the foot of the page to switch between the three and
+every page is drawn in that direction, with a bar at the foot of the page to switch between them and
 back to today's look. Appearance (light, dark, system) works in all of them. Nobody who has not pressed one
 of those buttons gets a different page: without the cookie no page carries the stylesheet, the font or the bar.
 
@@ -774,7 +774,28 @@ of those buttons gets a different page: without the cookie no page carries the s
 | Rows of Transactions on a 1211 x 908 screen (today's look: 13) | 18 | 10 | 10 |
 | The risk | The plainest. It gives up warmth for room | The closest to today's look and the least dense; light type needs a good screen | The loudest. Strong on Home, plain on long forms |
 
-Dark appearance is drawn for each (a navy paper for Ledger and Statement, black for Gameday), not flipped.
+**Glass** (added second, so it has its own paragraph and no column above). Family: spatial glass, after
+Apple's. The navigation is one floating capsule of glass that the page scrolls under; cards and tables are
+panes of frosted glass (their own fill at 55%, the page blurred behind) over a pale wash of the two school
+colours, blue `#BECCFA` and orange `#FFCDB6`, held still behind the page. Ink `#0B0D14`; blue acts
+(`#0064E0`) and orange warns, as in Statement. Type is the device's own face: San Francisco on a Mac or
+iPhone, Inter elsewhere. Round: capsule controls, 26px panes. Its own mark is the capsule, and a choice of
+one drawn as a track with the chosen one raised on it (a hub's views, the calendar's span, Appearance).
+Rows of Transactions on the same screen: 11. The risk: it leans on the browser's blur, which an old laptop
+draws slower.
+
+Glass is only as readable as what shows through it, so three things hold it up. Every pane is mostly its
+own fill and a table's headings and total are nearly solid (92%), so a row scrolling under them leaves no
+ghost. The tests measure every text colour on a pane laid over the wash at full strength, and on the bare
+wash (4.5 to 1 or better). And where the device asks for less transparency (an accessibility setting; **it
+is on on Mason's Mac**) or the browser cannot blur, every pane is solid: the same layout with nothing
+showing through. So that Glass can still be judged on such a device, its card on `/design` then shows a
+note and a button, "Show the glass anyway", which sets a second cookie (`fmd_glass`) for that browser and
+`data-glass="clear"` on the page; "Follow the device's setting" takes it back. No other page offers that,
+and if Glass is picked the permanent version follows the device's setting.
+
+Dark appearance is drawn for each (a navy paper for Ledger and Statement, black for Gameday, near-black with
+deep blue and brown washes for Glass), not flipped.
 Charts follow: `static/charts.js` swaps the shared theme's colours and font for the direction's as it draws,
 because the figures come from `ais_fmd/ui/theme.py`, which this branch must not edit.
 
@@ -787,7 +808,7 @@ Plan's bar and day markers); a control that list misses on some other page still
 
 **After the pick.** The chosen direction becomes the site's stylesheet: its colours move into `fmd.css`
 with separate names for "the thing to press" and "look here", every page gets a pass in it at phone and
-desktop widths, the charts get their own palette in `web/` in place of the swap, the other two stylesheets,
+desktop widths, the charts get their own palette in `web/` in place of the swap, the other stylesheets,
 `looks.py`, `/design` and the bar are deleted, and a `DESIGN.md` at the top of the repository records the
 rules so later pages follow them.
 
@@ -798,6 +819,15 @@ The tests measure each direction's text colours against its grounds, light and d
 four that fell short were darkened). Not checked: a real phone; a screen reader; every other page in each
 direction beyond opening a few; Statement's light type on a low-resolution screen; the fonts when Google
 Fonts cannot be reached (each falls back to the system face).
+
+Glass, checked the same way (as Treasurer, sample data, with "Show the glass anyway" on, since this Mac asks
+for less transparency): Home, Transactions and Events > Plan (month and semester), light and dark; the
+profile menu and the event editor's dialog; Dues, Charges and Treasury opened; 375px wide on fifteen pages
+(no sideways scroll, no control under 32px tall); the solid fallback, which is what this Mac shows without
+the button. Seen along the way and left for the pass on whichever is picked: the arrow on a dropdown is too
+faint in dark appearance in every look, today's included. Not checked for Glass: how fast the blur draws on
+an old or low-powered laptop or phone; Safari and Firefox (only the Chromium in the Browser pane); a real
+phone; a screen reader; the keyboard focus ring on every control.
 
 ### Planner: what differs from the Streamlit page
 
