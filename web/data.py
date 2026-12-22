@@ -75,9 +75,15 @@ def reseed() -> dict:
 
 
 def forget() -> None:
-    """Drop the snapshot, so the next page reads the database again."""
+    """
+    Drop everything read from the database, so the next page reads it again: this
+    module's snapshot and the shared loaders' cache (Home and Dues read through those).
+    """
     global _cache
     _cache = None
+    from ais_fmd.data import repositories as repo
+
+    repo.invalidate()
 
 
 COMMITTEE_NAMES = {c.id: c.name for c in COMMITTEES}

@@ -147,3 +147,15 @@ def test_the_env_file_is_not_read_by_the_tests():
     import os
 
     assert os.environ["AIS_FMD_WEB_ENV_FILE"] == ""
+
+
+def test_forgetting_the_data_also_empties_the_shared_loaders():
+    # After "Reset & reseed", Home and Dues must not go on showing the old sample data.
+    import data
+    from ais_fmd.data import repositories as repo
+
+    data.backend()
+    before, held = repo.data_version(), repo.load_bundle()
+    assert repo.load_bundle().transactions.equals(held.transactions)
+    data.forget()
+    assert repo.data_version() != before
