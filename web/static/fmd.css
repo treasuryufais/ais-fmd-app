@@ -966,15 +966,21 @@ table.sponsors td .control { width: 100%; min-width: 180px; }
 .plantiles { margin-bottom: 14px; }
 .plansays { margin: 10px 0 4px; }
 /* One bar across the budget: spent (solid), planned events still ahead (striped), room for extras (empty). */
-.pbar { --pc: var(--ink-mute); margin: 6px 0 14px; }
-.pbar.c5 { --pc: var(--accent); }  .pbar.c4 { --pc: var(--ink); }  .pbar.c10 { --pc: var(--positive); }
-.pbar.c9 { --pc: var(--warning); } .pbar.c7 { --pc: #2F6FDB; }     .pbar.c2 { --pc: #6B5BD6; }
+/* Each committee's colour (ais_fmd/ui/committee_charts.py), for the plan's bar and the calendar's events. */
+.pbar, .cal-ev, .callegend i { --pc: var(--ink-mute); }
+.pbar { margin: 6px 0 14px; }
+.pbar.c5, .cal-ev.c5, .callegend .c5 { --pc: var(--accent); }
+.pbar.c4, .cal-ev.c4, .callegend .c4 { --pc: var(--ink); }
+.pbar.c10, .cal-ev.c10, .callegend .c10 { --pc: var(--positive); }
+.pbar.c9, .cal-ev.c9, .callegend .c9 { --pc: var(--warning); }
+.pbar.c7, .cal-ev.c7, .callegend .c7 { --pc: #2F6FDB; }
+.pbar.c2, .cal-ev.c2, .callegend .c2 { --pc: #6B5BD6; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .pbar.c7 { --pc: #5B8DEF; }
-  :root:not([data-theme="light"]) .pbar.c2 { --pc: #9A8DF0; }
+  :root:not([data-theme="light"]) :is(.pbar, .cal-ev, .callegend i).c7 { --pc: #5B8DEF; }
+  :root:not([data-theme="light"]) :is(.pbar, .cal-ev, .callegend i).c2 { --pc: #9A8DF0; }
 }
-:root[data-theme="dark"] .pbar.c7 { --pc: #5B8DEF; }
-:root[data-theme="dark"] .pbar.c2 { --pc: #9A8DF0; }
+:root[data-theme="dark"] :is(.pbar, .cal-ev, .callegend i).c7 { --pc: #5B8DEF; }
+:root[data-theme="dark"] :is(.pbar, .cal-ev, .callegend i).c2 { --pc: #9A8DF0; }
 .pbar-track { position: relative; display: flex; height: 26px; border-radius: 8px; background: var(--card); box-shadow: inset 0 0 0 1px var(--grid); }
 .pbar-spent { background: var(--pc); border-radius: 8px 0 0 8px; }
 .pbar-ahead, .pbar-key i.ahead { background: repeating-linear-gradient(135deg, var(--pc) 0 6px, color-mix(in srgb, var(--pc) 35%, transparent) 6px 12px); }
@@ -1035,4 +1041,97 @@ table.planlines tr.sum th, table.planlines tr.sum td { font-weight: 700; }
 @media (max-width: 640px) {
   .sliderrow input[type=number] { flex-basis: 92px; width: 92px; }
   .ownrow { flex-direction: column; align-items: stretch; }
+}
+
+/* --- Events > Calendar ------------------------------------------------------------------- */
+.eventsync { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; margin-bottom: 20px; }
+.eventsync .cardhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.eventsync code { font-size: 12.5px; background: var(--subtle); padding: 1px 6px; border-radius: 6px; }
+.syncsource { margin: 6px 0; }
+.syncfold { margin: 12px 0 0; }
+.syncfold > summary .icon { font-size: 18px; vertical-align: -4px; margin-right: 6px; }
+.syncread { border-top: 1px solid var(--grid); padding-top: 12px; }
+.pill.muted { background: var(--subtle); color: var(--ink-soft); }
+.pill.ontrack { background: var(--positive-tint); color: var(--positive); }
+.eventpick { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 16px; }
+/* A choice of one, as pills: the month, and Month or List. */
+.segs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.segs a { display: inline-flex; align-items: center; min-height: 36px; padding: 4px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; text-decoration: none;
+  color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--grid); background: var(--card); }
+.segs a:hover { color: var(--ink); }
+.segs a[aria-current] { background: var(--ink); color: var(--on-ink); box-shadow: none; }
+.eventsync .btn .icon { font-size: 18px; margin-right: 6px; }
+.calhead { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; margin-top: 20px; }
+.callegend { margin: 0; }
+.callegend i { background: var(--pc); width: 10px; height: 10px; border-radius: 50%; }
+/* The month, as ais_fmd/ui/calendar_grid.py draws it. */
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.cal-dow { font-size: 11.5px; color: var(--ink-mute); text-transform: uppercase; letter-spacing: .04em; padding: 0 6px; }
+.cal-day { background: var(--card); border-radius: 12px; min-height: 104px; padding: 6px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+.cal-day.empty { background: transparent; box-shadow: none; border: 1px solid var(--grid); min-height: 72px; }
+.cal-day.we { background: var(--subtle); }
+.cal-day.we .cal-ev:not(.note) { background: var(--card); }
+.cal-day.we.empty { border-color: transparent; opacity: .7; }
+.cal-day.out { background: transparent; box-shadow: none; border: 1px dashed var(--grid); min-height: 72px; opacity: .45; }
+.cal-day.today { outline: 2px solid var(--accent); }
+.cal-num { font-size: 12px; color: var(--ink-soft); font-weight: 600; }
+.cal-day.empty .cal-num { color: var(--ink-mute); font-weight: 500; }
+.cal-day.today .cal-num { color: var(--accent-dim); }
+.cal-ev { display: block; font-size: 12px; line-height: 1.2; padding: 3px 6px; border-radius: 6px; background: var(--subtle); border-left: 3px solid var(--pc);
+  color: var(--ink); text-decoration: none; overflow: hidden; min-width: 0; transition: background .12s ease; }
+.cal-ev:hover { background: var(--grid); }
+.cal-ev:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cal-ev > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-weight: 600; }
+.cal-meta { display: block; color: var(--ink-mute); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-ev .spent { color: var(--accent-dim); font-weight: 600; }
+.cal-ev.note { background: transparent; border-left: 2px solid var(--edge); padding: 1px 6px; font-size: 11px; color: var(--ink-mute); }
+.cal-ev.note > b { font-weight: 500; -webkit-line-clamp: 1; }
+.cal-ev.note .cal-meta { display: none; }
+.cal-ev.past { opacity: .82; }
+.agenda { display: none; margin-top: 10px; }
+.agenda-day { display: flex; gap: 12px; padding: 10px 12px; background: var(--card); border-radius: 12px; box-shadow: var(--shadow); margin-bottom: 8px; }
+.agenda-day.today { outline: 2px solid var(--accent); }
+.agenda-date { flex: 0 0 44px; text-align: center; color: var(--ink-soft); line-height: 1.1; }
+.agenda-date b { display: block; font-size: 20px; color: var(--ink); }
+.agenda-date span { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.agenda-events { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.agenda .cal-ev { font-size: 14px; padding: 8px 10px; }
+.agenda .cal-ev > b { -webkit-line-clamp: unset; display: block; }
+.agenda .cal-meta { font-size: 12.5px; white-space: normal; }
+.agenda-empty { color: var(--ink-mute); font-size: 14px; padding: 4px 2px; }
+#eventlist td a { color: inherit; font-weight: 600; text-underline-offset: 2px; }
+#matches .cardhead { display: flex; align-items: center; gap: 12px; }
+#matches .sectionhead { margin: 0; }
+.levels { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 13.5px; color: var(--ink-soft); }
+.level { display: inline-flex; align-items: center; min-height: 34px; padding: 4px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; text-decoration: none;
+  color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--grid); background: var(--card); }
+.level.on { background: var(--ink); color: var(--on-ink); box-shadow: none; }
+.matchtable select.control { width: 100%; min-width: 150px; max-width: 240px; height: 34px; }
+.matchtable td.wrap { min-width: 140px; }
+dialog.eventpanel { border: 0; border-radius: 20px; padding: 24px; width: min(860px, 94vw); max-height: 88vh; overflow: auto; background: var(--card); color: var(--ink);
+  box-shadow: 0 24px 64px rgba(0,0,0,.28); }
+dialog.eventpanel::backdrop { background: rgba(17,17,17,.45); }
+dialog.eventpanel:not(:modal) { position: static; margin: 20px 0; width: auto; max-height: none; box-shadow: inset 0 0 0 1px var(--grid); }
+.eventpanel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
+.eventpanel-head h2 { margin: 0; font-size: 22px; }
+.eventpanel h3 { margin: 0; font-size: 16px; }
+.eventpanel > h3, .eventpanel .cardhead { margin-top: 18px; }
+.eventpanel .cardhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.eventfacts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 6px; font-size: 14.5px; }
+.paneltable td.acts { white-space: normal; }
+.paneltable .actrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.paneltable .acts form.inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.paneltable .caption.small { display: block; }
+.paneltable .acts select.control { height: 34px; max-width: 230px; }
+.paneltable .caption.small { margin-top: 2px; }
+.addpurchase { margin-top: 18px; }
+@media (max-width: 1000px) { .eventsync { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .cal { display: none; }
+  .agenda { display: block; }
+  .eventpick { grid-template-columns: minmax(0, 1fr); }
+  dialog.eventpanel { padding: 16px; width: 96vw; max-height: 92vh; }
+  .paneltable .acts form.inline:has(select) { display: flex; flex: 1 1 100%; }
+  .paneltable .acts select.control { max-width: none; flex: 1; min-width: 0; }
+  .matchtable select.control { min-width: 0; width: 100%; }
 }

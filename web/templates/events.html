@@ -1,0 +1,340 @@
+{% extends "base.html" %}
+{% from "_tablekit.html" import head %}
+{% block title %}Events{% endblock %}
+{% block heading %}
+<h1>Events</h1>
+<p class="lede">{% if scope.scoped %}The club calendar, and what {{ scope.title or "your committee" }}'s events cost.{% else %}The club calendar next to the money: what happened when, who came, and what each event cost.{% endif %}</p>
+{% endblock %}
+
+{% macro chip(c) %}
+<a class="cal-ev c{{ c.committee if c.committee is not none else 0 }}{% if c.past %} past{% endif %}{% if c.note %} note{% endif %}" href="{{ c.href }}" title="{{ c.tip }}" data-event>
+  <b>{{ c.title }}</b>
+  <span class="cal-meta">{% for m in c.meta %}{% if not loop.first %} · {% endif %}<span{% if m.spent %} class="spent"{% endif %}{% if m.tip %} title="{{ m.tip }}"{% endif %}>{{ m.text }}</span>{% else %}&nbsp;{% endfor %}</span>
+</a>
+{% endmacro %}
+
+{# A small form that does one thing to one purchase on the open event. #}
+{% macro act(action, panel, charge, label, title="", primary=false) %}
+<form method="post" action="/events/event/{{ action }}" class="inline">
+  <input type="hidden" name="back" value="{{ here }}"><input type="hidden" name="event" value="{{ panel.id }}"><input type="hidden" name="charge" value="{{ charge }}">
+  <button class="btn small{% if primary %} primary{% endif %}" type="submit"{% if title %} title="{{ title }}"{% endif %}>{{ label }}</button>
+</form>
+{% endmacro %}
+
+{% block body %}
+{% if state == "unassigned" %}
+<div class="empty"><p><b>No committee assigned to your account</b></p><p>Ask the treasurer to add your email under Officer Access.</p></div>
+{% else %}
+
+{# --- Where the events come from ---------------------------------------------------------- #}
+<div class="pair eventsync">
+  <section class="card" aria-labelledby="google-title">
+    <div class="cardhead plain"><h2 id="google-title">Google Calendar</h2><span class="pill muted">Preview · not connected</span></div>
+    <p class="caption">AIS Events calendar (<code>{{ sync.calendar }}</code>), found in the schedule workbook. Connected, it would sync every hour. {{ sync.why_not }}, so for now events come from the spreadsheets on the right.</p>
+    <p><button class="btn" type="button" disabled title="{{ sync.connect_help }}"><span class="icon" aria-hidden="true">calendar_month</span>Connect Google Calendar</button></p>
+  </section>
+  <section class="card" aria-labelledby="synced-title">
+    <div class="cardhead plain"><h2 id="synced-title">Synced from</h2><span class="pill muted">{{ sync.count }} events</span></div>
+    {% if not sync.sources %}<p class="caption">Nothing yet. Upload an event schedule workbook or an .ics file.</p>{% endif %}
+    {% for s in sync.sources %}<p class="caption syncsource"><b>{{ s.name }}</b><br>{{ s.events }} events{% if s.when %} · {{ s.when }}{% endif %}</p>{% endfor %}
+    {% if scope.can_edit %}
+    <details class="payfold syncfold" id="sync" {% if staged or problem %}open{% endif %}>
+      <summary><span class="icon" aria-hidden="true">sync</span>Sync from a file</summary>
+      {% if problem %}<p class="notice error" role="alert"><b>{{ problem.headline }}</b> {{ problem.detail }}</p>{% endif %}
+      <form method="post" action="/events/sync#sync" enctype="multipart/form-data">
+        <label class="field"><span>Event schedule (.xlsx) or calendar export (.ics)</span>
+          <input class="control file" type="file" name="schedule" accept=".xlsx,.ics" required>
+        </label>
+        <p class="formend"><button class="btn" type="submit">Read this file</button></p>
+      </form>
+      {% if staged %}
+      <div class="syncread" role="status">
+        <p class="caption"><b>{{ staged.file }}</b><br>{{ staged.events | length }} events in {{ staged.sheets }}: {{ staged.new }} new, {{ staged.known }} already here (updated).</p>
+        {% for line in staged.skipped %}<p class="caption">{{ line }}</p>{% endfor %}
+        {% for line in staged.notes %}<p class="caption">{{ line }}</p>{% endfor %}
+        <form method="post" action="/events/sync/save">
+          <input type="hidden" name="staged" value="{{ sealed }}">
+          <p class="formend"><button class="btn primary" type="submit" {% if not staged.events %}disabled{% endif %}>Sync these events</button></p>
+        </form>
+      </div>
+      {% endif %}
+    </details>
+    {% endif %}
+  </section>
+</div>
+
+{% if state == "no-term" %}
+<p class="notice info">None of the {{ sync.count }} synced events falls in a term this site knows, so there is no semester to show. Terms are added on Treasury → Terms.</p>
+{% elif state == "calendar" %}
+
+{# --- Which events ------------------------------------------------------------------------ #}
+<form class="filters eventpick" method="get" action="/events">
+  <label class="field"><span>Semester</span>
+    <select class="control" name="semester" onchange="this.form.submit()">{% for s in v.semesters %}<option {% if s == v.semester %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+  </label>
+  {% if scope.scoped %}
+  <label class="field"><span>Show</span>
+    <select class="control" name="show" onchange="this.form.submit()"><option value="">All club events</option><option value="mine" {% if asked.mine %}selected{% endif %}>{{ scope.title }} events</option></select>
+  </label>
+  {% else %}
+  <label class="field"><span>Committee</span>
+    <select class="control" name="committee" onchange="this.form.submit()"><option value="">All committees</option>{% for c in v.committees %}<option value="{{ c.id }}" {% if c.id == v.committee %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
+  </label>
+  {% endif %}
+  <div class="field"><span id="view-label">View</span>
+    <nav class="segs" aria-labelledby="view-label">
+      <a href="{{ month_href }}" {% if asked.view == "month" %}aria-current="page"{% endif %}>Month</a>
+      <a href="{{ list_href }}" {% if asked.view == "list" %}aria-current="page"{% endif %}>List</a>
+    </nav>
+  </div>
+  {% if asked.view == "list" %}<input type="hidden" name="view" value="list">{% endif %}
+  <noscript><button class="btn" type="submit">Show</button></noscript>
+</form>
+
+<div class="kpis">
+  {% for t in v.tiles %}
+  <div class="card"><div class="metric"><span class="metric-label">{{ t.label }}</span><span class="metric-value">{{ t.value }}</span><span class="caption small">{{ t.note }}</span></div></div>
+  {% endfor %}
+</div>
+
+{% if v.month %}
+<div class="calhead">
+  <nav class="segs" aria-label="Month">{% for t in v.month.tabs %}<a href="{{ t.href }}" {% if t.on %}aria-current="page"{% endif %}>{{ t.label }}</a>{% endfor %}</nav>
+  <p class="legend callegend">{% for l in v.month.legend %}<span><i class="c{{ l.committee }}"></i>{{ l.name }}</span>{% endfor %}</p>
+</div>
+<div class="cal" aria-label="{{ v.month.label }}">
+  {% for name in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun") %}<div class="cal-dow">{{ name }}</div>{% endfor %}
+  {% for week in v.month.weeks %}{% for d in week %}
+  <div class="cal-day{% if not d.inside %} out{% endif %}{% if d.today %} today{% endif %}{% if d.weekend %} we{% endif %}{% if d.inside and not d.chips %} empty{% endif %}">
+    <span class="cal-num">{{ d.number }}</span>
+    {% for c in d.chips %}{{ chip(c) }}{% endfor %}
+  </div>
+  {% endfor %}{% endfor %}
+</div>
+{# Seven columns do not fit a phone, so the same events are also a list of days; CSS shows one or the other. #}
+<div class="agenda">
+  {% for d in v.month.agenda %}
+  <div class="agenda-day{% if d.today %} today{% endif %}">
+    <div class="agenda-date"><span>{{ d.weekday }}</span><b>{{ d.number }}</b></div>
+    <div class="agenda-events">{% for c in d.chips %}{{ chip(c) }}{% endfor %}</div>
+  </div>
+  {% else %}
+  <p class="agenda-empty">Nothing on this month.</p>
+  {% endfor %}
+</div>
+<p class="caption">Click an event to see its details and purchases.</p>
+{% elif v.list %}
+<div class="grid tall" id="eventlist">
+  <table>
+    {{ head(v.list.headers, "#eventlist") }}
+    <tbody>
+      {% for e in v.list.rows %}
+      <tr>
+        <td data-label="Date">{{ e.date }}</td>
+        <td class="wrap" data-label="Event"><a href="{{ e.href }}" data-event>{{ e.title }}</a></td>
+        <td data-label="Committee">{{ e.committee }}</td>
+        <td class="wrap" data-label="Location">{{ e.location }}</td>
+        <td class="num" data-label="Attendance">{{ e.attendance if e.attendance is not none else "" }}</td>
+        <td class="num" data-label="Spent">{{ e.spent | dollar if e.spent is not none else "" }}</td>
+        <td class="num" data-label="Per person">{{ e.each | dollar if e.each is not none else "" }}</td>
+        <td data-label="Status">{{ e.status }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr><th scope="row" colspan="4">Total</th><td class="num" data-label="Attendance">{{ "{:,}".format(v.list.came) }}</td><td class="num" data-label="Spent">{{ v.list.spent | dollar }}</td><td></td><td></td></tr></tfoot>
+  </table>
+</div>
+<p class="caption">Click an event's name to see its details and purchases. Attendance comes from the schedule sheet or, for GBMs, the member database's check-in columns. Spent counts only purchases linked to the event.</p>
+{% endif %}
+
+{# --- Purchases that may belong to an event ----------------------------------------------- #}
+<hr class="rule">
+<section id="matches" aria-labelledby="matches-title">
+  <div class="cardhead plain"><h2 class="sectionhead small" id="matches-title">Purchases that may belong to an event</h2><span class="pill {{ 'over' if v.to_review else 'ontrack' }}">{{ v.to_review }}</span></div>
+  <p class="caption">Matched on the date, the merchant appearing in the event's location or name, the kind of merchant, and the committee it's already categorized to. {{ v.matches.says }}</p>
+  <p class="levels"><span id="levels-label">Show</span>
+    {% for l in v.matches.levels %}<a class="level{% if l.on %} on{% endif %}" href="{{ l.href }}#matches" role="checkbox" aria-checked="{{ 'true' if l.on else 'false' }}">{{ l.label }}</a>{% endfor %}
+  </p>
+  {% if not v.matches.rows %}
+  <div class="empty"><p><b>Nothing to match</b></p><p>No unlinked purchases near this semester's events at that confidence.</p></div>
+  {% else %}
+  <form method="post" action="/events/link" id="matchform">
+    <input type="hidden" name="back" value="{{ closed }}">
+    <div class="grid plain">
+      <table class="matchtable">
+        <thead><tr>
+          {% if v.matches.can_add %}<th scope="col">Link</th>{% endif %}
+          <th scope="col">Date</th><th scope="col">Purchase</th><th scope="col" class="num">Amount</th><th scope="col">Event</th><th scope="col">Confidence</th><th scope="col">Why</th>
+        </tr></thead>
+        <tbody>
+          {% for r in v.matches.rows %}
+          <tr>
+            {% if v.matches.can_add %}
+            <td data-label="Link"><input type="hidden" name="row" value="{{ r.charge }}"><input type="checkbox" name="link" value="{{ r.charge }}" {% if r.ticked %}checked{% endif %} aria-label="Link {{ r.purchase }} to its event"></td>
+            {% endif %}
+            <td data-label="Date">{{ r.date }}</td>
+            <td class="wrap" data-label="Purchase">{{ r.purchase }}</td>
+            <td class="num" data-label="Amount">{{ r.amount | dollar }}</td>
+            <td data-label="Event">
+              {% if v.matches.can_add %}
+              <select class="control" name="event-{{ r.charge }}" data-was="{{ r.event }}" aria-label="Event for {{ r.purchase }}" title="The likeliest event. Pick another if it's wrong.">
+                {% for c in v.matches.choices %}<option value="{{ c.id }}" {% if c.id == r.event %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+              </select>
+              {% else %}{{ r.event_name }}{% endif %}
+            </td>
+            <td data-label="Confidence">{{ r.confidence }}</td>
+            <td class="wrap" data-label="Why">{{ r.why }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if v.matches.can_add %}<p class="formend"><button class="btn primary" type="submit" data-count>Link the ticked purchases</button></p>{% endif %}
+  </form>
+  {% endif %}
+</section>
+
+{# --- One event, opened from the calendar or the list -------------------------------------- #}
+{% if panel %}
+<dialog id="eventpanel" class="eventpanel" open aria-labelledby="eventpanel-title" data-closed="{{ closed }}"{% if flash %} data-changed{% endif %}>
+  <div class="eventpanel-head"><h2 id="eventpanel-title">{{ panel.title }}</h2><a class="btn small" href="{{ closed }}" data-closes>Close</a></div>
+  {% if flash %}<p class="notice {{ flash.kind }}" role="status">{{ flash.text }}</p>{% endif %}
+  {% if panel.missing %}
+  <p class="caption">This event is no longer on the calendar.</p>
+  {% else %}
+  <p class="eventfacts"><span class="pill muted">{{ panel.owner }}</span><span>{{ panel.facts }}</span></p>
+  {% if panel.more %}<p class="caption">{{ panel.more }}</p>{% endif %}
+  {% if panel.description %}<p class="caption">{{ panel.description }}</p>{% endif %}
+
+  {% if not panel.mine %}
+  <h3>Spending</h3>
+  <p class="caption">{{ panel.hidden }}</p>
+  {% else %}
+  <div class="cardhead plain"><h3>Spending</h3><span class="pill muted">{{ panel.total }}</span></div>
+  {% if panel.guessed %}<p class="caption">{{ panel.guessed }}</p>{% endif %}
+  {% if not panel.purchases %}<p class="caption">No purchases linked yet.</p>
+  {% else %}
+  <div class="grid plain"><table class="paneltable">
+    <thead><tr><th scope="col">Date</th><th scope="col">Purchase</th><th scope="col" class="num">Amount</th><th scope="col">Link</th>{% if panel.can_add %}<th scope="col"><span class="sr">Actions</span></th>{% endif %}</tr></thead>
+    <tbody>
+      {% for p in panel.purchases %}
+      <tr>
+        <td data-label="Date">{{ p.date }}</td>
+        <td class="wrap" data-label="Purchase">{{ p.label }}</td>
+        <td class="num" data-label="Amount">{{ p.amount | dollar }}</td>
+        <td data-label="Link"{% if p.why %} title="{{ p.why }}"{% endif %}>{{ p.state }}{% if p.why %}<span class="sr">. {{ p.why }}</span>{% endif %}</td>
+        {% if panel.can_add %}
+        <td class="acts" data-label="Actions"><div class="actrow">
+          {% if p.inferred %}{{ act("confirm", panel, p.charge, "Confirm", "Yes, this purchase belongs to this event") }}{% endif %}
+          {% if panel.can_edit %}
+          {% if p.targets %}
+          <form method="post" action="/events/event/move" class="inline">
+            <input type="hidden" name="back" value="{{ here }}"><input type="hidden" name="event" value="{{ panel.id }}"><input type="hidden" name="charge" value="{{ p.charge }}">
+            <select class="control" name="target" required aria-label="Move {{ p.label }} to another event"><option value="">Move to another event…</option>{% for t in p.targets %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select>
+            <button class="btn small" type="submit">Move</button>
+          </form>
+          {% endif %}
+          {{ act("unlink", panel, p.charge, "Unlink", "Unlink this purchase from the event") }}
+          {% endif %}
+        </div></td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+
+  {% if panel.suggestions %}
+  <div class="cardhead plain"><h3>Suggested for this event</h3><span class="pill muted">{{ panel.suggestions | length }}</span></div>
+  <div class="grid plain"><table class="paneltable">
+    <thead><tr><th scope="col">Date</th><th scope="col">Purchase</th><th scope="col" class="num">Amount</th><th scope="col">Confidence</th>{% if panel.can_add %}<th scope="col"><span class="sr">Actions</span></th>{% endif %}</tr></thead>
+    <tbody>
+      {% for s in panel.suggestions %}
+      <tr>
+        <td data-label="Date">{{ s.date }}</td>
+        <td class="wrap" data-label="Purchase">{{ s.label }}</td>
+        <td class="num" data-label="Amount">{{ s.amount | dollar }}</td>
+        <td class="wrap" data-label="Confidence"><div>{{ s.confidence }}<span class="caption small">{{ s.why }}</span></div></td>
+        {% if panel.can_add %}<td class="acts" data-label="Actions">{{ act("link", panel, s.charge, "Link") }}</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% if not panel.can_add %}<p class="caption">The treasurer confirms these.</p>{% endif %}
+  {% endif %}
+
+  {% if panel.add %}
+  <form method="post" action="/events/event/link" class="addpurchase">
+    <input type="hidden" name="back" value="{{ here }}"><input type="hidden" name="event" value="{{ panel.id }}">
+    <label class="field"><span>Link another purchase</span>
+      <select class="control" name="charge" required aria-describedby="add-help">
+        <option value="">{% if panel.add.options %}Purchases from {{ panel.add.window }}{% else %}No purchases from {{ panel.add.window }}{% endif %}</option>
+        {% for o in panel.add.options %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <p class="caption small" id="add-help">{{ panel.add.help }}</p>
+    <p class="formend"><button class="btn" type="submit" {% if not panel.add.options %}disabled{% endif %}>Link purchase</button></p>
+  </form>
+  {% endif %}
+  {% endif %}
+  {% endif %}
+</dialog>
+{% endif %}
+
+{% endif %}
+{% endif %}
+{% endblock %}
+
+{% block after %}
+{% if state == "calendar" %}
+<script>
+  (() => {
+    // Opening an event reloads the page with its panel open. Keep the reader where they were.
+    const KEY = "fmd-events-scroll";
+    const kept = sessionStorage.getItem(KEY);
+    const panel = document.getElementById("eventpanel");
+    if (kept !== null && (panel || sessionStorage.getItem(KEY + "-closing"))) window.scrollTo(0, Number(kept));
+    sessionStorage.removeItem(KEY + "-closing");
+    if (!panel) sessionStorage.removeItem(KEY);
+    document.querySelectorAll("a[data-event]").forEach((link) => link.addEventListener("click", () => {
+      if (!panel) sessionStorage.setItem(KEY, String(window.scrollY));
+    }));
+    if (panel) {
+      panel.removeAttribute("open");
+      panel.showModal();
+      // Closing goes back to the calendar. If something was changed, the page behind is drawn again.
+      const close = (event) => {
+        if (event) event.preventDefault();
+        if (panel.hasAttribute("data-changed")) {
+          sessionStorage.setItem(KEY + "-closing", "1");
+          window.location.assign(panel.dataset.closed);
+          return;
+        }
+        panel.close();
+        history.replaceState(null, "", panel.dataset.closed);
+        sessionStorage.removeItem(KEY);
+      };
+      panel.querySelector("[data-closes]").addEventListener("click", close);
+      panel.addEventListener("cancel", close);
+      panel.addEventListener("click", (event) => { if (event.target === panel) close(event); });
+    }
+
+    // The button says how many purchases it will link: the ticked ones, and any whose event was changed.
+    const form = document.getElementById("matchform");
+    const button = form && form.querySelector("[data-count]");
+    if (button) {
+      const count = () => {
+        const chosen = [...form.querySelectorAll("tbody tr")].filter((row) => {
+          const pick = row.querySelector("select");
+          return row.querySelector("input[name=link]").checked || pick.value !== pick.dataset.was;
+        }).length;
+        button.textContent = `Link ${chosen} purchase(s)`;
+        button.disabled = chosen === 0;
+      };
+      form.addEventListener("change", count);
+      count();
+    }
+  })();
+</script>
+{% endif %}
+{% endblock %}
