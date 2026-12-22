@@ -72,7 +72,7 @@ def test_a_member_cannot_change_the_plan(visit):
     assert visit("member").post("/events/plan/act", data={"type": "undo"}).status_code == 403
 
 
-@pytest.mark.parametrize("route, label", [("/dues/roster", "Roster"), ("/planner", "Planner"), ("/settings", "Officer Access")])
+@pytest.mark.parametrize("route, label", [("/planner", "Planner"), ("/settings", "Officer Access")])
 def test_a_page_not_moved_yet_says_so(visit, route, label):
     page = visit("treasurer").get(route)
     assert page.status_code == 200
@@ -213,3 +213,13 @@ def test_the_list_holds_the_rows_the_streamlit_page_would_in_its_order(visit, fi
     ours = data.query(**filters)
     assert ours["total"] == len(view)
     assert [row["id"] for row in ours["rows"]] == [int(i) for i in view["transactionid"].head(200)]
+
+
+def test_the_radio_pill_style_does_not_reach_the_filter_forms():
+    """`form.pick` is a filter form on five pages; a bare `.pick input` rule once hid the Audit Log's search box."""
+    from pathlib import Path
+
+    css = (Path(__file__).resolve().parents[1] / "static" / "fmd.css").read_text()
+    for line in css.splitlines():
+        if line.startswith(".pick input") or line.startswith(".pick span"):
+            raise AssertionError(f"scope this to label.pick: {line[:60]}")

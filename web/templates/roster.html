@@ -1,0 +1,206 @@
+{% extends "base.html" %}
+{% from "_tablekit.html" import head %}
+{% block title %}Roster{% endblock %}
+{% block heading %}
+<h1>Roster &amp; dues reconciliation</h1>
+<p class="lede">Upload the membership list, then compare it against who has actually paid. Payments made on someone else's behalf are credited to the person the memo names, not the person who sent the money.</p>
+{% endblock %}
+{% block body %}
+{% if read_only %}<p class="notice"><span class="icon" aria-hidden="true">lock</span> You are signed in as President: this page is read-only for you. You can read a list to see what it holds; nothing can be saved.</p>{% endif %}
+{% if empty %}
+<div class="empty"><p><b>No terms defined</b></p><p>Add an academic term first, on Treasury.</p></div>
+{% else %}
+<form class="pick" method="get" action="/dues/roster">
+  <label class="field"><span>Semester</span>
+    <select class="control" name="semester" onchange="this.form.submit()">{% for s in semesters %}<option {% if s == semester %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+  </label>
+  <noscript><button class="btn" type="submit">Show</button></noscript>
+</form>
+
+{% if failure %}<div class="notice error" role="alert"><p><b>{{ failure[0] }}</b></p><p>{{ failure[1] }}</p></div>{% endif %}
+
+<details class="card outline rosterupload" id="upload" {% if preview or problem or not has_roster %}open{% endif %}>
+  <summary>Upload a membership list</summary>
+  <p>A CSV or Excel export of the membership sheet. It needs a name column — either one full-name column, or separate first and last name columns. Email and UFID are picked up when present and just make the chase list more useful. Columns are matched by their heading, never by position.</p>
+  {% if problem %}<div class="notice error" role="alert"><p><b>{{ problem.headline }}</b></p>{% if problem.detail %}<p>{{ problem.detail }}</p>{% endif %}</div>{% endif %}
+  {% for warning in warnings %}<p class="notice warn">{{ warning }}</p>{% endfor %}
+  <form method="post" action="/dues/roster" enctype="multipart/form-data" class="uploadform">
+    <input type="hidden" name="semester" value="{{ semester }}">
+    <label class="field"><span>Membership list for {{ semester }}</span>
+      <input class="control file" type="file" name="list" accept="{{ kinds }}" required aria-describedby="list-help"></label>
+    <button class="btn{% if not preview %} primary{% endif %}">Read this list</button>
+    <small id="list-help">CSV or Excel (.xlsx), up to 1 MB. Reading it saves nothing: you see what was read first.</small>
+  </form>
+
+  {% if preview %}
+  <section class="readlist" aria-labelledby="read-title">
+    <h2 class="sectionhead small" id="read-title">{{ preview.file }}</h2>
+    {% for warning in preview.warnings %}<p class="notice warn">{{ warning }}</p>{% endfor %}
+    <p class="notice" role="status">Read <b>{{ "{:,}".format(preview.count) }}</b> members from column <code>{{ preview.column }}</code>.</p>
+    <div class="grid plain"><table>
+      <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">UFID</th></tr></thead>
+      <tbody>
+        {% for m in preview.first %}
+        <tr><th scope="row">{{ m.name }}</th><td data-label="Email">{{ m.email }}</td><td data-label="UFID">{{ m.ufid }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    {% if preview.more %}<p class="caption small">The first {{ preview.first | length }} are shown; {{ "{:,}".format(preview.more) }} more were read.</p>{% endif %}
+    <p class="caption small">Saving replaces the whole roster for <b>{{ preview.semester }}</b>{% if preview.stored %} ({{ "{:,}".format(preview.stored) }} members now){% endif %}. A name not in this file is treated as having left.</p>
+    {% if can_save %}
+    <form method="post" action="/dues/roster/save">
+      <input type="hidden" name="staged" value="{{ sealed }}">
+      <button class="btn primary">Save roster for {{ preview.semester }}</button>
+      <a class="btn" href="/dues/roster?semester={{ preview.semester | urlencode }}">Cancel</a>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
+</details>
+
+{% if not has_roster %}
+<div class="empty"><p><b>No roster stored for {{ semester }}</b></p><p>Upload a membership list above to see who has not paid.</p></div>
+{% else %}
+<div class="kpis five">
+  {% for label, value in figures %}
+  <div class="card"><div class="metric"><span class="metric-label">{{ label }}</span><span class="metric-value">{{ value }}</span></div></div>
+  {% endfor %}
+</div>
+
+{% for kind, text in notes %}<div class="notice {{ kind }}">{{ text | prose }}</div>{% endfor %}
+
+<nav class="tabs wraps" aria-label="Roster lists">
+  {% for v in views %}<a href="{{ v.href }}" {% if v.current %}aria-current="page"{% endif %}>{{ v.label }}</a>{% endfor %}
+</nav>
+
+<div id="list">
+{% if view == "likely" %}
+  {% if not pairs %}
+  <p class="notice good">No near-misses to resolve.</p>
+  {% else %}
+  <p>Each row is an unpaid member next to a payment that names them with a different spelling — a shortened first name, or a stray plural. Nothing here is credited automatically: a matcher loose enough to accept these is loose enough to credit the wrong person's dues. Confirming one teaches the roster that spelling permanently, so the next statement matches it directly.</p>
+  <div class="grid plain"><table class="likely">
+    <thead><tr><th scope="col">Member</th><th scope="col" class="num">Amount</th><th scope="col">Paid by</th><th scope="col">Memo</th>{% if can_save %}<th scope="col"><span class="sr">Confirm</span></th>{% endif %}</tr></thead>
+    <tbody>
+      {% for p in pairs %}
+      <tr>
+        <th scope="row">{{ p.member }}</th>
+        <td class="num" data-label="Amount">{{ p.amount | dollar }}</td>
+        <td data-label="Paid by">{{ p.payer }}</td>
+        <td data-label="Memo"><i>{{ p.memo or "—" }}</i></td>
+        {% if can_save %}
+        <td class="act">
+          <form method="post" action="/dues/roster/alias">
+            <input type="hidden" name="semester" value="{{ semester }}">
+            <input type="hidden" name="member" value="{{ p.key }}">
+            <input type="hidden" name="seen" value="{{ p.alias }}">
+            <button class="btn small" aria-label="Confirm that {{ p.payer }}'s payment is {{ p.member }}'s">Confirm</button>
+          </form>
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+
+{% elif view in ("unpaid", "claims") %}
+  {% if not rows %}
+  <p class="notice good">{{ "Everyone on the roster has paid." if view == "unpaid" else "Nobody claims to have paid without a matching payment." }}</p>
+  {% else %}
+  {% if view == "unpaid" %}<p><b>{{ "{:,}".format(count) }}</b> members with no payment recorded.</p>
+  {% else %}<p>These members ticked the box on the membership form saying they had completed the dues transaction, but no payment matches them. Each is one of three things: paid by a method this statement does not cover (cash, or the Venmo account being retired), paid under a name the matcher could not connect, or did not actually pay.</p>{% endif %}
+  <label class="field"><span>Search members</span>
+    <input class="control" id="name-search" type="search" placeholder="name…" autocomplete="off" spellcheck="false" aria-controls="list"></label>
+  <div class="grid"><table>
+    {{ head(headers, "#list") }}
+    <tbody>
+      {% for row in rows %}
+      <tr data-name="{{ row.member | lower }}">
+        <th scope="row">{{ row.member }}</th>
+        <td data-label="Email">{{ row.email }}</td>
+        <td data-label="UFID">{{ row.ufid }}</td>
+        <td data-label="Says they paid">{{ row.says }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="caption small" id="name-count" data-all="{{ counted }}." data-one="member" data-many="members">{{ counted }}.</p>
+  <p><a class="btn small" href="{{ downloads[view] }}" download><span class="icon" aria-hidden="true">download</span>{{ "Download chase list (CSV)" if view == "unpaid" else "Download list (CSV)" }}</a></p>
+  {% endif %}
+
+{% elif view in ("credited", "unmatched") %}
+  {% if not rows %}
+    {% if view == "credited" %}<div class="empty"><p><b>No payments matched to a roster member yet</b></p></div>
+    {% else %}<p class="notice good">Every dues payment was matched to a member.</p>{% endif %}
+  {% else %}
+  {% if view == "unmatched" %}<p>These payments could not be tied to anyone on the roster. Nothing is wrong with the money — only the attribution is missing.</p>{% endif %}
+  <label class="field"><span>Search payers and members</span>
+    <input class="control" id="name-search" type="search" placeholder="name…" autocomplete="off" spellcheck="false" aria-controls="list"></label>
+  <div class="grid"><table>
+    {{ head(headers, "#list") }}
+    <tbody>
+      {% for row in rows %}
+      <tr data-name="{{ (row.payer ~ ' ' ~ row.credited) | lower }}" data-amount="{{ row.amount }}">
+        <td class="date" data-label="Date">{{ row.date_text }}</td>
+        <td class="num" data-label="Amount">{{ row.amount | dollar }}</td>
+        <td data-label="Paid by">{{ row.payer }}</td>
+        <td data-label="Credited to">{{ row.credited }}</td>
+        <td data-label="Matched on">{{ row.matched }}</td>
+        <td data-label="On behalf of">{{ row.behalf }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr><th scope="row">Total</th><td class="num" data-label="Amount" data-total="amount">{{ total | dollar }}</td><td colspan="4"></td></tr></tfoot>
+  </table></div>
+  <p class="caption small" id="name-count" data-all="{{ counted }}." data-one="payment" data-many="payments">{{ counted }}.</p>
+  {% endif %}
+
+{% else %}
+  {% if not rows %}
+  <p class="notice good">No member was credited by more than one payment.</p>
+  {% else %}
+  <p>Usually an instalment or a correction, occasionally a genuine double charge worth refunding.</p>
+  <div class="grid"><table>
+    {{ head(headers, "#list") }}
+    <tbody>
+      {% for row in rows %}
+      <tr><th scope="row">{{ row.member }}</th><td class="num" data-label="Payments">{{ row.payments }}</td><td class="num" data-label="Total">{{ row.total | dollar }}</td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr><th scope="row">Total</th><td class="num" data-label="Payments">{{ total_payments }}</td><td class="num" data-label="Total">{{ total | dollar }}</td></tr></tfoot>
+  </table></div>
+  {% endif %}
+{% endif %}
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}
+{% block after %}
+<script>
+  // The search narrows the rows already here. Nothing is sent anywhere, so a name
+  // never lands in an address or a log; without JavaScript the whole list shows.
+  (() => {
+    const dollars = (n) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
+    const narrow = () => {
+      const box = document.getElementById("name-search");
+      const count = document.getElementById("name-count");
+      if (!box || !count) return;
+      const want = box.value.trim().toLowerCase();
+      let shown = 0, amount = 0;
+      document.querySelectorAll("#list tbody tr").forEach((row) => {
+        const hit = !want || row.dataset.name.includes(want);
+        row.hidden = !hit;
+        if (hit) { shown += 1; amount += Number(row.dataset.amount || 0); }
+      });
+      const total = document.querySelector('#list [data-total="amount"]');
+      if (total) total.textContent = dollars(amount);
+      count.textContent = want
+        ? `${shown.toLocaleString("en-US")} ${shown === 1 ? count.dataset.one : count.dataset.many} match “${box.value.trim()}”.`
+        : count.dataset.all;
+    };
+    document.addEventListener("input", (e) => { if (e.target.id === "name-search") narrow(); });
+    document.body.addEventListener("htmx:afterSwap", narrow);
+  })();
+</script>
+{% endblock %}

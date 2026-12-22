@@ -742,12 +742,13 @@ progress.neutral::-moz-progress-bar { background: var(--ink); }
 .choice .field[hidden] { display: none; }
 .bookas { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .bookas legend { font-size: 13px; color: var(--ink-soft); padding: 0; margin-bottom: 4px; }
-.pick { position: relative; }
-.pick input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-.pick span { display: inline-flex; align-items: center; min-height: 34px; padding: 4px 14px; border-radius: 999px; font-size: 14px; font-weight: 600;
+/* `label.pick`, not `.pick`: the filter forms on other pages are `form.pick`, and their labels and inputs are not these. */
+label.pick { position: relative; }
+label.pick input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+label.pick span { display: inline-flex; align-items: center; min-height: 34px; padding: 4px 14px; border-radius: 999px; font-size: 14px; font-weight: 600;
   box-shadow: inset 0 0 0 1px var(--grid); background: var(--card); }
-.pick input:checked + span { background: var(--ink); color: var(--on-ink, #fff); box-shadow: none; }
-.pick input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+label.pick input:checked + span { background: var(--ink); color: var(--on-ink, #fff); box-shadow: none; }
+label.pick input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .together { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding-bottom: 12px; margin-bottom: 12px; box-shadow: inset 0 -1px 0 var(--grid); }
 .together[hidden] { display: none; }
 .together p { margin: 0; flex: 1 1 280px; }
@@ -857,4 +858,25 @@ progress.neutral::-moz-progress-bar { background: var(--ink); }
   .status ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .uploadform { grid-template-columns: minmax(0, 1fr); }
   .glance .sectionhead .caption { display: block; margin: 4px 0 0; }
+}
+
+/* Dues > Roster */
+.kpis.five { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 8px; }
+.kpis.five .metric-value { font-size: 26px; }
+.rosterupload { margin-bottom: 20px; }
+.rosterupload > summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+.rosterupload[open] > summary { margin-bottom: 6px; }
+.rosterupload > p { margin: 6px 0 12px; color: var(--ink-soft); font-size: 14px; max-width: 760px; }
+.readlist { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--grid); }
+.readlist form { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.tabs.wraps { flex-wrap: wrap; gap: 4px 20px; }
+table.likely td.act { text-align: right; white-space: nowrap; }
+#list > .field { max-width: 320px; margin-bottom: 10px; }
+@media (max-width: 1000px) {
+  .kpis.five { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .kpis.five { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .tabs.wraps { gap: 0 16px; }
+  table.likely td.act { text-align: left; }
 }

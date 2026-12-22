@@ -125,7 +125,7 @@ Everything in `CLAUDE.md` applies. In particular:
 |---|---|
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
 | 1. Read-only pages | Done 2026-12-21: Home, Dues, the Transactions list, My Committee, Alerts & Data Quality, Reconciliation (reading), the Audit Log and Help (the runbook). Every part of those pages that writes is phase 2 |
-| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; all of Needs attention (booking rows that have no committee; the treasurer's verdict on a VP's flag; the AI check's run and its flags); Import & review (a statement from the file to the books). Next: Dues checks, then Roster |
+| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; all of Needs attention (booking rows that have no committee; the treasurer's verdict on a VP's flag; the AI check's run and its flags); Import & review (a statement from the file to the books); Roster (the membership list, who has not paid, confirming a near-miss name). The Dues page itself writes nothing: its price dates are set on Treasury and move with it. Next: Officer Access, then Treasury |
 | 3 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -134,6 +134,14 @@ Noticed in shared code while porting, left alone because it also runs the live a
 PR if Mason wants it:
 
 - The board pack's summary says "1 item need attention" (`ais_fmd/domain/report.py`; should read "needs").
+- **The Roster upload on the live app stores what pandas guesses** (`ais_fmd/views/Roster.py` reads the sheet
+  with default types; `ais_fmd/domain/roster.py` then turns each value into text). A blank row in a sheet with
+  first and last name columns becomes a member named "nan nan", who counts as unpaid and lowers the collection
+  rate. A UFID column with any empty cell is stored as "1123456.0", and an empty email as "nan". Reading the
+  sheet with `dtype=str, keep_default_na=False` in the view fixes all three, as the new site does. Worth
+  checking the live Fall 2026 roster for a "nan nan".
+- "Reset & reseed data" (`SqliteBackend.reset`) leaves eight tables alone, among them `members`, `events`,
+  `profiles` and `labeled_examples`, so a sandbox roster or an officer added in the sandbox survives a reseed.
 - The Import page offers `.xls` files, but the reader for that format (`xlrd`) is in no requirements file, so an
   `.xls` export fails with "Could not read the file" on both sites. `.csv` and `.xlsx` work. Either add `xlrd`
   or stop offering `.xls`.
@@ -173,7 +181,7 @@ a page saying it is still in the Streamlit app.
 | Streamlit page (tabs inside it) | Who sees it | New route | Status |
 |---|---|---|---|
 | Home (`Home.py`; the old `Dashboard.py` merged into it) | Everyone but a VP, who lands on My Committee | `/`, `/home/detail` | Moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer and President: every figure, chart, the scope and semester pickers and the budgets table agree. Differences, all meant: see "Home" under the table. Not yet seen by Mason |
-| Dues (`DuesHub`: `Dues`, `Roster` for the treasurer) | Everyone but a VP | `/dues`, `/dues/roster` | Dues: moved 2026-12-21. Compared with Streamlit as Treasurer and President on the sample data, with and without a roster and dues prices: every figure, the 24 flagged payments, all four tables and the chart agree. Differences, all meant: see "Dues" under the table. Roster: not moved (it saves; phase 2). Not yet seen by Mason |
+| Dues (`DuesHub`: `Dues`, `Roster` for the treasurer) | Everyone but a VP | `/dues`, `/dues/roster` | Dues: moved 2026-12-21. Compared with Streamlit as Treasurer and President on the sample data, with and without a roster and dues prices: every figure, the 24 flagged payments, all four tables and the chart agree. Differences, all meant: see "Dues" under the table. Roster: moved 2026-12-22. Compared with Streamlit as Treasurer on the sample data with one made-up membership sheet: on the same stored roster the five figures, the four notices, the six tab labels and the likely match read the same word for word. The same sheet read by each site differs, and that is meant: see "Roster" under the table. Not yet seen by Mason |
 | Transactions (`TransactionsHub`: `ImportStatement` for the treasurer, `Transactions`, `ReviewQueue` for the treasurer) | Everyone but a VP | `/transactions/import`, `/transactions`, `/transactions/review` | All transactions: the list moved 2026-12-21, and saving (category changes and event confirmations, Treasurer and Admin) moved the same day in phase 2. Compared with Streamlit as Treasurer on the sample data: the same rows in the same order, the same counts for each filter and search tried; a saved change writes the same two audit entries. Differences, all meant: see "Transactions" under the table. Needs attention: the Uncategorized list and its save moved 2026-12-21. Compared with Streamlit as Treasurer on the sample data: the same three counts, the same figures, the same 12 rows in the same order with the same suggestions and reasons; a booked row writes the same audit entries and the same training label. Disputed by VPs moved the same day: with three flags made on the sample data (a disputed event link, a "not ours", and one whose charge had moved since), the list read the same as Streamlit's word for word, and each verdict wrote the same audit entries. AI check flags moved the same day: with one made-up run in the sample data, the figures and the three open flags read the same as Streamlit's, apart from the "nan" noted below. A real run could not be made (the model is off on sample data). Differences: see "Needs attention" under the table. Import & review moved 2026-12-22. Compared with Streamlit as Treasurer on the sample data, with one made-up export read by both: the same status bar, the same 22 rows under Needs you in the same order with the same wording, the same totals, and after one choice the same totals again. Saved from the new site (29 rows, 3 of them with a choice, one rule booking corrected): Streamlit then listed the statement the same way and, given the file again, found every row already in the books. Differences: see "Import & review" under the table. Not checked: a Haiku run (the model is off on sample data), and a real export from the bank |
 | Events (`EventsHub`: `Events` = Calendar, `EventPlan` = Plan, `EventCharges` = Charges; Plan and Charges for officers) | Everyone | `/events`, `/events/plan`, `/events/charges` | Plan: the prototype only (made-up history, in memory, never saved). Calendar and Charges: not moved |
 | Planner (`Planner`) | Treasurer | `/planner` | Not moved |
@@ -364,6 +372,29 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
 - Reimbursements, when there are any, get a Total row.
 - On a phone the tiles and the bar stack, and "See the numbers" becomes one card per term.
 
+### Roster: what differs from the Streamlit page
+
+- **Every cell of the sheet is read as text.** Streamlit lets pandas guess, and stores what it guessed: on the
+  made-up sheet (19 rows, one of them blank, one a repeat) it saved 18 members where this site saves 17. The
+  extra one is a member called "nan nan" made from the blank row, who then counts as unpaid. It also stored each
+  UFID as a number ("01123456" became "1123456.0") and an empty email as "nan". Here a blank row is skipped, a
+  UFID keeps its zeros and an empty cell stays empty. See "Noticed in shared code".
+- **A button reads the file, and the list rides in the page.** As on Import & review: the list that was read is
+  a signed field (`web/membership.py`), named for who read it, good for 12 hours. Saving stores that list and
+  nothing else the browser sends; the semester it was read for is checked again.
+- **`.xls` is not offered** (nothing installed can read it; see below). CSV and `.xlsx` are. The most is 1 MB
+  and 2,000 names.
+- **The six lists are six addresses** (`?view=likely`), each sorted by a click on a heading, on the server. The
+  payment lists end in a Total row. The search narrows the rows on the page, so a name never reaches an address.
+- **Confirming a likely match** posts the member and the spelling the page showed. The site works the match out
+  again and stores its own spelling; if the roster or the payments changed in between, nothing is saved and the
+  page says so (409).
+- **The two downloads are addresses** (`/dues/roster/unpaid.csv`, `/dues/roster/claims.csv`), named as
+  Streamlit names them. A cell that starts with `=`, `+`, `-` or `@` is written with a leading apostrophe, so a
+  spreadsheet shows it as text.
+- **The President** may read a sheet and sees what it holds, with no way to save; the lists and downloads are
+  there, the Confirm buttons are not. Streamlit showed the buttons greyed out.
+
 ### Dues: what differs from the Streamlit page
 
 - The semester and each table's order live in the address (`/dues?semester=Fall+2026&payers=payer`).
@@ -376,7 +407,8 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
   order; a way to sort on a phone is still to do.
 - The sample data has no roster and no dues prices, so those two parts show their empty states until a roster is
   uploaded and prices are set (both phase 2). To compare them, a made-up roster and prices were put into the local
-  sample database only; "Reset & reseed data" removes them.
+  sample database only. "Reset & reseed data" removes the prices; the roster stays until another is saved over it
+  (see "Noticed in shared code").
 
 Not compared in a browser: a Member (as for Home; covered by the tests).
 
