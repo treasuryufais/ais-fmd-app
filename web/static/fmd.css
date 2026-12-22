@@ -959,6 +959,11 @@ table.people td.act .btn + form { margin-left: 6px; }
 
 /* Treasury */
 .budgets { margin-top: 16px; }
+/* What the VPs asked for, above the boxes that answer it. */
+.asked { margin-top: 16px; }
+.asked > .caption { margin: 0 0 14px; }
+.asked td small { display: block; }
+.asked-none { margin: 16px 0 0; }
 .budgets > .caption { margin: 0 0 14px; }
 .budgetgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; }
 .budgetgrid .field small { display: block; margin-top: 4px; color: var(--ink-soft); font-size: 13px; }

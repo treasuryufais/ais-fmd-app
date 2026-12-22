@@ -62,6 +62,24 @@
         "true"
       ],
       "port": 8501
+    },
+    {
+      "name": "web-sample",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "AIS_FMD_WEB_ENV_FILE=",
+        "AIS_FMD_ENV=sandbox",
+        ".venv/bin/uvicorn",
+        "app:app",
+        "--app-dir",
+        "web",
+        "--port",
+        "8002",
+        "--reload",
+        "--reload-dir",
+        "web"
+      ],
+      "port": 8002
     }
   ]
 }

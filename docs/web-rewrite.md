@@ -187,6 +187,11 @@ PR if Mason wants it:
   not the reason. The same is true of a VP's category plan. Showing each committee's request beside its box on
   Treasury > Budgets would close it, and is a `web/` change with no shared code; it is left for Mason to
   decide. (Phase 6's shared plan is the events plan on Events > Plan; it did not touch budget requests.)
+  **Closed on the new site 2026-12-22, on Mason's word** ("Show the requests"): Treasury > Budgets lists
+  each committee's request for the term with its reason, who sent it and when, beside the budget now set;
+  a request for a semester with no term yet is counted in a note; and the treasurer's Home lists
+  unanswered requests first under Needs you (answered means that committee has a budget for that term).
+  The Streamlit app is unchanged, and a VP's category plan is still seen by the VP alone.
 - **Events > Calendar stops with an error when no stored event belongs to a term** (`ais_fmd/views/Events.py`,
   `current = ... semesters[-1]`, an `IndexError` on an empty list). It happens when the only events synced are
   dated outside every term the site knows: a calendar export from before the first term, or a workbook
@@ -869,6 +874,13 @@ kind's bracketed half on a second line and gives the amount its room.
 **A manual (2026-12-22).** `docs/manual.md`: how the site is used by a VP and by the treasurer, on a
 computer and on a phone, and who hands what to whom. Written from the pages as each role sees them. It
 says plainly that a VP's budget request is shown to nobody yet (see "Noticed in shared code").
+
+**Running on FMD Staging and on sample data at once (2026-12-22).** Mason filled in `web/.env`, so the
+`web` preview server now starts on FMD Staging and asks for the treasury password. Claude does not read
+that file or sign in there. `.claude/launch.json` has a second entry, `web-sample` (port 8002), which
+ignores `web/.env` and serves the sample data, for looking at a change. Nothing has yet been looked at
+on FMD Staging by Claude; Mason signing in there is the first check of the site on the real shape of
+the data.
 
 Not checked, and why: Firefox; a real phone in a hand (the simulator draws what Safari draws, but says
 nothing of speed or of how the blur costs the battery); an iPad; how fast the blur draws on an old or

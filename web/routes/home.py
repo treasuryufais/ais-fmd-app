@@ -27,6 +27,7 @@ import data
 import identity as who
 import nav
 import render
+import treasury as treasury_view
 from ais_fmd.auth import Identity, Role
 from ais_fmd.config.categories import BUDGETED_COMMITTEE_IDS, committee_name
 from ais_fmd.data import repositories as repo
@@ -134,6 +135,14 @@ def _todo(identity: Identity, bundle, balances, semester: str) -> dict:
         items.append({"title": alert.title, "detail": alert.detail, "icon": icon, "href": href})
     # A read-only President sees the alerts (the state of things) but is not handed the chores.
     if identity.can(Role.TREASURER) and not identity.read_only:
+        # A VP's budget request is a person waiting on an answer, so it goes ahead of everything else.
+        for ask in reversed(treasury_view.waiting(bundle.terms)):
+            items.insert(0, {
+                "title": f"{ask['count']} budget request{'' if ask['count'] == 1 else 's'} for {ask['semester']}",
+                "detail": f"{ask['names']} · set the budget on Treasury to answer",
+                "icon": "request_quote",
+                "href": nav.way_to(identity, "treasury") + (f"?term={ask['term']}" if ask["term"] else ""),
+            })
         for issue in repo.run_quality_checks():
             if issue.severity in {"critical", "high", "medium"}:
                 items.append({

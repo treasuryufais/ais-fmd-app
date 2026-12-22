@@ -211,6 +211,84 @@ def test_a_real_save_changes_one_allocation_and_audits_it(visit, fresh_sample):
     assert "Saved. 0 allocation(s) changed, 7 already matched." in browser.get(PAGE).text
 
 
+# --- What the VPs asked for --------------------------------------------------------------
+
+NEXT, NEXT_TERM, MEMBERSHIP = "Spring 2027", "SP27", 5
+VP = "membership@example.test"
+WHY = "Two more socials than last spring & a <b>bigger</b> end-of-term dinner."
+
+
+def _asked(body: str) -> str:
+    """The requests card, as text."""
+    found = re.search(r'<section class="card asked".*?</section>', body, re.S)
+    return _text(found.group(0)) if found else ""
+
+
+def test_with_no_requests_budgets_says_so_and_home_lists_none(visit):
+    browser = visit("treasurer")
+    page = browser.get(PAGE).text
+    assert "No committee has sent a budget request for Fall 2026." in page and 'class="card asked"' not in page
+    assert "budget request" not in browser.get("/").text
+
+
+def _switch(visit, person: str):
+    """Someone else at the same browser. A page that answered the last person leaves their session behind."""
+    visit(person).cookies.clear()
+    return visit(person)
+
+
+def test_a_vps_request_reaches_the_treasurer_with_its_reason_until_it_is_answered(visit, fresh_sample):
+    sent = _switch(visit, "vp").post("/committee/plan/request", data={"amount": "4400", "reason": WHY})
+    assert sent.status_code == 303
+    data.forget()
+
+    # A VP asks for next semester before its term exists. The request is counted, not lost.
+    browser = _switch(visit, "treasurer")
+    page = browser.get(PAGE).text
+    assert f"1 budget request for {NEXT} ({committee_name(MEMBERSHIP)}), which has no term yet." in _text(page)
+    assert 'class="card asked"' not in page
+    home = browser.get("/").text
+    assert re.match(rf"\s*\d+\s+request_quote\s+1 budget request for {NEXT}", _text(home).split("Needs you", 1)[1]), "first on Home"
+    assert 'href="/treasury"' in home
+
+    # Once the term is added, it sits beside the boxes that answer it, on that term and no other.
+    added = browser.post(f"{TERMS}/add", data={"id": NEXT_TERM, "semester": NEXT, "start": "2027-01-04", "end": "2027-04-30"})
+    assert added.status_code == 303
+    page = browser.get(f"{PAGE}?term={NEXT_TERM}").text
+    card = _asked(page)
+    assert "What committees asked for 1" in card and f"for {NEXT}, $4,400.00 in all" in card
+    assert f"{committee_name(MEMBERSHIP)} $4,400.00 Not set yet {WHY}" in card and VP in card
+    assert html.escape(WHY) in page and "<b>bigger</b>" not in page          # the VP's words are text, never markup
+    assert re.search(rf'id="note-{MEMBERSHIP}">[^<]*· asked for \$4,400\.00<', page)
+    assert "which has no term yet" not in page
+    assert 'class="card asked"' not in browser.get(f"{PAGE}?term={TERM}").text
+    assert f'href="/treasury?term={NEXT_TERM}"' in browser.get("/").text
+
+    # The President reads it and is handed no chore; a VP is refused the page as before.
+    president = _switch(visit, "president")
+    assert WHY in _asked(president.get(f"{PAGE}?term={NEXT_TERM}").text)
+    assert "budget request" not in president.get("/").text
+    assert _switch(visit, "vp").get(f"{PAGE}?term={NEXT_TERM}").status_code == 403
+
+    # Setting that committee's budget is the answer: the card says how it compares, and Home lets go of it.
+    browser = _switch(visit, "treasurer")
+    assert browser.post(PAGE + "/budgets", data=_form(NEXT_TERM, **{f"budget_{MEMBERSHIP}": "4000"})).status_code == 303
+    card = _asked(browser.get(f"{PAGE}?term={NEXT_TERM}").text)
+    assert f"{committee_name(MEMBERSHIP)} $4,400.00 $4,000.00 $400.00 less than asked" in card and "Not set yet" not in card
+    assert "budget request" not in browser.get("/").text
+
+
+def test_requests_that_cannot_be_read_never_stop_budgeting(visit, monkeypatch):
+    def missing(*_a, **_k):
+        raise RuntimeError("relation budget_requests does not exist")
+
+    monkeypatch.setattr(repo, "load_budget_requests", missing)
+    browser = visit("treasurer")
+    page = browser.get(PAGE)
+    assert page.status_code == 200 and "Allocations by committee" in page.text
+    assert "budget request" not in page.text and browser.get("/").status_code == 200
+
+
 # --- Terms and Export --------------------------------------------------------------------
 
 

@@ -108,11 +108,12 @@ move or reserve any money."
 **Budget request** (My Plan > Next semester, at the bottom). Type the amount you would like and what
 it is for, and send it.
 
-What "sent to the treasurer" means today: the request is saved with your name, the amount and the
-reason, and it shows on your own page as sent. **No treasurer page shows it yet.** The treasurer can
-find that a request was made in the Audit Log (committee, semester and amount, not the reason). So for
-now, also tell the treasurer yourself. The treasurer decides every budget, on Treasury > Budgets, and
-whatever they set is what appears as Budget on your pages.
+What "sent to the treasurer" means: the request is saved with your name, the amount and the reason.
+The treasurer sees it in two places: first in the "Needs you" list on their Home, and on Treasury >
+Budgets beside the box where they set your committee's budget. A request sets nothing by itself. The
+treasurer decides every budget, and whatever they save is what appears as Budget on your pages. You are
+not sent a reply: the answer is the budget showing up. You can change a request until then by sending
+it again.
 
 ### The two plans, side by side
 
@@ -148,8 +149,11 @@ can check it.
 ### At the start of a semester
 
 1. **Treasury > Terms.** Add the term, its dues rates and price dates.
-2. **Treasury > Budgets.** Give each committee its budget. Until you do, a VP's Events > Plan shows an
-   "assumed" budget taken from last year.
+2. **Treasury > Budgets.** Give each committee its budget. "What committees asked for" lists each
+   VP's request for that term with their reason; a request for a semester whose term you have not
+   added yet is counted in a note until you add it. Saving a committee's budget is the answer, and
+   takes the request off your Home. Until you do, a VP's Events > Plan shows an "assumed" budget taken
+   from last year.
 3. **Settings > Officer Access** (profile menu). Add each new officer's Google email with their role
    and committee. Remove the ones who left. Someone not on the list cannot sign in.
 4. **Dues > Roster.** Upload the membership list so Dues can show who has not paid.
@@ -185,7 +189,7 @@ You see every page the treasurer sees. Each one says it is read-only for you, an
 | Flags a charge as not theirs (My Transactions) | Transactions > Needs attention > Disputed by VPs | A reply, on the VP's My Transactions and My Committee |
 | Links a purchase to an event (Events > Calendar or Charges) | Events > Charges, as a link to confirm | The charge counts toward that event's cost |
 | Plans next semester's events (Events > Plan) | Events > Plan, with that committee picked | The same plan. Either can change it |
-| Sends a budget request (My Plan > Next semester) | Nowhere yet, except a line in the Audit Log | Nothing, until the treasurer sets the budget on Treasury > Budgets |
+| Sends a budget request (My Plan > Next semester) | Home, under Needs you, and Treasury > Budgets, with the reason | The budget the treasurer sets, on the VP's pages. No written reply |
 
 | The treasurer does this | The VP sees it here |
 |---|---|
