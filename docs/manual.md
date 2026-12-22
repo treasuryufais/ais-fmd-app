@@ -1,0 +1,205 @@
+# How to use the AIS finance site
+
+For the treasurer, the president and the committee VPs. Written against the new site (`web/`) as it
+stands on 2026-12-22. Where the site does not yet do what you would expect, this says so.
+
+## The idea in five lines
+
+1. The treasurer uploads the bank and Venmo statements. That is the only way money gets into the site.
+2. Every charge is put on a committee, by rule or by the treasurer.
+3. The treasurer gives each committee a budget for the semester. The site shows spent against budget.
+4. Charges are tied to the events they paid for, so you can see what an event cost.
+5. VPs plan next semester from what the committee did before.
+
+Nothing on this site moves money. It reads what the bank already did and helps you plan.
+
+## Who sees what
+
+| You are | Tabs you get | What you can change |
+|---|---|---|
+| **VP** | My Committee, My Transactions, My Plan, Events, Assistant | Your own committee only: flags, links between charges and events, your plans, your budget request |
+| **Treasurer** | Home, Dues, Transactions, Events, Planner, Assistant, My Committee, Treasury. Under the profile icon: Alerts & Data Quality, Reconciliation, Settings | Everything |
+| **President** | The same pages as the treasurer | Nothing. Every page is read-only |
+
+A VP never sees another committee's charges. The site refuses the request; it is not just hidden.
+
+Regular members do not sign in.
+
+## Getting around
+
+**On a computer.** The tabs sit in one bar across the top. Your role, on the right, opens a menu: the
+admin pages (treasurer and president), light or dark, and sign out. Most pages have a second row of
+views under the title, for example Events has Calendar, Plan and Charges.
+
+**On a phone.** The same bar, with shorter tabs. Swipe the bar sideways to reach the tabs that do not
+fit; a faded edge means there are more that way. The round person icon on the right is the same menu.
+
+What works differently on a phone:
+
+| On a computer | On a phone |
+|---|---|
+| Tables with column headings you click to sort | One card per row. Sort with the chips above the list |
+| Drag an event to another day (Events > Plan) | Tap the event, change its date in the panel, save |
+| Drag a charge onto an event (Events > Charges) | Tap the charge, pick the event in its panel |
+| Hover a chart for a value | Tap the bar or point |
+
+Everything a drag does has a tap that does the same thing.
+
+## For a VP
+
+Your four pages, in the order you will use them.
+
+### 1. My Committee: where do we stand?
+
+Read-only. Open it first.
+
+- **Budget** is what the treasurer gave your committee this semester.
+- **Left now** is budget minus what the bank has reported.
+- **Left at term end** assumes you keep spending at the pace you have so far.
+- **Where the money went** groups your charges by what the merchant sells (food, bar tabs, Publix).
+  It is a picture of the figures on the page. It does not change anything.
+- Replies from the treasurer to your flags show up here too.
+
+### 2. My Transactions: is every charge really ours?
+
+The list of every charge booked to your committee. You can filter, sort and download it.
+
+If a charge is not yours, press **Flag it** on its row, say why in a sentence, and send. That puts it
+in the treasurer's queue. Their answer appears under "Your flagged charges" and on My Committee. The
+charge stays on your committee until the treasurer moves it.
+
+### 3. Events: what did each event cost, and what are we doing next?
+
+Three views.
+
+**Calendar.** The club calendar, with what each of your events cost. Under it is "Purchases that may
+belong to an event": the site's guesses at which charge paid for which event. Tick **Link** on the
+ones that are right. To undo or move a link later, ask the treasurer.
+
+**Charges.** The same job, a month at a time: charges on the left, events on the right. Open a charge
+to see why it was matched, then **Confirm** it or say **Not this event**.
+
+**Plan.** This is where you plan next semester's events.
+
+- The site suggests events from what your committee held in past semesters: how often, what day,
+  how many people, what it usually cost.
+- For each suggestion press **Add** or **Skip**. Open one to change the date, the headcount or the
+  cost. You can also add an event by hand on any day.
+- The bar at the top keeps score. **Budget** is what the treasurer set for that semester. If they have
+  not set one yet it says "assumed", and uses last year's figure for the same season. **Target** is the
+  share of the budget meant for planned events (80% unless changed); the rest is left free for charges
+  nobody planned. **Planned** is the total of what you have added.
+- It saves as you go. There is no Submit. **Undo last change** takes back the last thing you did.
+- There is **one plan per committee per semester**. You and the treasurer both see it and can both
+  change it, and the page says who changed it last.
+
+### 4. My Plan: the rest of the budget, and asking for money
+
+My Plan is your own worksheet. Its first line says so: "Your plan is your own estimate. It doesn't
+move or reserve any money."
+
+- **This semester** shows budget, spent, the cost of planned events still to come, and what is left
+  for extras.
+- **Other spending, by category** is for money that is not one event: supplies, software, merch. Type
+  an amount per category and press **Save plan**. **Fill in from past spending** copies what you spent
+  in a past semester as a starting point.
+- **Next semester** shows what past semesters of the same season cost, and a rough forecast.
+
+**Budget request** (My Plan > Next semester, at the bottom). Type the amount you would like and what
+it is for, and send it.
+
+What "sent to the treasurer" means today: the request is saved with your name, the amount and the
+reason, and it shows on your own page as sent. **No treasurer page shows it yet.** The treasurer can
+find that a request was made in the Audit Log (committee, semester and amount, not the reason). So for
+now, also tell the treasurer yourself. The treasurer decides every budget, on Treasury > Budgets, and
+whatever they set is what appears as Budget on your pages.
+
+### The two plans, side by side
+
+| | Events > Plan | My Plan |
+|---|---|---|
+| What it holds | Next semester's events, with dates, people and costs | Amounts per category for spending that is not an event |
+| Who sees it | You and the treasurer | You |
+| Who can change it | You and the treasurer | You |
+| Is it sent anywhere? | No need. It is shared as soon as you add something | No. Only the budget request at the bottom is |
+
+### Assistant
+
+Ask a question in plain words ("How much is left in my budget?"). Each answer names the page where you
+can check it.
+
+## For the treasurer
+
+### Every month (about 20 minutes)
+
+1. Export the full statements: Wells Fargo checking as CSV, Venmo as CSV.
+2. **Transactions > Import & review.** Upload each file. Overlapping dates are safe: a row already in
+   the books is skipped. Read any warning.
+3. **Reconciliation** (profile menu). Record the statement period with the opening and closing balance
+   from the statement's header. This is the step that catches a missing statement.
+4. **Transactions > Needs attention.** Three lists:
+   - *Uncategorized*: charges with no committee. Book each one, largest first.
+   - *Disputed by VPs*: charges a VP flagged as not theirs. Move it or explain, and reply. The VP
+     sees your reply.
+   - *AI check flags*: charges that look unusual for their committee. Look at each and close it.
+     The check never changes a booking.
+5. **Alerts & Data Quality** (profile menu). Clear or explain anything critical.
+
+### At the start of a semester
+
+1. **Treasury > Terms.** Add the term, its dues rates and price dates.
+2. **Treasury > Budgets.** Give each committee its budget. Until you do, a VP's Events > Plan shows an
+   "assumed" budget taken from last year.
+3. **Settings > Officer Access** (profile menu). Add each new officer's Google email with their role
+   and committee. Remove the ones who left. Someone not on the list cannot sign in.
+4. **Dues > Roster.** Upload the membership list so Dues can show who has not paid.
+
+### Through the semester
+
+- **Home** is the summary: bank balance, where it is heading, dues, which committees are near their
+  budget, and what needs you.
+- **Events > Charges.** Confirm the links between charges and events, for any committee.
+- **Events > Plan.** Pick a committee to see, and change, the same plan its VP is working on.
+- **My Committee.** Pick any committee to see exactly what its VP sees.
+- **Planner.** A calculator for next term: change dues, members or spending and see the result. It
+  saves nothing.
+
+### At the end of a semester
+
+1. Import every statement that covers the term. Reconciliation should show no gaps.
+2. Every statement period should balance.
+3. Clear Needs attention for the term. Uncategorized charges are left out of every committee's figures.
+4. **Alerts & Data Quality** (profile menu), the Board pack view. Generate it and file it.
+5. **Treasury > Export** for the books.
+6. **Treasury > Terms > lock the term**, last. After that its charges cannot be edited or imported
+   over until someone reopens it.
+
+### For the president
+
+You see every page the treasurer sees. Each one says it is read-only for you, and has no save buttons.
+
+## Who hands what to whom
+
+| A VP does this | The treasurer sees it here | What comes back |
+|---|---|---|
+| Flags a charge as not theirs (My Transactions) | Transactions > Needs attention > Disputed by VPs | A reply, on the VP's My Transactions and My Committee |
+| Links a purchase to an event (Events > Calendar or Charges) | Events > Charges, as a link to confirm | The charge counts toward that event's cost |
+| Plans next semester's events (Events > Plan) | Events > Plan, with that committee picked | The same plan. Either can change it |
+| Sends a budget request (My Plan > Next semester) | Nowhere yet, except a line in the Audit Log | Nothing, until the treasurer sets the budget on Treasury > Budgets |
+
+| The treasurer does this | The VP sees it here |
+|---|---|
+| Imports a statement | New charges on My Transactions; the figures on My Committee move |
+| Sets a committee's budget (Treasury > Budgets) | Budget on My Committee, My Plan and Events > Plan |
+| Moves or explains a flagged charge | The reply, and the charge gone from their list if it was moved |
+
+## Words the site uses
+
+- **Budget**: the amount the treasurer set for a committee for one semester.
+- **Spent**: what the bank has reported. Nothing is "spent" until a statement with it is imported.
+- **Planned**: your estimate for events you added on Events > Plan.
+- **Suggestion**: an event the site proposes from past semesters. It counts for nothing until you add it.
+- **Confirmed**: a link between a charge and an event that a person has agreed is right.
+- **Flag**: a VP saying "this charge isn't ours".
+- **Budget request**: a VP's note of how much they would like next semester, and why.
+- **Assumed budget**: last year's budget for the same season, used on Events > Plan until the real one is set.

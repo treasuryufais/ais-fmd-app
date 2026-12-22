@@ -857,6 +857,19 @@ Treasurer, the President and a VP on their first, a middle and their last tab: t
 whole and in view, and nothing scrolls sideways. A bar at the bottom was not built: Safari on an iPhone
 floats its own there.
 
+**A chart that could be stretched (2026-12-22).** Mason, on the simulator, found the My Committee bars all
+running the full width with no amounts, and asked how he had changed them. Half the shared charts lock
+their axes and half do not; on the ones that do not, Plotly's default is that a drag zooms into what was
+dragged over, so a thumb scrolling past rescaled the picture with no way back but a reload. `web/charts.py`
+now locks both axes and turns dragging off on every chart it draws, and the script that draws them turns
+off the wheel and the double tap. Tried at 375: a drag and a double click leave the scale as it was. The
+same chart's largest amount ("$1,128 · 44%") also ran off the card at that width; the page now puts a
+kind's bracketed half on a second line and gives the amount its room.
+
+**A manual (2026-12-22).** `docs/manual.md`: how the site is used by a VP and by the treasurer, on a
+computer and on a phone, and who hands what to whom. Written from the pages as each role sees them. It
+says plainly that a VP's budget request is shown to nobody yet (see "Noticed in shared code").
+
 Not checked, and why: Firefox; a real phone in a hand (the simulator draws what Safari draws, but says
 nothing of speed or of how the blur costs the battery); an iPad; how fast the blur draws on an old or
 low-powered device; a screen reader actually reading a page (the structure it reads was checked, not the
