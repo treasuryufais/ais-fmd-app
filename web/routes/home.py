@@ -113,22 +113,6 @@ def _readout_column(figure, t) -> None:
 # --- Needs you -------------------------------------------------------------------------
 
 
-def _open(identity: Identity, page_key: str, route: str | None = None) -> str | None:
-    """
-    Where a row leads for this person, or None if the page is not theirs to open.
-
-    `route` names one tab of a hub. Someone who may open the hub but not that tab
-    (a Member and the Review Queue) lands on the tab they do get, as the Streamlit
-    hub does when the tab it was asked for is not on offer.
-    """
-    if page_key not in nav.keys_for(identity):
-        return None
-    page = nav.BY_KEY[page_key]
-    if route and any(tab.route == route for tab in nav.tabs_for(identity, page)):
-        return route
-    return nav.href(identity, page)
-
-
 def _todo(identity: Identity, bundle, balances, semester: str) -> dict:
     """Alerts, then (for someone who can act on them) the data-quality chores."""
     items = []
@@ -137,13 +121,13 @@ def _todo(identity: Identity, bundle, balances, semester: str) -> dict:
         if "budget" in code:
             href = f"#{ANCHOR}"          # the committee budgets section below
         elif "backlog" in code or "uncateg" in code:
-            href = _open(identity, "transactions", "/transactions/review")
+            href = nav.way_to(identity, "transactions", "/transactions/review")
         elif "reconcil" in code:
-            href = _open(identity, "reconciliation")
+            href = nav.way_to(identity, "reconciliation")
         elif "stale" in code:
-            href = _open(identity, "transactions", "/transactions/import")
+            href = nav.way_to(identity, "transactions", "/transactions/import")
         else:
-            href = _open(identity, "alerts", "/alerts")
+            href = nav.way_to(identity, "alerts", "/alerts")
         if href is None:
             continue                     # a page they cannot open: not theirs to work
         icon = {"critical": "error", "warning": "warning"}.get(alert.severity, "info")
@@ -155,7 +139,7 @@ def _todo(identity: Identity, bundle, balances, semester: str) -> dict:
                 items.append({
                     "title": f"{issue.count:,} · {issue.title}",
                     "detail": f"{issue.severity} · open Data Quality to see the rows",
-                    "icon": "rule", "href": _open(identity, "alerts", "/alerts/data-quality"),
+                    "icon": "rule", "href": nav.way_to(identity, "alerts", "/alerts/data-quality"),
                 })
     if identity.read_only:
         # Nothing to act on: only the link down the page stays a link.
@@ -167,7 +151,7 @@ def _todo(identity: Identity, bundle, balances, semester: str) -> dict:
         "pill": _pill(str(len(items)), "over" if items else "on track"),
         "shown": items[:TODO_ROWS],
         "more": max(len(items) - TODO_ROWS, 0),
-        "more_href": _open(identity, "alerts"),
+        "more_href": nav.way_to(identity, "alerts"),
     }
 
 

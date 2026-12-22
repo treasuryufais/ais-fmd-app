@@ -62,6 +62,7 @@ The tests use sample data in a temporary file and never read `web/.env`. CI runs
 | `routes/` | One module per page. `pending.py` serves every page not moved yet |
 | `tables.py`, `templates/_tablekit.html` | Tables sorted on the server, the order held in the address |
 | `charts.py`, `static/charts.js` | Charts: the shared Plotly figures, drawn for light and dark, shown by plotly.js |
+| `routes/committee.py`, `templates/committee.html` | My Committee and its printable report. `_scope` decides whose committee a request is about |
 | `planner.py` | The Events > Plan prototype, on made-up history, in memory |
 | `templates/`, `static/` | Pages, the partials HTMX swaps in, today's look, HTMX itself (2.0.4) |
 | `build.py`, `vercel.json` | The host's build step and settings (see `DEPLOY.md`) |

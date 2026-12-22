@@ -124,7 +124,7 @@ Everything in `CLAUDE.md` applies. In particular:
 | Phase | State |
 |---|---|
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
-| 1. Read-only pages | Home, Dues and the Transactions list done 2026-12-21. Next: My Committee |
+| 1. Read-only pages | Home, Dues, the Transactions list and My Committee done 2026-12-21. Next: Reports |
 | 2 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -142,7 +142,7 @@ a page saying it is still in the Streamlit app.
 | Events (`EventsHub`: `Events` = Calendar, `EventPlan` = Plan, `EventCharges` = Charges; Plan and Charges for officers) | Everyone | `/events`, `/events/plan`, `/events/charges` | Plan: the prototype only (made-up history, in memory, never saved). Calendar and Charges: not moved |
 | Planner (`Planner`) | Treasurer | `/planner` | Not moved |
 | Assistant (`AssistantHub`: `Assistant`, `Runbook` = Help; a VP gets Assistant without Help) | Everyone | `/assistant`, `/assistant/help` | Not moved |
-| My Committee (`Officer`) | Officers | `/committee` | Not moved. A VP naming another committee (`?committee=`) is already refused |
+| My Committee (`Officer`) | Officers | `/committee`, `/committee/report` | Moved 2026-12-21. Compared with Streamlit on the sample data as the Membership, Operations and Marketing VPs, the President, and the Treasurer picking Operations in Fall 2024 (an overspent term): every word and figure on the page agrees, and "See the numbers" row for row. A VP naming another committee is refused on the page and on the report, before anything is read. Differences, all meant: see "My Committee" under the table. Not yet seen by Mason |
 | A VP's own navigation (`nav.py`: `MyTransactions`, `MyPlan`) | VPs only | `/committee/transactions`, `/committee/plan` | Not moved |
 | Treasury (`Treasury`) | Treasurer | `/treasury` | Not moved |
 | Alerts & Data Quality (`AlertsHub`: `Reports`, `DataQuality` for the treasurer), from the profile menu | Everyone but a VP | `/alerts`, `/alerts/data-quality` | Not moved |
@@ -177,6 +177,19 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
 - The note "Why this page no longer rewrites every row" is left out: it explains a bug the old editor had.
 - Someone who can save sees the Committee and Purpose pickers and the Confirm box, and changes are counted as
   they are staged, but Save does nothing yet (phase 2). The page says so.
+
+### My Committee: what differs from the Streamlit page
+
+- The committee (for those who may pick one) and the semester live in the address:
+  `/committee?committee=5&semester=Fall+2026`. A VP's address never needs the committee and cannot change it.
+- "Download committee report" is a link to `/committee/report`, which builds the same file with the same
+  function. It is gated and scoped exactly as the page is.
+- The spend bar, the Updates list and "See the numbers" are drawn by the template. The Streamlit versions
+  (`ais_fmd/ui/committee_panels.py`, `ui/flags.py`) import Streamlit's components and cannot load here.
+- "N charges need you" leads to Events → Charges by a link. That view is not moved yet, so today the link
+  reaches the page that says so.
+- Reimbursements, when there are any, get a Total row.
+- On a phone the tiles and the bar stack, and "See the numbers" becomes one card per term.
 
 ### Dues: what differs from the Streamlit page
 

@@ -85,7 +85,7 @@ PAGES: tuple[Page, ...] = (
           Tab("Assistant", "/assistant", "Assistant.py"),
           Tab("Help", "/assistant/help", "Runbook.py", for_vp=False)),
     _page("committee", "My Committee", "badge", Role.OFFICER, "Officer.py",
-          Tab("My Committee", "/committee", "Officer.py", Role.OFFICER)),
+          Tab("My Committee", "/committee", "Officer.py", Role.OFFICER, built=True)),
     _page("treasury", "Treasury", "account_balance", Role.TREASURER, "Treasury.py",
           Tab("Treasury", "/treasury", "Treasury.py", Role.TREASURER)),
     # Opened from the profile menu, not the top bar.
@@ -152,6 +152,22 @@ def href(identity: Identity, page: Page) -> str:
     if not allowed:
         return page.route
     return next((tab.route for tab in allowed if tab.built), allowed[0].route)
+
+
+def way_to(identity: Identity, page_key: str, route: str | None = None) -> str | None:
+    """
+    Where a link to a page leads for this person, or None if it is not theirs to open.
+
+    `route` names one tab of a hub. Someone who may open the hub but not that tab
+    (a Member and the Review Queue) lands on the tab they do get, as the Streamlit
+    hub does when the tab it was asked for is not on offer.
+    """
+    if page_key not in keys_for(identity):
+        return None
+    page = BY_KEY[page_key]
+    if route and any(tab.route == route for tab in tabs_for(identity, page)):
+        return route
+    return href(identity, page)
 
 
 def landing(identity: Identity) -> str:
