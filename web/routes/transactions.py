@@ -4,6 +4,8 @@ Transactions > All transactions.
   GET /transactions          the page
   GET /transactions/table    the table alone, swapped in by HTMX when a filter changes
 
+The filters, the order (`sort=-amount`) and the page are all in the address.
+
 Everyone but a VP: it lists every committee's money. A VP's own list is
 /committee/transactions. Saving is phase 2; the edit controls stage changes in the
 browser and are shown only to someone who could save them.
@@ -11,15 +13,28 @@ browser and are shown only to someone who could save them.
 
 from __future__ import annotations
 
+from urllib.parse import urlencode
+
 from fastapi import APIRouter, Depends, Request
 
 import data
 import identity as who
 import render
+import tables
 from ais_fmd.auth import Identity
 
 router = APIRouter()
 _gate = who.tab("transactions", "/transactions")
+
+COLUMNS = [
+    tables.Column("date", "Date", "date"),
+    tables.Column("amount", "Amount", "money"),
+    tables.Column("details", "Details"),
+    tables.Column("committee", "Committee"),
+    tables.Column("purpose", "Purpose"),
+    tables.Column("event", "Event", sortable=False),
+    tables.Column("match", "Match", sortable=False),
+]
 
 
 def _params(request: Request) -> dict:
@@ -31,14 +46,28 @@ def _params(request: Request) -> dict:
         "kind": p.get("kind", "all") if p.get("kind") in data.KINDS else "all",
         "q": p.get("q", ""),
         "page": int(page) if page.isdigit() else 1,
+        "sort": tables.chosen(COLUMNS, p.get("sort"), data.NEWEST_FIRST),
     }
 
 
 def _context(request: Request, identity: Identity) -> dict:
+    raw = request.query_params.get("raw") == "1"
+    r = data.query(**_params(request))
+
+    def link(**changes) -> str:
+        """This view with one thing changed. What is the page's own choice stays out of the address."""
+        now = {"semester": r["semester"], "status": r["status"], "kind": r["kind"], "q": r["q"].strip(),
+               "raw": "1" if raw else "", "sort": r["sort"], "page": r["page"], **changes}
+        quiet = {"status": "all", "kind": "all", "q": "", "raw": "", "sort": data.NEWEST_FIRST, "page": 1}
+        query = {name: value for name, value in now.items() if name not in quiet or value != quiet[name]}
+        return "/transactions?" + urlencode(query)
+
     return {
-        "r": data.query(**_params(request)),
-        "raw": request.query_params.get("raw") == "1",
-        "can_edit": identity.can_write,
+        "r": r, "raw": raw, "can_edit": identity.can_write, "read_only": identity.read_only,
+        # A new order starts again from the first page.
+        "headers": tables.headers(COLUMNS, r["sort"], lambda order: link(sort=order, page=1)),
+        "sort": "" if r["sort"] == data.NEWEST_FIRST else r["sort"],
+        "address": link(),
     }
 
 
@@ -49,8 +78,8 @@ def transactions(request: Request, identity: Identity = Depends(_gate)):
 
 @router.get("/transactions/table")
 def transactions_table(request: Request, identity: Identity = Depends(_gate)):
-    response = render.page(request, "_table.html", _context(request, identity))
-    # Filters live in the address bar, so a filtered view can be shared or refreshed.
-    query = request.url.query
-    response.headers["HX-Push-Url"] = "/transactions?" + query if query else "/transactions"
+    context = _context(request, identity)
+    response = render.page(request, "_table.html", context)
+    # The view lives in the address bar, so it can be shared or refreshed.
+    response.headers["HX-Push-Url"] = context["address"]
     return response

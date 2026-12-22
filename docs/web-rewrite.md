@@ -124,7 +124,7 @@ Everything in `CLAUDE.md` applies. In particular:
 | Phase | State |
 |---|---|
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
-| 1. Read-only pages | Home and Dues done 2026-12-21. Next: Transactions (list) |
+| 1. Read-only pages | Home, Dues and the Transactions list done 2026-12-21. Next: My Committee |
 | 2 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -138,7 +138,7 @@ a page saying it is still in the Streamlit app.
 |---|---|---|---|
 | Home (`Home.py`; the old `Dashboard.py` merged into it) | Everyone but a VP, who lands on My Committee | `/`, `/home/detail` | Moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer and President: every figure, chart, the scope and semester pickers and the budgets table agree. Differences, all meant: see "Home" under the table. Not yet seen by Mason |
 | Dues (`DuesHub`: `Dues`, `Roster` for the treasurer) | Everyone but a VP | `/dues`, `/dues/roster` | Dues: moved 2026-12-21. Compared with Streamlit as Treasurer and President on the sample data, with and without a roster and dues prices: every figure, the 24 flagged payments, all four tables and the chart agree. Differences, all meant: see "Dues" under the table. Roster: not moved (it saves; phase 2). Not yet seen by Mason |
-| Transactions (`TransactionsHub`: `ImportStatement` for the treasurer, `Transactions`, `ReviewQueue` for the treasurer) | Everyone but a VP | `/transactions/import`, `/transactions`, `/transactions/review` | All transactions: the list, its filters and paging are moved from the prototype, read-only, with a phone layout; sorting, totals and a full comparison with Streamlit are phase 1; saving is phase 2. The other two: not moved |
+| Transactions (`TransactionsHub`: `ImportStatement` for the treasurer, `Transactions`, `ReviewQueue` for the treasurer) | Everyone but a VP | `/transactions/import`, `/transactions`, `/transactions/review` | All transactions: the list moved 2026-12-21, read-only. Compared with Streamlit as Treasurer on the sample data: the same rows in the same order, the same counts for each filter and search tried. Differences, all meant: see "Transactions" under the table. Saving the staged changes is phase 2. The other two: not moved |
 | Events (`EventsHub`: `Events` = Calendar, `EventPlan` = Plan, `EventCharges` = Charges; Plan and Charges for officers) | Everyone | `/events`, `/events/plan`, `/events/charges` | Plan: the prototype only (made-up history, in memory, never saved). Calendar and Charges: not moved |
 | Planner (`Planner`) | Treasurer | `/planner` | Not moved |
 | Assistant (`AssistantHub`: `Assistant`, `Runbook` = Help; a VP gets Assistant without Help) | Everyone | `/assistant`, `/assistant/help` | Not moved |
@@ -166,6 +166,17 @@ a page saying it is still in the Streamlit app.
 
 Not compared in a browser: a Member (neither sample site has one to switch to; the tests cover what a Member is
 and is not shown), the charts' hover text line by line, and real data (no `web/.env` yet).
+
+### Transactions (All transactions): what differs from the Streamlit page
+
+- The filters, the order and the page number live in the address. Previous and Next replace the page-number box.
+- A click on Date, Amount, Details, Committee or Purpose reorders every matching row on the server, not only the
+  200 on screen. A blank goes last either way.
+- A Total row stays in view under the rows: net, money in and money out for everything that matches.
+- On a phone each transaction is a card and the Total comes first.
+- The note "Why this page no longer rewrites every row" is left out: it explains a bug the old editor had.
+- Someone who can save sees the Committee and Purpose pickers and the Confirm box, and changes are counted as
+  they are staged, but Save does nothing yet (phase 2). The page says so.
 
 ### Dues: what differs from the Streamlit page
 

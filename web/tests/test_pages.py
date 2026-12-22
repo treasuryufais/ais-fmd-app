@@ -94,3 +94,119 @@ def test_static_files_are_served_from_the_site_itself(client):
 def test_reseeding_the_sample_data_keeps_the_site_working(client):
     assert client.post("/profile/reseed", headers={"Referer": "http://localhost/transactions"}).headers["location"] == "/transactions"
     assert "<table" in client.get("/transactions").text
+
+
+# --- Transactions: order, totals, and what a reader is told -------------------------------
+
+
+def _cells(fragment: str, label: str) -> list[str]:
+    return [cell.strip() for cell in re.findall(rf'<td[^>]*data-label="{label}"[^>]*>([^<]*)<', fragment.split("<tfoot>")[0])]
+
+
+def _amounts(fragment: str) -> list[float]:
+    return [float(cell.replace("$", "").replace(",", "")) for cell in _cells(fragment, "Amount")]
+
+
+def test_the_list_opens_newest_first_and_says_so(visit):
+    table = visit("member").get("/transactions/table").text
+    dates = _cells(table, "Date")
+    assert dates == sorted(dates, reverse=True) and len(dates) > 20
+    assert re.search(r'<th scope="col" aria-sort="descending">\s*<a class="sort" href="/transactions\?semester=Fall\+2026&amp;sort=date"', table)
+
+
+def test_any_column_heading_reorders_every_matching_row_not_just_the_page(visit):
+    browser = visit("member")
+    largest = browser.get("/transactions/table", params={"semester": "All", "sort": "-amount"})
+    smallest = browser.get("/transactions/table", params={"semester": "All", "sort": "amount"})
+    assert _amounts(largest.text) == sorted(_amounts(largest.text), reverse=True)
+    assert _amounts(smallest.text) == sorted(_amounts(smallest.text))
+    assert min(_amounts(largest.text)) >= max(_amounts(smallest.text))     # page 1 of each end, not one page shuffled
+    assert largest.headers["HX-Push-Url"] == "/transactions?semester=All&sort=-amount"
+    second = browser.get("/transactions/table", params={"semester": "All", "sort": "-amount", "page": "2"})
+    assert max(_amounts(second.text)) <= min(_amounts(largest.text))
+    assert second.headers["HX-Push-Url"] == "/transactions?semester=All&sort=-amount&page=2"
+
+
+def test_names_sort_without_regard_to_case_and_blanks_go_last(visit):
+    browser = visit("member")
+    details = _cells(browser.get("/transactions/table", params={"sort": "details"}).text, "Details")
+    assert details == sorted(details, key=str.casefold)
+    for way in ("purpose", "-purpose"):
+        purposes = _cells(browser.get("/transactions/table", params={"sort": way}).text, "Purpose")
+        filled = [p for p in purposes if p != "—"]
+        assert purposes[: len(filled)] == filled and "—" in purposes, "a blank purpose belongs at the end"
+        assert filled == sorted(filled, key=str.casefold, reverse=way.startswith("-"))
+
+
+def test_the_order_travels_with_the_filters_and_a_nonsense_one_is_dropped(visit):
+    browser = visit("treasurer")
+    table = browser.get("/transactions/table", params={"sort": "-amount", "kind": "out"}).text
+    assert '<input type="hidden" name="sort" form="filters" value="-amount">' in table
+    assert "kind=out&amp;sort=amount" in table                 # the Amount heading now points the other way
+    assert "kind=out&amp;sort=-date" not in table              # newest first is the page's own order: left out
+    for nonsense in ("event", "--amount", "amount;drop", "<b>"):
+        answer = browser.get("/transactions/table", params={"sort": nonsense})
+        assert answer.status_code == 200 and '<input type="hidden" name="sort" form="filters" value="">' in answer.text
+        assert "sort=" not in answer.headers["HX-Push-Url"]
+
+
+def test_the_total_row_is_the_sum_of_everything_that_matches(visit):
+    browser = visit("member")
+    table = browser.get("/transactions/table").text            # one page: every matching row is on it
+    assert "Page 1 of" not in table
+    foot = table.split("<tfoot>")[1]
+    net, money_in, money_out = [float((sign + value).replace(",", "")) for sign, value in re.findall(r"(-?)\$([\d,]+\.\d\d)", foot)]
+    amounts = _amounts(table)
+    assert sum(amounts) == pytest.approx(net, abs=0.01)
+    assert sum(a for a in amounts if a > 0) == pytest.approx(money_in, abs=0.01)
+    assert sum(a for a in amounts if a < 0) == pytest.approx(money_out, abs=0.01)
+    # Across several pages it still covers every matching row, and says so.
+    everything = browser.get("/transactions/table", params={"semester": "All"}).text
+    assert "that match, not only this page" in everything.split("<tfoot>")[1]
+
+
+def test_a_reader_is_told_the_page_is_read_only(visit):
+    member = visit("member").get("/transactions").text
+    assert "Read-only. Treasurer access is required to make changes." in member
+    assert "You are signed in as President" not in member
+    president = visit("president").get("/transactions").text
+    assert "You are signed in as President: this page is read-only for you." in president
+    assert "Read-only. Treasurer access is required to make changes." in president
+    treasurer = visit("treasurer").get("/transactions").text
+    assert "Read-only." not in treasurer and "You are signed in as President" not in treasurer
+
+
+def test_a_blank_committee_or_purpose_reads_as_a_dash(visit):
+    table = visit("member").get("/transactions/table", params={"status": "needs"}).text
+    rows = list(zip(_cells(table, "Committee"), _cells(table, "Purpose")))
+    assert rows and all("—" in row for row in rows)
+
+
+@pytest.mark.parametrize("filters", [{}, {"semester": "All"}, {"status": "needs"}, {"semester": "All", "kind": "in", "q": "zelle"}])
+def test_the_list_holds_the_rows_the_streamlit_page_would_in_its_order(visit, filters):
+    # The Streamlit page's own steps (views/Transactions.py), on the shared loaders.
+    from ais_fmd.data import repositories as repo
+    from ais_fmd.domain.details import tidy
+    from ais_fmd.domain.terms import attach_semester, ordered_semesters
+
+    visit("member")                                             # the sample database is in place
+    bundle = repo.load_bundle()
+    view = attach_semester(bundle.transactions, bundle.terms)
+    semester = filters.get("semester", ordered_semesters(bundle.terms)[-1])
+    if semester != "All":
+        view = view[view["Semester"] == semester]
+    if filters.get("status") == "needs":
+        view = view[view["budget_category"].isna() | view["purpose"].isna()]
+    if filters.get("kind") == "in":
+        view = view[view["amount"] > 0]
+    if filters.get("q"):
+        wanted = filters["q"]
+        view = view[view["details"].str.contains(wanted, case=False, na=False, regex=False)
+                    | view["details"].map(tidy).str.contains(wanted, case=False, na=False, regex=False)]
+    view = view.sort_values("transaction_date", ascending=False).reset_index(drop=True)
+
+    import data
+
+    ours = data.query(**filters)
+    assert ours["total"] == len(view)
+    assert [row["id"] for row in ours["rows"]] == [int(i) for i in view["transactionid"].head(200)]

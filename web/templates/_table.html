@@ -8,17 +8,19 @@
 {% if not r.rows %}
 <div class="empty"><p><b>Nothing matches these filters</b></p><p>Try widening the search.</p></div>
 {% else %}
+{# The order rides along with the filter form, wherever the table was last drawn. #}
+<input type="hidden" name="sort" form="filters" value="{{ sort }}">
 <div class="grid" id="grid">
   <table>
     <thead>
       <tr>
-        <th scope="col">Date</th>
-        <th scope="col" class="num">Amount</th>
-        <th scope="col">Details</th>
-        <th scope="col">{% if can_edit %}<span class="icon" aria-hidden="true">edit_note</span>{% endif %}Committee</th>
-        <th scope="col">{% if can_edit %}<span class="icon" aria-hidden="true">edit_note</span>{% endif %}Purpose</th>
-        <th scope="col">Event</th>
-        <th scope="col">Match</th>
+        {% for h in headers %}
+        <th scope="col"{% if h.numeric %} class="num"{% endif %}{% if h.aria %} aria-sort="{{ h.aria }}"{% endif %}>
+          {% if can_edit and h.key in ("committee", "purpose") %}<span class="icon" aria-hidden="true" title="You can change this column">edit_note</span>{% endif %}
+          {% if h.href %}<a class="sort" href="{{ h.href }}" title="{{ h.hint }}" hx-get="{{ h.href }}" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true">{{ h.label }}{% if h.aria %}<span class="icon" aria-hidden="true">{{ "arrow_downward" if h.aria == "descending" else "arrow_upward" }}</span>{% endif %}</a>
+          {% else %}{{ h.label }}{% endif %}
+        </th>
+        {% endfor %}
         {% if can_edit %}<th scope="col" class="center"><span class="icon" aria-hidden="true">edit_note</span>Confirm</th>{% endif %}
       </tr>
     </thead>
@@ -42,8 +44,8 @@
           </select>
         </td>
         {% else %}
-        <td data-label="Committee">{{ t.committee_label }}</td>
-        <td data-label="Purpose">{{ t.purpose or "" }}</td>
+        <td data-label="Committee">{{ t.committee_label or "—" }}</td>
+        <td data-label="Purpose">{{ t.purpose or "—" }}</td>
         {% endif %}
         <td class="event" data-label="Event">{{ t.event }}</td>
         <td data-label="Match">{{ t.match }}</td>
@@ -56,6 +58,13 @@
       </tr>
       {% endfor %}
     </tbody>
+    <tfoot>
+      <tr>
+        <th scope="row">Total</th>
+        <td class="num" data-label="Net">{{ r.net | dollar }}</td>
+        <td colspan="{{ 6 if can_edit else 5 }}" data-label="Of all {{ '{:,}'.format(r.total) }}">In {{ r.money_in | dollar }} · out {{ r.money_out | dollar }}{% if r.pages > 1 %} · all {{ "{:,}".format(r.total) }} that match, not only this page{% endif %}</td>
+      </tr>
+    </tfoot>
   </table>
 </div>
 
@@ -65,6 +74,10 @@
   <button type="button" class="btn" {% if r.page <= 1 %}disabled{% endif %} hx-get="/transactions/table" hx-include="#filters" hx-vals='{"page": {{ r.page - 1 }}}' hx-target="#results">Previous</button>
   <button type="button" class="btn" {% if r.page >= r.pages %}disabled{% endif %} hx-get="/transactions/table" hx-include="#filters" hx-vals='{"page": {{ r.page + 1 }}}' hx-target="#results">Next</button>
 </div>
+{% endif %}
+
+{% if not can_edit %}
+<p class="caption">Read-only. Treasurer access is required to make changes.</p>
 {% endif %}
 
 {% if can_edit %}

@@ -122,6 +122,34 @@ def snapshot(max_age: float = 120) -> Snapshot:
 
 STATUSES = ("all", "needs", "done")
 KINDS = ("all", "in", "out")
+SORTS = ("date", "amount", "details", "committee", "purpose")
+NEWEST_FIRST = "-date"
+
+
+def _ordered(view: pd.DataFrame, sort: str) -> pd.DataFrame:
+    """
+    The matching rows in the order asked for. Newest first is the page's own order,
+    made with the same call as the Streamlit page so the two list ties alike. Any
+    other order is laid over that one, so equal rows stay newest first, and a blank
+    goes last whichever way.
+    """
+    view = view.sort_values("transaction_date", ascending=False)
+    key, descending = sort.removeprefix("-"), sort.startswith("-")
+    if key not in SORTS or sort == NEWEST_FIRST:
+        return view
+    if key == "date":
+        values = pd.to_datetime(view["transaction_date"], errors="coerce")
+    elif key == "amount":
+        values = view["amount"]
+    elif key == "committee":
+        values = view["budget_category"]
+    elif key == "details":
+        values = view["details"].map(tidy).str.casefold()
+    else:
+        text = view["purpose"].astype("string").str.strip()
+        values = text.where(text.str.len() > 0).str.casefold()
+    order = values.reset_index(drop=True).sort_values(ascending=not descending, na_position="last", kind="stable").index
+    return view.iloc[order]
 
 
 def query(
@@ -131,6 +159,7 @@ def query(
     q: str = "",
     page: int = 1,
     size: int = 200,
+    sort: str = NEWEST_FIRST,
 ) -> dict:
     """One filtered, paginated page of transactions, ready for any front end."""
     snap = snapshot()
@@ -158,7 +187,8 @@ def query(
             | view["details"].map(tidy).str.contains(wanted, case=False, na=False, regex=False)
         ]
 
-    view = view.sort_values(["transaction_date", "transactionid"], ascending=False)
+    sort = sort if sort.removeprefix("-") in SORTS else NEWEST_FIRST
+    view = _ordered(view, sort)
     money_in = float(view.loc[view["amount"] > 0, "amount"].sum())
     money_out = float(view.loc[view["amount"] < 0, "amount"].sum())
     total = len(view)
@@ -173,6 +203,7 @@ def query(
         "status": status,
         "kind": kind,
         "q": q,
+        "sort": sort,
         "counts": counts,
         "all_total": len(snap.transactions),
         "total": total,
@@ -181,6 +212,7 @@ def query(
         "size": size,
         "money_in": round(money_in, 2),
         "money_out": round(money_out, 2),
+        "net": round(money_in + money_out, 2),
         "rows": _rows(shown, snap),
         "committees": [{"id": c.id, "label": committee_label(c.id), "name": c.name} for c in COMMITTEES if current_committee_id(c.id) == c.id],
         "purposes": list(PURPOSES),

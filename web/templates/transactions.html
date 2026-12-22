@@ -6,6 +6,7 @@
 <p class="lede">{% if can_edit %}Search, filter and correct categorisation. Changes are staged locally and saved in one batch.{% else %}Search and filter every transaction.{% endif %}</p>
 {% endblock %}
 {% block body %}
+  {% if read_only %}<p class="notice"><span class="icon" aria-hidden="true">lock</span> You are signed in as President: this page is read-only for you.</p>{% endif %}
   <form id="filters" class="filters" hx-get="/transactions/table" hx-target="#results" hx-trigger="change, input from:#q delay:300ms">
     <label class="field"><span>Semester</span>
       <select class="control" name="semester">
