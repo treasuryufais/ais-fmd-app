@@ -1,0 +1,403 @@
+"""
+Home: now and next, then the term in detail (`ais_fmd/views/Home.py`).
+
+  GET /               the page
+  GET /home/detail    "This term in detail" alone, swapped in when its pickers change
+
+Every figure comes from the same domain functions the Streamlit page calls, in the
+same order, through the same repository loaders. What is new is where the two
+pickers live: in the address (`?semester=…&scope=…`), so a view can be shared.
+
+A VP has no Home (it shows every committee and the bank balance). They are sent to
+their first page, as the Streamlit app does after sign-in.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import RedirectResponse
+
+import charts as draw
+import data
+import identity as who
+import nav
+import render
+from ais_fmd.auth import Identity, Role
+from ais_fmd.config.categories import BUDGETED_COMMITTEE_IDS, committee_name
+from ais_fmd.data import repositories as repo
+from ais_fmd.domain import alerts as alert_domain
+from ais_fmd.domain import dues as dues_domain
+from ais_fmd.domain import pace
+from ais_fmd.domain import sponsorship as sponsorship_domain
+from ais_fmd.domain.money import format_currency, format_delta
+from ais_fmd.domain.terms import default_semester, ordered_semesters, term_id_for_semester
+from ais_fmd.ui import charts
+
+router = APIRouter()
+
+ANCHOR = "term-detail"
+ORGANIZATION = "Organization"
+TODO_ROWS = 4        # rows shown in Needs you before "N more"
+PAIR_HEIGHT = 340    # Committee budgets and Where the money went end level
+# The club's clock. The Streamlit app greets by the server's hour, which on a host is UTC.
+CAMPUS = ZoneInfo("America/New_York")
+
+
+# --- The small pieces ------------------------------------------------------------------
+
+
+def _metric(label: str, value: object, *, delta: object = None, inverse: bool = False,
+            currency: bool = True, hero: bool = False, bars=None, bars_label: str = "", note: str | None = None) -> dict:
+    """One KPI tile, formatted as `shell.metric` formats it."""
+    shown = format_currency(value) if currency else (value if isinstance(value, str) else f"{value:,}")
+    if currency:
+        change = format_delta(delta)
+    elif isinstance(delta, str):
+        change = delta
+    else:
+        change = f"{delta:+,}" if delta else None
+    up = bool(change) and not change.startswith(("-", "−"))
+    return {
+        "label": label, "value": shown, "delta": change, "up": up,
+        # Spending more is not an improvement: `inverse` colours a rise as bad (F11).
+        "good": up != inverse, "hero": hero, "bars": bars, "bars_label": bars_label, "note": note,
+    }
+
+
+def _pill(label: str, kind: str = "muted") -> dict:
+    return {"label": label, "kind": {"on track": "ontrack"}.get(kind, kind)}
+
+
+def _pace_rows(table: pd.DataFrame, fraction: float, rows: int = 3) -> dict:
+    """ "Committees to watch": the data behind `shell.pace_rows`, for the template to draw."""
+    out = []
+    for row in table.head(rows).to_dict("records"):
+        used = float(row["Used"])
+        detail = f"{format_currency(float(row['Spent']))} of {format_currency(float(row['Budget']))}"
+        runs_out = row.get("Runs out")
+        if runs_out is not None and not pd.isna(runs_out) and used < 100:
+            detail += f" · runs out {pd.Timestamp(runs_out):%b %d}"
+        if used >= 100:
+            detail += " · over budget"
+        out.append({
+            "name": str(row["Committee_Name"]), "used": used, "width": min(used, 100.0),
+            "status": str(row["Status"]).replace(" ", ""), "detail": detail,
+        })
+    return {"rows": out, "mark": max(0.0, min(fraction * 100, 100.0))}
+
+
+def _readout_column(figure, t) -> None:
+    """
+    Lifted from `ui/term_analysis.py`: move each bar's "91% · $7,584 of $8,300" out
+    to an aligned column at the right edge, clear of the Term mark and the 100% line.
+    """
+    bars = figure.data[0]
+    if not bars.text:
+        return
+    for name, text in zip(bars.y, bars.text):
+        figure.add_annotation(
+            x=1, xref="paper", y=name, yref="y", text=text, showarrow=False,
+            xanchor="left", xshift=8, font=dict(color=t.INK_SOFT, size=12),
+        )
+    bars.update(text=None)
+    figure.update_layout(margin=dict(l=8, r=165, t=28, b=8))
+    figure.update_yaxes(tickfont=dict(color=t.INK, size=13))
+    figure.update_xaxes(tickfont=dict(color=t.INK_SOFT, size=12))
+
+
+# --- Needs you -------------------------------------------------------------------------
+
+
+def _open(identity: Identity, page_key: str, route: str | None = None) -> str | None:
+    """
+    Where a row leads for this person, or None if the page is not theirs to open.
+
+    `route` names one tab of a hub. Someone who may open the hub but not that tab
+    (a Member and the Review Queue) lands on the tab they do get, as the Streamlit
+    hub does when the tab it was asked for is not on offer.
+    """
+    if page_key not in nav.keys_for(identity):
+        return None
+    page = nav.BY_KEY[page_key]
+    if route and any(tab.route == route for tab in nav.tabs_for(identity, page)):
+        return route
+    return nav.href(identity, page)
+
+
+def _todo(identity: Identity, bundle, balances, semester: str) -> dict:
+    """Alerts, then (for someone who can act on them) the data-quality chores."""
+    items = []
+    for alert in alert_domain.evaluate(bundle.transactions, bundle.budgets, bundle.terms, balances, semester=semester):
+        code = alert.code.lower()
+        if "budget" in code:
+            href = f"#{ANCHOR}"          # the committee budgets section below
+        elif "backlog" in code or "uncateg" in code:
+            href = _open(identity, "transactions", "/transactions/review")
+        elif "reconcil" in code:
+            href = _open(identity, "reconciliation")
+        elif "stale" in code:
+            href = _open(identity, "transactions", "/transactions/import")
+        else:
+            href = _open(identity, "alerts", "/alerts")
+        if href is None:
+            continue                     # a page they cannot open: not theirs to work
+        icon = {"critical": "error", "warning": "warning"}.get(alert.severity, "info")
+        items.append({"title": alert.title, "detail": alert.detail, "icon": icon, "href": href})
+    # A read-only President sees the alerts (the state of things) but is not handed the chores.
+    if identity.can(Role.TREASURER) and not identity.read_only:
+        for issue in repo.run_quality_checks():
+            if issue.severity in {"critical", "high", "medium"}:
+                items.append({
+                    "title": f"{issue.count:,} · {issue.title}",
+                    "detail": f"{issue.severity} · open Data Quality to see the rows",
+                    "icon": "rule", "href": _open(identity, "alerts", "/alerts/data-quality"),
+                })
+    if identity.read_only:
+        # Nothing to act on: only the link down the page stays a link.
+        for item in items:
+            if not item["href"].startswith("#"):
+                item["href"] = None
+    return {
+        "title": "Worth knowing" if identity.read_only else "Needs you",
+        "pill": _pill(str(len(items)), "over" if items else "on track"),
+        "shown": items[:TODO_ROWS],
+        "more": max(len(items) - TODO_ROWS, 0),
+        "more_href": _open(identity, "alerts"),
+    }
+
+
+# --- The top half: now and next ----------------------------------------------------------
+
+
+def _overview(identity: Identity, bundle, semester: str, clock, prior: str | None) -> dict:
+    balances = repo.load_statement_balances()
+    runway = pace.cash_runway(bundle.transactions, bundle.budgets, bundle.terms, balances, clock, prior=prior)
+
+    budget_total = pace.budget_totals(bundle.budgets, bundle.terms).get(semester, 0.0)
+    spent = pace.cumulative_by_day(bundle.transactions, bundle.terms, semester, measure="expenses", through_day=clock.day)
+    prior_spent = pace.cumulative_by_day(bundle.transactions, bundle.terms, prior, measure="expenses") if prior else None
+    expected = budget_total * clock.fraction
+    actual = float(spent["Value"].iloc[-1]) if not spent.empty else 0.0
+    ratio = actual / expected if expected else 0.0
+    if not budget_total:
+        status = _pill("no budget set")
+    elif ratio <= 1.05:
+        status = _pill("On pace", "on track")
+    elif ratio <= 1.2:
+        status = _pill("Ahead of pace", "approaching")
+    else:
+        status = _pill(f"{ratio:.1f}× pace", "over")
+
+    committees = pace.committee_pace(bundle.transactions, bundle.budgets, bundle.terms, clock)
+
+    summary = dues_domain.summarize(bundle.transactions, bundle.terms, semester)
+    term_id = term_id_for_semester(bundle.terms, semester)
+    roster = repo.load_members(term_id) if term_id else None
+    roster_size = 0 if roster is None else len(roster)
+    curve = dues_domain.collection_curve(bundle.transactions, bundle.terms, semester)
+    prior_curve = dues_domain.collection_curve(bundle.transactions, bundle.terms, prior) if prior else None
+    collected = summary.total_collected
+    dues_delta = None
+    if prior_curve is not None and not prior_curve.empty:
+        at_day = prior_curve[prior_curve["Day"] <= clock.day]["Cumulative"]
+        prior_collected = float(at_day.iloc[-1]) if not at_day.empty else 0.0
+        change = collected - prior_collected
+        compact = f"${abs(change) / 1000:,.1f}k" if abs(change) >= 1000 else f"${abs(change):,.0f}"
+        dues_delta = f"{'-' if change < 0 else '+'}{compact} vs {prior}"
+
+    hour = datetime.now(CAMPUS).hour
+    return {
+        "greeting": "morning" if hour < 12 else "afternoon" if hour < 18 else "evening",
+        "bank": _metric("In the bank", runway.today_balance),
+        "projected": _metric(f"Projected {clock.end:%b %d}", runway.end_mid, delta=runway.end_mid - pace.RESERVE_FLOOR),
+        "runway": draw.draw(lambda t: charts.cash_runway(runway, clock, reserve=pace.RESERVE_FLOOR)),
+        "runway_note": (
+            f"{runway.anchor}. Likely range at term end {format_currency(runway.end_low)} to "
+            f"{format_currency(runway.end_high)}; the delta above is against the "
+            f"{format_currency(pace.RESERVE_FLOOR)} reserve."
+        ),
+        "pace_status": status,
+        "pace": draw.draw(lambda t: charts.spend_pace(spent, prior_spent, clock, budget=budget_total, prior_label=prior)),
+        "watch": _pace_rows(committees, clock.fraction) if not committees.empty else None,
+        "committee_count": len(committees),
+        "dues": _metric(
+            "Dues",
+            f"{summary.unique_payers:,} / {roster_size:,} paid" if roster_size else f"{summary.unique_payers:,} paid",
+            delta=dues_delta, currency=False,
+        ),
+        "dues_curve": draw.draw(lambda t: charts.dues_curve(curve, prior_curve, clock, prior_label=prior)),
+        "dues_note": f"{format_currency(collected)} collected this term.",
+        "todo": _todo(identity, bundle, balances, semester),
+    }
+
+
+# --- The bottom half: this term in detail --------------------------------------------------
+
+
+def _short(semester: str) -> str:
+    """ "Fall 2024" -> "F24", "Spring 2026" -> "S26" """
+    parts = semester.split()
+    return f"{parts[0][0]}{parts[-1][-2:]}" if len(parts) >= 2 else semester[:4]
+
+
+def _detail(bundle, semesters: list[str], semester: str, scope: str) -> dict:
+    scopes = [ORGANIZATION] + [committee_name(cid) for cid in BUDGETED_COMMITTEE_IDS]
+    scope = scope if scope in scopes else ORGANIZATION
+    committee_id = next((cid for cid in BUDGETED_COMMITTEE_IDS if committee_name(cid) == scope), None)
+
+    clock = pace.term_clock(bundle.terms, semester)
+    prior = pace.equivalent_prior(bundle.terms, semester)
+    if clock is None:
+        subtitle = semester
+    elif clock.finished:
+        subtitle = f"{semester}, whole term" + (f", against {prior}" if prior else "")
+    else:
+        subtitle = f"{semester} at day {clock.day}" + (f", against {prior} at the same day" if prior else "")
+    view = {
+        "anchor": ANCHOR, "semesters": semesters, "semester": semester, "scopes": scopes, "scope": scope,
+        "subtitle": subtitle, "dated": clock is not None, "prior": prior,
+    }
+    if clock is None:
+        return view
+
+    # Committee scope narrows every figure in the section to that committee's rows.
+    transactions, budgets = bundle.transactions, bundle.budgets
+    if committee_id is not None:
+        transactions = transactions[transactions["budget_category"] == committee_id]
+        budgets = budgets[budgets["committeeid"] == committee_id] if not budgets.empty else budgets
+
+    day = None if clock.finished else clock.day
+    recent = semesters[: semesters.index(semester) + 1][-5:]
+    history = pace.same_day_history(transactions, bundle.terms, recent + ([prior] if prior else []), day, budgets)
+    now, then = history[semester], (history.get(prior) if prior else None)
+    labels = [_short(s) for s in recent]
+    note = f"Same day of the last {len(recent)} terms" if len(recent) > 1 else None
+
+    def bars(field: str, *, percent: bool = False, hero: bool = False) -> dict:
+        series = [float(history[s][field] or 0.0) for s in recent]
+        hover = []
+        for s in recent:
+            value = history[s][field]
+            text = "—" if value is None else (f"{value:.1f}%" if percent else format_currency(float(value)))
+            hover.append(f"{s}: {text}")
+        return {
+            "bars": draw.draw(lambda t: charts.sparkline(series, color="#FFFFFF" if hero else t.INK, labels=labels, hover=hover)),
+            "bars_label": "; ".join(hover), "note": note,
+        }
+
+    def delta(field: str):
+        return None if then is None else now[field] - then[field]
+
+    used_now, used_then = now["used"], (then["used"] if then else None)
+    view["kpis"] = [
+        _metric("Net this term", now["net"], delta=delta("net"), hero=True, **bars("net", hero=True)),
+        _metric("Income", now["income"], delta=delta("income"), **bars("income")),
+        _metric("Expenses", now["expenses"], delta=delta("expenses"), inverse=True, **bars("expenses")),
+        _metric(
+            "Budget used", "—" if used_now is None else f"{used_now:.1f}%",
+            delta=None if used_now is None or used_then is None else f"{used_now - used_then:+.1f} pts",
+            inverse=True, currency=False, **bars("used", percent=True),
+        ),
+    ]
+
+    # One committee's ledger line, not an org-wide figure, so a note rather than a card.
+    sponsorship = sponsorship_domain.summarize(bundle.transactions, bundle.terms, semester)
+    view["sponsorship"] = {
+        "raised": f"${sponsorship.raised:,.2f}",
+        "goal": None if sponsorship.goal is None else f"${sponsorship.goal:,.2f}",
+        "percent": None if sponsorship.goal is None else sponsorship.percent_of_goal,
+    }
+
+    committees = pace.committee_pace(transactions, budgets, bundle.terms, clock)
+    if not committees.empty:
+        def budgets_figure(t):
+            figure = charts.budget_health(committees, clock)
+            _readout_column(figure, t)
+            return figure
+
+        view["budgets"] = draw.draw(budgets_figure, height=PAIR_HEIGHT)
+        view["table"] = [
+            {
+                "committee": str(row["Committee_Name"]), "used": float(row["Used"]),
+                "status": str(row["Status"]).replace(" ", ""),
+                "budget": float(row["Budget"]), "spent": float(row["Spent"]), "left": float(row["Remaining"]),
+                "runs_out": None if pd.isna(row["Runs out"]) else f"{pd.Timestamp(row['Runs out']):%b} {pd.Timestamp(row['Runs out']).day}",
+            }
+            for row in committees.to_dict("records")
+        ]
+        view["table_total"] = {
+            "budget": float(committees["Budget"].sum()), "spent": float(committees["Spent"].sum()),
+            "left": float(committees["Remaining"].sum()),
+        }
+
+    steps = pace.flow_steps(bundle.transactions, bundle.terms, semester, committee_id=committee_id)
+    view["flow"] = draw.draw(lambda t: charts.flow_waterfall(steps), height=PAIR_HEIGHT)
+
+    lines = [(semester, pace.cumulative_by_day(transactions, bundle.terms, semester, through_day=day))]
+    earlier = prior
+    while earlier and len(lines) < 3:
+        lines.append((earlier, pace.cumulative_by_day(transactions, bundle.terms, earlier)))
+        earlier = pace.equivalent_prior(bundle.terms, earlier)
+    view["net_lines"] = [label for label, _ in lines]
+    view["net"] = draw.draw(lambda t: charts.net_by_week(lines, clock))
+    return view
+
+
+# --- Routes ------------------------------------------------------------------------------
+
+
+def _load():
+    data.backend()  # sample mode: makes sure the sample database exists before the first read
+    bundle = repo.load_bundle()
+    return bundle, ordered_semesters(bundle.terms)
+
+
+def _chosen(request: Request, bundle, semesters: list[str]) -> tuple[str, str]:
+    semester = request.query_params.get("semester")
+    if semester not in semesters:
+        semester = default_semester(bundle.transactions, bundle.terms)
+    return semester, request.query_params.get("scope", ORGANIZATION)
+
+
+@router.get("/")
+def home(request: Request, identity: Identity = Depends(who.current)):
+    if "home" not in nav.keys_for(identity):
+        return RedirectResponse(nav.landing(identity), status_code=303)
+    request.state.page = nav.BY_KEY["home"]
+
+    bundle, semesters = _load()
+    if not semesters:
+        return render.page(request, "home.html", {
+            "empty": ("No terms defined yet", "Add an academic term from Treasury → Manage Terms to get started."),
+        })
+    semester = default_semester(bundle.transactions, bundle.terms)
+    clock = pace.term_clock(bundle.terms, semester)
+    if clock is None:
+        return render.page(request, "home.html", {
+            "empty": (f"{semester} has no start and end dates", "Set them on Treasury → Manage Terms."),
+        })
+    prior = pace.equivalent_prior(bundle.terms, semester)
+    return render.page(request, "home.html", {
+        "semester": semester, "clock": clock,
+        "o": _overview(identity, bundle, semester, clock, prior),
+        "d": _detail(bundle, semesters, *_chosen(request, bundle, semesters)),
+        "plotly_src": draw.PLOTLY_SRC,
+        "can_open_dues": "dues" in nav.keys_for(identity),
+    })
+
+
+@router.get("/home/detail")
+def home_detail(request: Request, _: Identity = Depends(who.page("home"))):
+    bundle, semesters = _load()
+    if not semesters:
+        raise who.Refused("No terms defined yet", status=404)
+    semester, scope = _chosen(request, bundle, semesters)
+    view = _detail(bundle, semesters, semester, scope)
+    response = render.page(request, "_home_detail.html", {"d": view})
+    response.headers["HX-Push-Url"] = "/?" + urlencode({"semester": view["semester"], "scope": view["scope"]}) + f"#{ANCHOR}"
+    return response

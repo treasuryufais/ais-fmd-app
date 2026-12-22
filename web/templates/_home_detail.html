@@ -1,0 +1,82 @@
+{% from "_chart.html" import chart, metric %}
+<section id="{{ d.anchor }}" class="detail" aria-labelledby="detail-title">
+  <form class="detailhead" hx-get="/home/detail" hx-target="#{{ d.anchor }}" hx-swap="outerHTML" hx-trigger="change" method="get" action="/">
+    <div>
+      <h2 id="detail-title">This term in detail</h2>
+      <p>{{ d.subtitle }}</p>
+    </div>
+    <label class="field"><span class="sr">Scope</span>
+      <select class="control" name="scope">{% for s in d.scopes %}<option {% if s == d.scope %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+    </label>
+    <label class="field"><span class="sr">Semester</span>
+      <select class="control" name="semester">{% for s in d.semesters %}<option {% if s == d.semester %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+    </label>
+    <noscript><button class="btn" type="submit">Show</button></noscript>
+  </form>
+
+  {% if not d.dated %}
+  <div class="empty"><p><b>{{ d.semester }} has no dates</b></p><p>Set them on Treasury → Manage Terms.</p></div>
+  {% else %}
+  <div class="kpis">
+    {% for m in d.kpis %}<div class="card{% if m.hero %} herocard{% endif %}">{{ metric(m) }}</div>{% endfor %}
+  </div>
+  {% if d.prior %}<p class="caption small">Deltas compare with {{ d.prior }} at the same day of the term.</p>{% endif %}
+
+  {% if d.sponsorship.goal is none %}
+  <p class="caption small">Sponsorship raised this term: <b>{{ d.sponsorship.raised }}</b> — no goal set. Set one on the Treasury page (Terms tab).</p>
+  {% else %}
+  <label class="termbar wide">
+    <span class="caption small">Sponsorship: <b>{{ d.sponsorship.raised }}</b> of {{ d.sponsorship.goal }} goal — <b>{{ d.sponsorship.percent | round | int }}%</b></span>
+    <progress max="100" value="{{ [d.sponsorship.percent, 100] | min | round(1) }}"></progress>
+  </label>
+  {% endif %}
+
+  <div class="pair uneven">
+    <section class="card" aria-labelledby="budgets-title">
+      <div class="cardhead"><h2 id="budgets-title">Committee budgets</h2>
+        <span class="legend"><span><i class="over"></i>Over</span><span><i class="approaching"></i>85%+</span><span><i class="ontrack"></i>On track</span></span>
+      </div>
+      {% if not d.budgets %}
+      <div class="empty"><p><b>No budget data for this selection</b></p><p>Set committee budgets for this term on the Treasury page.</p></div>
+      {% else %}
+      {{ chart(d.budgets, "Each committee's share of its budget used. The table below has the same figures.") }}
+      {% endif %}
+    </section>
+    <section class="card" aria-labelledby="flow-title">
+      <div class="cardhead"><h2 id="flow-title">Where the money went</h2></div>
+      {{ chart(d.flow, "Income, then spending by purpose, down to the net for the term.") }}
+    </section>
+  </div>
+
+  <section class="card" aria-labelledby="net-title">
+    <div class="cardhead"><h2 id="net-title">Net by week</h2>
+      <span class="legend">{% for label in d.net_lines %}<span><i class="line{{ loop.index0 }}"></i>{{ label }}</span>{% endfor %}</span>
+    </div>
+    {{ chart(d.net, "Running net by week of term for " ~ d.net_lines | join(", ") ~ ".") }}
+  </section>
+
+  {% if d.table %}
+  <details class="tablebox">
+    <summary>Committee budgets table</summary>
+    <div class="grid plain">
+      <table>
+        <thead><tr><th scope="col">Committee</th><th scope="col">Used</th><th scope="col" class="num">Budget</th><th scope="col" class="num">Spent</th><th scope="col" class="num">Left</th><th scope="col">Runs out</th></tr></thead>
+        <tbody>
+          {% for row in d.table %}
+          <tr>
+            <th scope="row" data-label="Committee">{{ row.committee }}</th>
+            <td data-label="Used"><span class="usedcell"><span class="meter"><span class="fill {{ row.status }}" style="width: {{ '%.1f' | format([row.used, 100] | min) }}%"></span></span>{{ "%.0f" | format(row.used) }}%</span></td>
+            <td class="num" data-label="Budget">{{ row.budget | dollar }}</td>
+            <td class="num" data-label="Spent">{{ row.spent | dollar }}</td>
+            <td class="num" data-label="Left">{{ row.left | dollar }}</td>
+            <td data-label="Runs out">{{ row.runs_out or "" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot><tr><th scope="row" data-label="Committee">Total</th><td data-label="Used"></td><td class="num" data-label="Budget">{{ d.table_total.budget | dollar }}</td><td class="num" data-label="Spent">{{ d.table_total.spent | dollar }}</td><td class="num" data-label="Left">{{ d.table_total.left | dollar }}</td><td data-label="Runs out"></td></tr></tfoot>
+      </table>
+    </div>
+  </details>
+  {% endif %}
+  {% endif %}
+</section>

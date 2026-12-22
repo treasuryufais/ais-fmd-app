@@ -35,19 +35,70 @@ def test_anything_else_from_streamlit_fails_loudly():
         st.write("hello")
 
 
-def test_cache_decorators_leave_the_function_alone():
+def test_cache_data_remembers_per_argument_and_hands_out_copies():
     import streamlit as st
 
+    calls = []
+
     @st.cache_data(ttl=300, show_spinner=False)
-    def double(n):
-        return n * 2
+    def load(version, name):
+        calls.append((version, name))
+        return {"rows": [name]}
+
+    first = load(1, "a")
+    first["rows"].append("changed by the caller")
+    assert load(1, "a") == {"rows": ["a"]}      # the caller's change did not reach the cache
+    assert load(1, "b") == {"rows": ["b"]}
+    assert load(2, "a") == {"rows": ["a"]}      # a bumped version is a new read
+    assert calls == [(1, "a"), (1, "b"), (2, "a")]
+    load.clear()
+    load(1, "a")
+    assert len(calls) == 4
+
+
+def test_cache_data_expires(monkeypatch):
+    import streamlit as st
+
+    calls = []
+
+    @st.cache_data(ttl=60)
+    def load():
+        calls.append(1)
+        return len(calls)
+
+    clock = [1000.0]
+    monkeypatch.setattr(streamlit_standin.time, "monotonic", lambda: clock[0])
+    assert (load(), load()) == (1, 1)
+    clock[0] += 61
+    assert load() == 2
+
+
+def test_cache_resource_shares_one_object():
+    import streamlit as st
 
     @st.cache_resource
-    def triple(n):
-        return n * 3
+    def holder():
+        return {"value": 0}
 
-    assert (double(2), triple(2)) == (4, 6)
-    double.clear(), st.cache_data.clear()
+    holder()["value"] += 1
+    assert holder()["value"] == 1
+
+
+def test_a_write_makes_the_repository_read_again():
+    from ais_fmd.data import repositories as repo
+
+    before = repo.data_version()
+    repo.invalidate()
+    assert repo.data_version() == before + 1
+
+
+def test_the_theme_follows_the_chart_being_drawn():
+    from ais_fmd.ui import theme
+
+    assert theme.tokens() is theme.LIGHT
+    with streamlit_standin.drawing("dark"):
+        assert theme.tokens() is theme.DARK
+    assert theme.tokens() is theme.LIGHT
 
 
 def test_shared_code_asking_who_is_signed_in_gets_the_person_making_the_request():

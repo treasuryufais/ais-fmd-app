@@ -1,0 +1,236 @@
+"""Home: who gets it, what each role is shown, and the term-in-detail fragment."""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime
+
+import plotly.graph_objects as go
+import pytest
+
+import charts as draw
+from routes import home
+
+
+def _todo(page: str) -> str:
+    """The Needs you / Worth knowing card."""
+    return re.search(r'<section class="card" aria-labelledby="todo-title">(.*?)</section>', page, re.S).group(1)
+
+
+def _links(fragment: str) -> list[str]:
+    return re.findall(r'href="([^"]+)"', fragment)
+
+
+def _figures(page: str) -> list[dict]:
+    return [json.loads(text) for text in re.findall(r'<script type="application/json" data-mode="\w+">(.*?)</script>', page, re.S)]
+
+
+def _dollars(cell: str) -> float:
+    return float(cell.replace("$", "").replace(",", ""))
+
+
+# --- Who gets the page -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("person", ["member", "president", "treasurer", "admin"])
+def test_home_opens_for_everyone_but_a_vp(visit, person):
+    page = visit(person).get("/")
+    assert page.status_code == 200
+    assert "In the bank" in page.text and "Spend pace" in page.text and "Committees to watch" in page.text
+    assert 'id="term-detail"' in page.text and "This term in detail" in page.text
+    assert '<a href="/" aria-current="page">' in page.text
+
+
+def test_a_vp_has_no_home_and_is_sent_to_their_committee(visit):
+    answer = visit("vp").get("/")
+    assert answer.status_code == 303 and answer.headers["location"] == "/committee"
+    assert "In the bank" not in answer.text
+
+
+def test_a_vp_is_refused_the_detail_fragment(visit):
+    # The fragment holds every committee's figures and the org's income: the gate is
+    # on the route, not on whether the page that asks for it was shown.
+    for query in ({}, {"scope": "Membership"}, {"scope": "Consulting"}):
+        answer = visit("vp").get("/home/detail", params=query)
+        assert answer.status_code == 403
+        assert "Net this term" not in answer.text and "Committee budgets" not in answer.text
+
+
+def test_nobody_signed_in_gets_neither_page_nor_fragment(gated):
+    assert gated.get("/").status_code == 303 and gated.get("/").headers["location"].startswith("/login")
+    fragment = gated.get("/home/detail")
+    assert fragment.status_code in (303, 401) and "Net this term" not in fragment.text
+
+
+def test_signed_in_through_the_gate_each_role_gets_what_the_sample_site_gives(signed_in):
+    assert signed_in("treasurer").get("/").status_code == 200
+    assert signed_in("vp").get("/").status_code == 303
+    assert signed_in("vp").get("/home/detail").status_code == 403
+
+
+# --- Needs you ---------------------------------------------------------------------------
+
+
+def test_the_treasurer_is_handed_the_chores(visit):
+    page = visit("treasurer").get("/").text
+    card = _todo(page)
+    assert "Needs you" in card and "Worth knowing" not in card
+    assert "/alerts/data-quality" in _links(card)
+    assert 'href="/dues"' in page and "Open Dues" in page
+
+
+def test_the_president_reads_the_alerts_but_gets_no_chores_and_no_links_out(visit):
+    card = _todo(visit("president").get("/").text)
+    assert "Worth knowing" in card and "Needs you" not in card
+    assert "mappings that contradict" not in card and "/alerts/data-quality" not in card
+    # Nothing to act on: the only link left in a row is the one down the page.
+    rows = re.search(r'<ul class="todo">(.*?)</ul>', card, re.S).group(1)
+    assert set(_links(rows)) <= {"#term-detail"}
+
+
+def test_a_member_is_not_shown_the_treasurers_chores(visit):
+    card = _todo(visit("member").get("/").text)
+    assert "/alerts/data-quality" not in card and "mappings that contradict" not in card
+    assert "/transactions/review" not in card and "/transactions/import" not in card
+
+
+@pytest.mark.parametrize("person", ["member", "president", "treasurer", "admin"])
+def test_no_row_leads_somewhere_the_person_is_refused(visit, person):
+    browser = visit(person)
+    page = browser.get("/").text
+    for link in _links(_todo(page)):
+        if not link.startswith("#"):
+            assert browser.get(link).status_code == 200, f"{person} is sent to {link}"
+
+
+def test_a_row_for_a_page_someone_cannot_open_is_dropped(visit, monkeypatch):
+    # As the Streamlit page does: an alert about a page that is not yours is not yours to work.
+    monkeypatch.setattr(home.nav, "keys_for", lambda identity: {"home"})
+    card = _todo(visit("treasurer").get("/").text)
+    assert "do not reconcile" not in card and "awaiting categorisation" not in card
+    assert "approaching its budget" in card            # that one points down this page
+    assert 'class="todomore"' not in card
+
+
+# --- This term in detail -----------------------------------------------------------------
+
+
+def test_the_detail_fragment_is_a_fragment_and_names_its_address(visit):
+    answer = visit("treasurer").get("/home/detail", params={"semester": "Spring 2026", "scope": "Membership"})
+    assert answer.status_code == 200
+    assert "<html" not in answer.text and answer.text.lstrip().startswith("<section")
+    assert answer.headers["HX-Push-Url"] == "/?semester=Spring+2026&scope=Membership#term-detail"
+    assert "Spring 2026, whole term, against Spring 2025" in answer.text
+    assert "<option selected>Membership</option>" in answer.text and "<option selected>Spring 2026</option>" in answer.text
+
+
+def test_the_address_alone_gives_the_same_view(visit):
+    browser = visit("treasurer")
+    page = browser.get("/", params={"semester": "Spring 2026", "scope": "Membership"}).text
+    fragment = browser.get("/home/detail", params={"semester": "Spring 2026", "scope": "Membership"}).text
+    values = lambda text: re.findall(r'<span class="metric-value">([^<]+)</span>', text[text.index('id="term-detail"'):])  # noqa: E731
+    assert values(page) == values(fragment) and len(values(fragment)) == 4
+    # The top half stays on the current term whatever the picker says.
+    assert "Spring 2026 · week" not in page
+
+
+def test_a_committee_scope_narrows_the_figures(visit):
+    browser = visit("treasurer")
+    everything = browser.get("/home/detail").text
+    one = browser.get("/home/detail", params={"scope": "Membership"}).text
+    table = lambda text: re.findall(r'<th scope="row"[^>]*>([^<]+)</th>', text)  # noqa: E731
+    assert len(table(everything)) > 2
+    assert [name for name in table(one) if name != "Total"] == ["Membership"]
+    income = lambda text: re.findall(r'<span class="metric-value">([^<]+)</span>', text)[1]  # noqa: E731
+    assert income(one) == "$0.00" and income(everything) != "$0.00"
+
+
+def test_a_nonsense_picker_falls_back_instead_of_failing(visit):
+    answer = visit("treasurer").get("/home/detail", params={"semester": "Winter 1999", "scope": "<script>"})
+    assert answer.status_code == 200
+    assert "<option selected>Organization</option>" in answer.text
+    assert "scope=Organization" in answer.headers["HX-Push-Url"] and "<script>" not in answer.headers["HX-Push-Url"]
+    assert visit("treasurer").get("/", params={"semester": "Winter 1999", "scope": "x"}).status_code == 200
+
+
+def test_the_budgets_table_adds_up(visit):
+    text = visit("treasurer").get("/home/detail").text
+    body = text[text.index("<table"):text.index("</table>")]
+    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", body, re.S)
+    money = [[_dollars(cell) for cell in re.findall(r">\s*(-?\$[\d,]+\.\d\d)\s*<", row)] for row in rows]
+    committees, total = [row for row in money[:-1] if row], money[-1]
+    assert len(committees) >= 3 and len(total) == 3
+    for column in range(3):
+        assert sum(row[column] for row in committees) == pytest.approx(total[column], abs=0.01)
+    # Budget less spent is what is left, on every line.
+    for budget, spent, left in committees + [total]:
+        assert budget - spent == pytest.approx(left, abs=0.011)
+
+
+# --- Charts ------------------------------------------------------------------------------
+
+
+def test_every_chart_is_drawn_for_light_and_for_dark(visit):
+    page = visit("treasurer").get("/").text
+    charts = re.findall(r'<div class="chart" role="img" aria-label="([^"]*)">(.*?)</div>', page, re.S)
+    assert len(charts) >= 9
+    for label, inside in charts:
+        assert label.strip(), "a chart with nothing said about it"
+        assert re.findall(r'data-mode="(\w+)"', inside) == ["light", "dark"]
+    for figure in _figures(page):
+        assert figure["data"] and "layout" in figure
+    assert 'src="https://cdn.plot.ly/plotly-' in page and "/static/charts.js" in page
+
+
+def test_a_figure_cannot_close_its_own_script_tag():
+    figure = draw.draw(lambda t: go.Figure(go.Bar(x=[1], y=["</script><b>x"])))
+    for mode in ("light", "dark"):
+        assert "</" not in figure[mode]
+        assert json.loads(figure[mode])["data"][0]["y"] == ["</script><b>x"]
+
+
+def test_listed_ticks_keep_their_percent_sign():
+    def build(t):
+        figure = go.Figure(go.Bar(x=[10, 93], y=["a", "b"], orientation="h"))
+        figure.update_layout(xaxis=dict(range=[0, 130], ticksuffix="%", tickvals=[0, 50, 100]))
+        return figure
+
+    axis = json.loads(draw.draw(build)["light"])["layout"]["xaxis"]
+    assert axis["ticktext"] == ["0%", "50%", "100%"]
+
+
+def test_light_and_dark_differ_only_in_colour(visit):
+    figures = _figures(visit("treasurer").get("/home/detail").text)
+    light, dark = figures[0], figures[1]
+    assert light["data"][0]["y"] == dark["data"][0]["y"]
+    assert json.dumps(light) != json.dumps(dark)
+
+
+# --- Edges -------------------------------------------------------------------------------
+
+
+def test_no_terms_yet_says_so(visit, monkeypatch):
+    monkeypatch.setattr(home, "ordered_semesters", lambda terms: [])
+    browser = visit("treasurer")
+    page = browser.get("/")
+    assert page.status_code == 200 and "No terms defined yet" in page.text and "In the bank" not in page.text
+    assert browser.get("/home/detail").status_code == 404
+
+
+def test_a_term_without_dates_says_so(visit, monkeypatch):
+    monkeypatch.setattr(home.pace, "term_clock", lambda terms, semester: None)
+    page = visit("treasurer").get("/")
+    assert page.status_code == 200 and "has no start and end dates" in page.text and "In the bank" not in page.text
+
+
+@pytest.mark.parametrize("hour, word", [(9, "morning"), (14, "afternoon"), (20, "evening")])
+def test_the_greeting_goes_by_the_campus_clock(visit, monkeypatch, hour, word):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            assert tz is home.CAMPUS, "the greeting must not go by the server's own time zone"
+            return datetime(2026, 10, 5, hour, 0, tzinfo=tz)
+
+    monkeypatch.setattr(home, "datetime", Clock)
+    assert f"Good {word}, Treasurer" in visit("treasurer").get("/").text

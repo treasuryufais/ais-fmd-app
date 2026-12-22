@@ -116,13 +116,15 @@ Everything in `CLAUDE.md` applies. In particular:
       the FMD1 project's OAuth client.
 - [ ] Switch the link the officers use. Keep aisfmd.streamlit.app running, read-only if possible, for two weeks.
 - [ ] Retire the Streamlit apps and delete `app.py`, `ais_fmd/views`, `ais_fmd/ui` and `.streamlit/`.
+      First move `ais_fmd/ui/charts.py` and `ais_fmd/ui/theme.py` into `web/`: the new site draws its charts
+      with them.
 
 ## Where it stands
 
 | Phase | State |
 |---|---|
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
-| 1. Read-only pages | Next: Home |
+| 1. Read-only pages | Home done 2026-12-21. Next: Dues |
 | 2 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -134,7 +136,7 @@ a page saying it is still in the Streamlit app.
 
 | Streamlit page (tabs inside it) | Who sees it | New route | Status |
 |---|---|---|---|
-| Home (`Home.py`; the old `Dashboard.py` merged into it) | Everyone but a VP, who lands on My Committee | `/` | Not moved |
+| Home (`Home.py`; the old `Dashboard.py` merged into it) | Everyone but a VP, who lands on My Committee | `/`, `/home/detail` | Moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer and President: every figure, chart, the scope and semester pickers and the budgets table agree. Differences, all meant: see "Home" under the table. Not yet seen by Mason |
 | Dues (`DuesHub`: `Dues`, `Roster` for the treasurer) | Everyone but a VP | `/dues`, `/dues/roster` | Not moved |
 | Transactions (`TransactionsHub`: `ImportStatement` for the treasurer, `Transactions`, `ReviewQueue` for the treasurer) | Everyone but a VP | `/transactions/import`, `/transactions`, `/transactions/review` | All transactions: the list, its filters and paging are moved from the prototype, read-only, with a phone layout; sorting, totals and a full comparison with Streamlit are phase 1; saving is phase 2. The other two: not moved |
 | Events (`EventsHub`: `Events` = Calendar, `EventPlan` = Plan, `EventCharges` = Charges; Plan and Charges for officers) | Everyone | `/events`, `/events/plan`, `/events/charges` | Plan: the prototype only (made-up history, in memory, never saved). Calendar and Charges: not moved |
@@ -148,5 +150,21 @@ a page saying it is still in the Streamlit app.
 | Settings (`SettingsHub`: `OfficerAccess`, `AuditLog`), from the profile menu | Treasurer | `/settings`, `/settings/audit` | Not moved |
 | Sign-in, the profile menu, navigation (`auth.login_gate`, `shell.profile_menu`, `nav.py`) | Everyone | `/login`, `/logout`, `/auth/google`, `/profile/*` | Moved: Google and the treasury password, sign out, appearance, the sample site's person switcher and reseed. Google is tested with a stand-in for Google; a real sign-in waits for the host |
 | Reimbursements (`Reimbursements`) | Deferred in the MVP, not in the menu | | |
+
+### Home: what differs from the Streamlit page
+
+- The two pickers live in the address (`/?semester=Spring+2026&scope=Membership#term-detail`), so a view can be
+  sent to someone. Changing one swaps only "This term in detail".
+- The greeting goes by Gainesville's clock. Streamlit goes by the server's, which on a host is UTC.
+- The committee budgets table is a real table with a Total row; on a phone each committee is a short card. An
+  empty "Runs out" is blank, where Streamlit prints "None".
+- A row in "Needs you" is a link. Where it names a tab the reader cannot open (a Member and the Review Queue),
+  it goes to the tab of that page they can, which is where the Streamlit hub drops them too.
+- The charts are the same figures (`ais_fmd/ui/charts.py`), drawn once for light and once for dark and picked in
+  the browser. plotly.js comes from `cdn.plot.ly`, pinned to the version the installed `plotly` was built for;
+  Streamlit ships its own copy. That is one request to someone else's server per visit, with no data in it.
+
+Not compared in a browser: a Member (neither sample site has one to switch to; the tests cover what a Member is
+and is not shown), the charts' hover text line by line, and real data (no `web/.env` yet).
 
 `app.py` and `ais_fmd/nav.py` decide which pages each role sees. Read them before building navigation.

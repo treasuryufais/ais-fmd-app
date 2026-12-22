@@ -67,7 +67,7 @@ def _page(key, title, icon, role, view, *tabs, section="") -> Page:
 # The same order as PAGES in app.py.
 PAGES: tuple[Page, ...] = (
     _page("home", "Home", "home", Role.MEMBER, "Home.py",
-          Tab("Home", "/", "Home.py")),
+          Tab("Home", "/", "Home.py", built=True)),
     _page("dues", "Dues", "groups", Role.MEMBER, "DuesHub.py",
           Tab("Dues", "/dues", "Dues.py"),
           Tab("Roster", "/dues/roster", "Roster.py", Role.TREASURER)),

@@ -11,6 +11,10 @@ itsdangerous>=2.1
 # ais_fmd's own needs, at the floors the root requirements.txt explains.
 pandas>=2.3
 openpyxl>=3.1.5
+# The charts: ais_fmd/ui/charts.py builds Plotly figures, drawn in the browser.
+plotly>=5.20
+# The club's time zone (the greeting on Home), on hosts with no zone database.
+tzdata>=2024.1
 # Google sign-in. Authlib's Starlette client imports httpx without depending on it.
 Authlib>=1.3.2
 httpx>=0.27

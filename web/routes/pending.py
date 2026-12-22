@@ -12,7 +12,6 @@ own module; this module skips anything already built.
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import RedirectResponse
 
 import identity as who
 import nav
@@ -44,17 +43,6 @@ def _add(page: nav.Page, tab: nav.Tab) -> None:
 
 for _page in nav.PAGES + nav.VP_ONLY:
     for _tab in _page.tabs:
-        if not _tab.built and _tab.route != "/":
+        if not _tab.built:
             _add(_page, _tab)
 
-
-@router.get("/")
-async def home(request: Request, identity: Identity = Depends(who.current)):
-    """
-    Home, or for someone whose navigation has no Home (a VP), their first page:
-    the same place the Streamlit app lands them after signing in.
-    """
-    if "home" not in nav.keys_for(identity):
-        return RedirectResponse(nav.landing(identity), status_code=303)
-    request.state.page = nav.BY_KEY["home"]
-    return render.page(request, "pending.html", {"pending": nav.BY_KEY["home"].tabs[0], "committee_title": ""})
