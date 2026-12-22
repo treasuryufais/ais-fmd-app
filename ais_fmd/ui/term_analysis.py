@@ -188,13 +188,13 @@ def render(bundle, semesters: list[str], *, as_page: bool = False) -> None:
     if sponsorship_summary.goal is None:
         shell.say(
             f"Sponsorship raised this term: **${sponsorship_summary.raised:,.2f}** "
-            "— no goal set. Set one on the Treasury page (Terms tab).",
+            "(no expected amount set; add one under Treasury > Terms).",
             caption=True,
         )
     else:
         shell.say(
             f"Sponsorship: **${sponsorship_summary.raised:,.2f}** of "
-            f"${sponsorship_summary.goal:,.2f} goal — "
+            f"${sponsorship_summary.goal:,.2f} expected, "
             f"**{sponsorship_summary.percent_of_goal:.0f}%**",
             caption=True,
         )

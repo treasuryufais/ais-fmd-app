@@ -16,8 +16,9 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from ..config.categories import BUDGETED_COMMITTEE_IDS
+from ..config.categories import BUDGETED_COMMITTEE_IDS, normalize_account
 from .budgets import INCOME, budget_vs_actual, burn_rate_projection, categorize_flow, is_transfer, spending_by_committee
+from .sponsorship import sponsorship_transactions
 from .terms import (
     attach_semester,
     date_range_for_semester,
@@ -263,6 +264,19 @@ class Runway:
     end_high: float
     anchor: str                # what the balance is tied to, for the caption
     anchored: bool             # True when a recorded statement balance is the anchor
+    finished: bool = False     # the term is over: nothing left to spend, only money still owed to the club
+    expected: float = 0.0      # sponsor money still to come, included in end_mid and end_high
+
+
+def _sponsorship_after(df_transactions: pd.DataFrame, df_terms: pd.DataFrame, semester: str, day: int) -> float:
+    """Sponsor money `semester` took in after its day `day`."""
+    window = date_range_for_semester(df_terms, semester)
+    paid = sponsorship_transactions(df_transactions)
+    if window is None or paid.empty:
+        return 0.0
+    when = pd.to_datetime(paid["transaction_date"], errors="coerce")
+    late = paid[(when > window[0] + pd.Timedelta(days=day)) & (when <= window[1])]
+    return float(_amounts(late).sum())
 
 
 def cash_runway(
@@ -273,6 +287,7 @@ def cash_runway(
     clock: TermClock,
     *,
     prior: str | None = None,
+    expected: float | None = None,
 ) -> Runway:
     """
     Daily balance so far, and a projected range to the end of the term.
@@ -287,6 +302,11 @@ def cash_runway(
       high = today + income to come - remaining budget x (spend share - 15 pts)
     "Income to come" is what the prior equivalent term took in after this day;
     "spend share" is the share of its budget that term actually spent.
+
+    `expected` is sponsor money the treasurer says is still coming
+    (`sponsorship.still_expected`). It replaces last year's sponsorship in the
+    income to come. Once the term is over nothing more is spent from it, so the
+    balance is today's and the only thing left to add is that expected money.
     """
     frame = pd.DataFrame(
         {
@@ -295,6 +315,16 @@ def cash_runway(
         }
     ).dropna(subset=["date"])
     frame["date"] = frame["date"].dt.normalize()
+    balances = None
+    if df_balances is not None and not df_balances.empty:
+        balances = df_balances.copy()
+        balances["period_end"] = pd.to_datetime(balances["period_end"], errors="coerce")
+        balances = balances.dropna(subset=["period_end"])
+        if not balances.empty and "account" in df_transactions.columns:
+            # Roll the recorded balance through its own account's charges only: the
+            # retired Venmo account's history is not money in the bank.
+            tied = set(balances["account"].map(normalize_account))
+            frame = frame[df_transactions["account"].map(normalize_account).reindex(frame.index).isin(tied)]
     running = frame.groupby("date")["amount"].sum().sort_index().cumsum()
 
     def through(when: pd.Timestamp) -> float:
@@ -304,10 +334,7 @@ def cash_runway(
         return float(running.iloc[position - 1]) if position > 0 else 0.0
 
     base, anchored, anchor = 0.0, False, "Ledger running total; no statement balance recorded"
-    if df_balances is not None and not df_balances.empty:
-        balances = df_balances.copy()
-        balances["period_end"] = pd.to_datetime(balances["period_end"], errors="coerce")
-        balances = balances.dropna(subset=["period_end"])
+    if balances is not None:
         usable = balances[balances["period_end"] <= clock.today]
         if usable.empty:
             usable = balances
@@ -323,7 +350,18 @@ def cash_runway(
     actual = pd.DataFrame(
         {"Day": days, "Balance": [base + through(clock.start + pd.Timedelta(days=d)) for d in days]}
     )
+    starts = pd.to_datetime(df_terms["start_date"], errors="coerce")
+    newest = not ((starts > clock.start) & (starts <= pd.Timestamp.today())).any()
+    if clock.finished and newest and not running.empty:
+        # The clock stops on the last day; the bank doesn't. Until the next term
+        # starts, count what has posted since.
+        actual.loc[actual.index[-1], "Balance"] = base + float(running.iloc[-1])
     today_balance = float(actual["Balance"].iloc[-1])
+    owed = float(expected or 0.0)
+    if clock.finished:
+        end = pd.DataFrame({"Day": [clock.day], "Mid": [today_balance], "Low": [today_balance], "High": [today_balance]})
+        return Runway(actual, end, today_balance, today_balance + owed, today_balance, today_balance + owed,
+                      anchor, anchored, finished=True, expected=owed)
 
     summary = budget_vs_actual(df_transactions, df_budgets, df_terms, clock.semester)
     remaining = float(summary["Remaining"].clip(lower=0).sum()) if not summary.empty else 0.0
@@ -332,9 +370,12 @@ def cash_runway(
         at_day = same_day_history(df_transactions, df_terms, [prior], clock.day, df_budgets)[prior]
         whole = same_day_history(df_transactions, df_terms, [prior], None, df_budgets)[prior]
         income_to_come = max(whole["income"] - at_day["income"], 0.0)
+        if expected is not None:
+            income_to_come = max(income_to_come - _sponsorship_after(df_transactions, df_terms, prior, clock.day), 0.0)
         if whole["budget"]:
             spend_share = min(max(whole["budgeted_spent"] / whole["budget"], 0.5), 1.0)
 
+    income_to_come += owed
     end_mid = today_balance + income_to_come - remaining * spend_share
     end_low = today_balance + income_to_come * 0.75 - remaining
     end_high = today_balance + income_to_come - remaining * max(spend_share - 0.15, 0.4)
@@ -350,7 +391,7 @@ def cash_runway(
     projected = pd.DataFrame(
         {"Day": future, "Mid": path(end_mid), "Low": path(end_low), "High": path(end_high)}
     )
-    return Runway(actual, projected, today_balance, end_mid, end_low, end_high, anchor, anchored)
+    return Runway(actual, projected, today_balance, end_mid, end_low, end_high, anchor, anchored, expected=owed)
 
 
 # --- Where the money went ----------------------------------------------------

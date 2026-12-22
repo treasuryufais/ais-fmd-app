@@ -123,3 +123,36 @@ def test_flow_waterfall_keeps_repeated_labels_apart():
     trace = charts.flow_waterfall(steps).data[0]
     assert list(trace.x) == [0, 1, 2]
     assert list(trace.customdata) == ["Formal", "Formal", "Net"]
+
+
+# --- Tied to the bank, term over, sponsors still to pay ----------------------
+
+def _balance(day: str, amount: float) -> pd.DataFrame:
+    return pd.DataFrame([{"account": "Wells Fargo", "period_start": "2026-08-01", "period_end": day,
+                          "opening_balance": 0.0, "closing_balance": amount}])
+
+
+def test_a_finished_term_adds_only_what_sponsors_owe(transactions, terms, budgets):
+    clock = pace.term_clock(terms, "Fall 2026", as_of=pd.Timestamp("2026-12-22"))
+    runway = pace.cash_runway(transactions, budgets, terms, _balance("2026-12-09", 5000.0), clock,
+                              prior="Fall 2025", expected=11500.0)
+    assert runway.finished
+    assert runway.today_balance == pytest.approx(5000.0)
+    assert runway.end_mid == pytest.approx(16500.0)
+
+
+def test_retired_accounts_do_not_move_the_bank_balance(transactions, terms, budgets):
+    accounts = transactions.assign(account=["Venmo", "Wells", "Venmo", "Wells", "Venmo", "Wells Fargo"])
+    clock = pace.term_clock(terms, "Fall 2026", as_of=pd.Timestamp("2026-08-31"))
+    runway = pace.cash_runway(accounts, budgets, terms, _balance("2026-08-20", 5000.0), clock)
+    assert runway.today_balance == pytest.approx(4850.0)
+    assert runway.actual["Balance"].iloc[0] == pytest.approx(5000.0)  # the Aug 19 Venmo row is not in the bank
+
+
+def test_expected_sponsors_replace_last_years(transactions, terms, budgets):
+    paid = transactions.assign(purpose=transactions["purpose"].replace("Sponsorship", "Sponsorship / Donation"))
+    clock = pace.term_clock(terms, "Fall 2026", as_of=pd.Timestamp("2026-08-31"))
+    plain = pace.cash_runway(paid, budgets, terms, None, clock, prior="Fall 2025")
+    told = pace.cash_runway(paid, budgets, terms, None, clock, prior="Fall 2025", expected=1000.0)
+    # Last year's 300 in November gives way to this year's 1,000.
+    assert told.end_mid - plain.end_mid == pytest.approx(700.0)

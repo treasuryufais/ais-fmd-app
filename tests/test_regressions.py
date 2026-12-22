@@ -253,3 +253,17 @@ def test_stored_rows_read_back_as_timestamps_are_still_duplicates():
     assert result.new == [] and len(result.duplicates) == 1
     # Strings are untouched, so every key already in the database still matches.
     assert natural_key(staged) == natural_key(dict(staged))
+
+
+def test_a_charge_split_between_committees_is_not_imported_again():
+    """One $250.40 bank line stored as $150.00 + $100.40 is already in the books."""
+    def row(amount, text="MADE UP DINER", account="Wells Fargo", day="2026-11-19"):
+        return {"transaction_date": day, "amount": amount, "details": text, "account": account}
+
+    stored = [row(-150.00, account="Wells"), row(-100.40)]
+    assert not split_new_and_duplicate([row(-250.40)], stored).new
+    # Not the same total, not the same day, or a payment in: all still new.
+    for other in (row(-250.41), row(-250.40, day="2026-11-20"), row(250.40)):
+        assert len(split_new_and_duplicate([other], stored).new) == 1
+    # One stored row is a different charge, not a split.
+    assert len(split_new_and_duplicate([row(-300.0)], [row(-150.0)]).new) == 1

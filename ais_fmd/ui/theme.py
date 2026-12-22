@@ -338,10 +338,15 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
 
   /* Profile menu (shell.profile_menu): rendered in the page body, pinned over
      the right of the fixed header. toolbarMode is "minimal" in
-     .streamlit/config.toml, which removes Streamlit's Deploy button and ⋮ menu,
-     so nothing else sits there. */
+     .streamlit/config.toml, which removes Streamlit's Deploy button and ⋮ menu.
+     Streamlit Cloud still puts its own Share, star, edit, GitHub and ⋮ buttons
+     there for whoever owns the app, on top of this one: clicking "Admin" opened
+     the GitHub repo. They are hidden; the same actions are at
+     share.streamlit.io and under Manage app. */
+  header :is([data-testid="stToolbarActions"], [data-testid="stMainMenu"]) {{ display: none !important; }}
   .st-key-ais-profile {{
     position: fixed; top: 8px; right: 16px; z-index: 999991; width: auto !important;
+    pointer-events: auto;
   }}
   /* Leave room for it: the nav moves pages into "N more" before reaching it.
      With no toolbar the header justifies the nav to the right; order and
@@ -385,6 +390,12 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
     [data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] [data-testid="stMarkdownContainer"] > style:only-child) {{
     position: absolute; width: 0; height: 0; margin: 0; overflow: hidden; pointer-events: none;
   }}
+
+  /* "Seeing the app as the Membership VP" strip (auth.view_as_banner). */
+  .st-key-ais-view-as {{
+    background: {t.ACCENT_TINT}; border-radius: 16px; padding: 8px 8px 8px 16px; justify-content: space-between;
+  }}
+  .st-key-ais-view-as p {{ margin: 0; color: {t.INK}; }}
 
   /* Which database the site uses (Treasury only). */
   .ais-env-note {{ color: {t.INK_SOFT}; font-size: .85rem; line-height: 1.4; margin-bottom: 1rem; }}

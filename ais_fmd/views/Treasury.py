@@ -295,11 +295,11 @@ with tab_terms:
 
     # --- Per-term sponsorship goal (M20) --------------------------------------
 
-    st.markdown("#### Sponsorship goal for a term")
+    st.markdown("#### Sponsorship expected in a term")
     shell.say(
-        "How much sponsorship/donation money the org is aiming to raise this "
-        "term. Set once here; Home (This term in detail) shows how collection is "
-        "tracking against it, the same way it does for dues."
+        "The full amount you expect from sponsors for the term: what has arrived "
+        "plus what they still owe. Home adds the part that hasn't arrived to the "
+        "projected balance, and takes it off as each sponsor pays, even after the term ends."
     )
 
     if terms.empty:
@@ -328,7 +328,7 @@ with tab_terms:
                     goal_already_unset = False
             with goal_columns[1]:
                 entered_goal = st.number_input(
-                    "Goal ($)",
+                    "Expected ($)",
                     min_value=0.0,
                     value=existing_goal,
                     step=100.0,
@@ -339,10 +339,10 @@ with tab_terms:
             with goal_columns[2]:
                 st.markdown("&nbsp;", unsafe_allow_html=True)
                 clear_goal = st.checkbox(
-                    "No goal", value=goal_already_unset, key="sponsorship_goal_clear",
+                    "Not set", value=goal_already_unset, key="sponsorship_goal_clear",
                     disabled=identity.read_only,
                 )
-            if st.form_submit_button("Save goal", type="primary", disabled=identity.read_only):
+            if st.form_submit_button("Save", type="primary", disabled=identity.read_only):
                 result = repo.set_term_sponsorship_goal(
                     goal_term,
                     None if clear_goal else entered_goal,
@@ -351,9 +351,9 @@ with tab_terms:
                 if result.error:
                     shell.error_state("Could not save the sponsorship goal", result.error)
                 elif result.unchanged:
-                    shell.notify("info", f"{goal_term} already had that goal.")
+                    shell.notify("info", f"{goal_term} already had that amount.")
                 else:
-                    shell.flash("success", f"Saved sponsorship goal for {goal_term}.")
+                    shell.flash("success", f"Saved the sponsorship expected in {goal_term}.")
                     st.rerun()
 
     # --- Sponsorship history, all terms at a glance ---------------------------

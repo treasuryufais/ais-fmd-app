@@ -427,8 +427,84 @@ def _identity_for_google_user(
     )
 
 
+# --- See the app as someone else ----------------------------------------------
+#
+# The treasurer can open the app the way a VP or the President sees it, on the
+# real site, without a second account. It only ever takes access away: the choice
+# is offered to a signed-in Treasurer or Admin, is checked again against their real
+# sign-in when it is applied, and lives in the server's session, never in the URL.
+
+REAL_KEY = "ais_real_identity"
+_VIEW_AS_KEY = "ais_view_as"
+MY_OWN_VIEW = "Myself"
+
+
+def real_identity() -> Identity | None:
+    """Who actually signed in, whoever's view they are looking at."""
+    return st.session_state.get(REAL_KEY) or st.session_state.get(SESSION_KEY)
+
+
+def viewing_as() -> str | None:
+    """The label of the view being borrowed ("Membership VP"), or None in one's own view."""
+    if REAL_KEY not in st.session_state:
+        return None
+    identity = st.session_state[SESSION_KEY]
+    return person_label(identity) or identity.role.label
+
+
+def view_as_people() -> list[tuple[str, Role, int | None]]:
+    """The views the signed-in person may borrow: none unless they run treasury."""
+    real = real_identity()
+    if real is None or not real.can_write:
+        return []
+    return [person for person in sandbox_people() if person[1] in (Role.PRESIDENT, Role.OFFICER)]
+
+
+def stop_viewing_as() -> None:
+    real = st.session_state.pop(REAL_KEY, None)
+    if real is not None:
+        st.session_state[SESSION_KEY] = real
+    st.session_state[_VIEW_AS_KEY] = MY_OWN_VIEW
+
+
+def _apply_view_as() -> None:
+    chosen = st.session_state.get(_VIEW_AS_KEY)
+    person = next((p for p in view_as_people() if p[0] == chosen), None)
+    if person is None:
+        stop_viewing_as()
+        return
+    real = real_identity()
+    _label, role, committee_id = person
+    st.session_state[REAL_KEY] = real
+    # Their own email stays, so anything saved is recorded as done by them.
+    st.session_state[SESSION_KEY] = Identity(email=real.email, role=role, committee_id=committee_id)
+
+
+def view_as_control() -> None:
+    """The "See the app as" picker in the profile menu. The open sandbox has its own switcher."""
+    people = [] if _sandbox_open() else view_as_people()
+    if not people:
+        return
+    st.session_state[_VIEW_AS_KEY] = viewing_as() or MY_OWN_VIEW
+    st.selectbox(
+        "See the app as", [MY_OWN_VIEW, *(label for label, _role, _committee in people)],
+        key=_VIEW_AS_KEY, on_change=_apply_view_as,
+    )
+
+
+def view_as_banner() -> None:
+    """Says whose view this is on every page, with the way back."""
+    label = viewing_as()
+    if label is None:
+        return
+    with st.container(key="ais-view-as", horizontal=True, vertical_alignment="center"):
+        st.markdown(f"You're seeing the app as the **{label}**. Anything you save is real and recorded as you.")
+        st.button("Back to my view", key="ais_view_as_stop", on_click=stop_viewing_as)
+
+
 def sign_out() -> None:
     st.session_state.pop(SESSION_KEY, None)
+    st.session_state.pop(REAL_KEY, None)
     if _google_auth_configured() and getattr(st.user, "is_logged_in", False):
         st.logout()
 

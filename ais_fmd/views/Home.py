@@ -26,7 +26,7 @@ from ais_fmd import auth, nav
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import alerts as alert_domain
 from ais_fmd.domain import dues as dues_domain
-from ais_fmd.domain import pace
+from ais_fmd.domain import pace, sponsorship
 from ais_fmd.domain.money import format_currency
 from ais_fmd.domain.terms import default_semester, ordered_semesters, term_id_for_semester
 from ais_fmd.ui import charts, shell, term_analysis
@@ -95,14 +95,17 @@ main, side = st.columns([2.2, 1], gap="medium")
 with main:
     balances = repo.load_statement_balances()
     runway = pace.cash_runway(
-        bundle.transactions, bundle.budgets, bundle.terms, balances, clock, prior=prior
+        bundle.transactions, bundle.budgets, bundle.terms, balances, clock, prior=prior,
+        expected=sponsorship.still_expected(bundle.transactions, bundle.terms, semester),
     )
     with shell.card("runway", order=1):
         now_column, end_column = st.columns(2)
-        shell.metric(now_column, "In the bank", runway.today_balance)
+        shell.metric(now_column, "In the bank" if runway.anchored else "In the books, not checked against the bank",
+                     runway.today_balance)
         shell.metric(
             end_column,
-            f"Projected {clock.end:%b %d}",
+            f"Projected {clock.end:%b %d}" if not runway.finished
+            else "Once sponsors pay" if runway.expected else f"{semester} final",
             runway.end_mid,
             delta=runway.end_mid - pace.RESERVE_FLOOR,
         )
@@ -111,9 +114,14 @@ with main:
             key="home_runway",
             reveal="left",
         )
+        owed = f"{format_currency(runway.expected)} is still expected from sponsors. " if runway.expected else ""
+        if runway.finished:
+            outlook = f"{semester} is over, so no more spending is assumed. {owed}"
+        else:
+            outlook = (f"{owed}Likely range at term end {format_currency(runway.end_low)} "
+                       f"to {format_currency(runway.end_high)}. ")
         shell.say(
-            f"{runway.anchor}. Likely range at term end {format_currency(runway.end_low)} "
-            f"to {format_currency(runway.end_high)}; the delta above is against the "
+            f"{runway.anchor}. {outlook}The change shown above is against the "
             f"{format_currency(pace.RESERVE_FLOOR)} reserve.",
             caption=True,
         )

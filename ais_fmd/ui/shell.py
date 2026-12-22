@@ -603,6 +603,9 @@ def profile_menu(links: Iterable, sandbox_controls=None) -> None:
             st.markdown('<hr class="ais-rule" />', unsafe_allow_html=True)
             appearance.control()
 
+            if auth.view_as_people():
+                auth.view_as_control()
+
             if settings.is_sandbox() and not settings.sandbox_login_enabled():
                 st.markdown('<hr class="ais-rule" />', unsafe_allow_html=True)
                 auth.role_switcher()

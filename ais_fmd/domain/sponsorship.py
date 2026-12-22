@@ -34,7 +34,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from .money import parse_amount
-from .terms import attach_semester, term_id_for_semester
+from .terms import attach_semester, date_range_for_semester, previous_semester, term_id_for_semester
 
 SPONSORSHIP_PURPOSE = "Sponsorship / Donation"
 
@@ -87,6 +87,29 @@ def goal_for_term(df_terms: pd.DataFrame, term_id: str | None) -> float | None:
     if value is None or (isinstance(value, float) and pd.isna(value)):
         return None
     return float(value)
+
+
+def still_expected(df_transactions: pd.DataFrame, df_terms: pd.DataFrame, semester: str) -> float | None:
+    """
+    Sponsor money not in the bank yet, as of `semester`: what this term and the
+    one before it expected, less everything sponsors have paid since the first
+    of those began. Sponsors pay late, often after the term has ended, so a
+    payment in January still counts against the fall's expected amount.
+
+    None when neither term has an expected amount set.
+    """
+    names = [n for n in (previous_semester(df_terms, semester), semester) if n]
+    goals = [(n, goal_for_term(df_terms, term_id_for_semester(df_terms, n))) for n in names]
+    goals = [(n, g) for n, g in goals if g is not None]
+    if not goals:
+        return None
+    window = date_range_for_semester(df_terms, goals[0][0])
+    paid = sponsorship_transactions(df_transactions)
+    received = 0.0
+    if window is not None and not paid.empty:
+        since = paid[pd.to_datetime(paid["transaction_date"], errors="coerce") >= window[0]]
+        received = float(pd.to_numeric(since["amount"], errors="coerce").fillna(0).sum())
+    return max(round(sum(g for _, g in goals) - received, 2), 0.0)
 
 
 @dataclass

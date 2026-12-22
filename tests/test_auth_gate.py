@@ -316,3 +316,56 @@ def test_role_switcher_is_absent_in_production(monkeypatch):
     ).run()
     # It renders in the profile menu now, not the sidebar, so look everywhere.
     assert not app.selectbox, "role switcher must not render in production"
+
+
+# --- See the app as someone else ---------------------------------------------
+
+def _view_as_app(role: str) -> AppTest:
+    return AppTest.from_string(
+        "import streamlit as st\n"
+        "from ais_fmd import auth\n"
+        "if auth.SESSION_KEY not in st.session_state:\n"
+        f"    auth.set_identity(auth.Identity('x@example.edu', auth.Role.{role}))\n"
+        "auth.view_as_control()\n"
+        "auth.view_as_banner()\n"
+        "who = auth.current_user()\n"
+        "st.text(f'{who.email} {who.role.name} {who.committee_id} {who.can_write}')\n"
+    ).run()
+
+
+def test_treasury_can_borrow_a_vp_view_and_come_back(monkeypatch):
+    monkeypatch.setenv(settings.ENV_VAR, "production")
+    app = _view_as_app("ADMIN")
+    app.selectbox[0].select("Membership VP").run()
+    assert not app.exception
+    # A real VP's access, under the treasurer's own name.
+    assert app.text[0].value.startswith("x@example.edu OFFICER ")
+    assert app.text[0].value.endswith("False")
+    assert "Membership VP" in app.markdown[0].value
+    app.selectbox[0].select("President").run()
+    assert "PRESIDENT" in app.text[0].value
+    app.button[0].click().run()
+    assert app.text[0].value == "x@example.edu ADMIN None True"
+    assert app.selectbox[0].value == auth.MY_OWN_VIEW
+
+
+@pytest.mark.parametrize("role", ["MEMBER", "OFFICER", "PRESIDENT"])
+def test_nobody_else_can_borrow_a_view(monkeypatch, role):
+    monkeypatch.setenv(settings.ENV_VAR, "production")
+    app = _view_as_app(role)
+    assert not app.selectbox
+    assert f" {role} " in app.text[0].value
+
+
+def test_a_vp_cannot_apply_a_view_by_setting_the_picker(monkeypatch):
+    """The callback checks the real sign-in itself; hiding the picker is not the lock."""
+    monkeypatch.setenv(settings.ENV_VAR, "production")
+    app = AppTest.from_string(
+        "import streamlit as st\n"
+        "from ais_fmd import auth\n"
+        "auth.set_identity(auth.Identity('x@example.edu', auth.Role.OFFICER, 7))\n"
+        "st.session_state['ais_view_as'] = 'President'\n"
+        "auth._apply_view_as()\n"
+        "st.text(auth.current_user().role.name)\n"
+    ).run()
+    assert app.text[0].value == "OFFICER"

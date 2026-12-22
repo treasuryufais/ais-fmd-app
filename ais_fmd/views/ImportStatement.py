@@ -37,7 +37,7 @@ from ais_fmd.config.categories import (
     purpose_dropdown_options,
 )
 from ais_fmd.data import repositories as repo
-from ais_fmd.domain import dues, model_runs
+from ais_fmd.domain import dues, model_runs, reconcile
 from ais_fmd.domain.categorize.pipeline import AUTO_APPLY_THRESHOLD, categorize_frame, categorize_records
 from ais_fmd.domain.categorize.predicates import COMMITTEE_PURPOSE
 from ais_fmd.domain.dedupe import split_new_and_duplicate
@@ -428,6 +428,43 @@ def _glance(final: list[dict]) -> None:
         inbox.glance(list(totals.items()))
 
 
+def _balance_card(info: dict) -> None:
+    """
+    The bank's own balance on the last day of the file. The file's rows then give
+    the balance on its first day, so one number ties the whole period to the bank
+    and Reconciliation checks everything in between.
+    """
+    last = pd.to_datetime(info["last"])
+    with shell.card("bank-balance", order=3):
+        shell.heading("What did the bank say you had?")
+        with st.form("import_balance_form", border=False):
+            balance = st.number_input(
+                f"Balance after the last charge in this file, {show.day(last, year=True)}",
+                value=None, step=100.0, format="%.2f", placeholder="From your bank app", key="import_balance",
+            )
+            saved_it = st.form_submit_button("Save balance", type="primary", disabled=identity.read_only)
+        st.caption("Home shows this number and moves it with every charge you import later.")
+        if not saved_it:
+            return
+        if balance is None:
+            shell.notify("warning", "Enter the balance first.")
+            return
+        result = repo.record_statement_balance(
+            {"account": info["account"], "period_start": info["first"], "period_end": info["last"],
+             "opening_balance": round(balance - info["total"], 2), "closing_balance": round(balance, 2),
+             "source_file": info["file"]},
+            identity.email,
+        )
+        if result.error:
+            shell.error_state("Could not save the balance", result.error)
+            return
+        check = reconcile.reconcile_period(
+            repo.load_transactions(), account=info["account"], period_start=info["first"], period_end=info["last"],
+            opening_balance=balance - info["total"], closing_balance=balance,
+        )
+        shell.notify("success" if check.balanced else "warning", check.explain())
+
+
 # ----------------------------------------------------------------------------------------
 
 auth.read_only_notice(identity)
@@ -490,6 +527,9 @@ if isinstance(done, dict):
     with shell.card("aicheck", order=2):
         shell.heading("AI check")
         spend_review_ui.treasurer_panel(transactions, identity, inline=True)
+
+    if done.get("bank"):
+        _balance_card(done["bank"])
 
     actions = st.columns([2, 2, 3])
     if left_over:
@@ -586,6 +626,11 @@ proposals = {
     str(staged[index].get("natural_key")): proposal for index, proposal in run.proposals.items()
 }
 new_rows = dedupe.new
+bank = {
+    "account": str(parsed.rows["account"].iloc[0]), "file": file_name,
+    "first": str(parsed.rows["transaction_date"].min())[:10], "last": str(parsed.rows["transaction_date"].max())[:10],
+    "total": round(float(pd.to_numeric(parsed.rows["amount"]).sum()), 2),
+}
 date_span = ""
 if staged:
     dates = pd.to_datetime([r["transaction_date"] for r in staged], errors="coerce")
@@ -603,7 +648,8 @@ if not new_rows:
             title=file_name,
             right=date_span,
         )
-    st.warning("Every row in this file is already in the books. Nothing to do.")
+    st.success("Every row in this file is already in the books.")
+    _balance_card(bank)
     st.stop()
 
 rules_booked = sum(1 for r in new_rows if not _blank(r.get("budget_category")))
@@ -858,6 +904,7 @@ with st.container(key="ais-savebar"):
                 "by_haiku": by_haiku,
                 "haiku_used": bool(saved),
                 "left": left,
+                "bank": bank,
             }
             st.session_state[_UPLOADER_ROUND] = st.session_state.get(_UPLOADER_ROUND, 0) + 1
             st.rerun()
