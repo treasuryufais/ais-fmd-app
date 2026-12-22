@@ -304,6 +304,17 @@ a.btn.primary { color: #fff; }
   .grid { overflow: visible; background: none; box-shadow: none; border-radius: 0; max-height: none; }
   .grid table, .grid tbody, .grid tr, .grid td { display: block; width: auto; }
   .grid thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  /* A table that can be sorted keeps its headings as a row of "Sort by" links: the cards below have none. */
+  .grid thead:has(a.sort) { position: static; display: block; width: auto; height: auto; overflow: visible; clip: auto; margin: 0 0 10px; }
+  .grid thead:has(a.sort) tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .grid thead:has(a.sort) tr::before { content: "Sort by"; font-size: 12px; color: var(--ink-mute); margin-right: 2px; }
+  .grid thead:has(a.sort) th { display: none; }
+  .grid thead:has(a.sort) th:has(a.sort) { display: block; position: static; height: auto; padding: 0; border: 0; background: none; }
+  .grid thead:has(a.sort) th > .icon { display: none; }
+  .grid thead:has(a.sort) a.sort { height: 34px; padding: 0 12px; border-radius: 999px; background: var(--card); box-shadow: inset 0 0 0 1px var(--grid); font-size: 13px; color: var(--ink-soft); }
+  .grid thead:has(a.sort) a.sort:hover { text-decoration: none; background: var(--subtle); }
+  .grid thead:has(a.sort) th[aria-sort] a.sort { background: var(--ink); color: var(--on-ink); box-shadow: none; }
+  .grid thead:has(a.sort) th[aria-sort] a.sort .icon { color: var(--on-ink); }
   .grid tbody tr { background: var(--card); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--grid); padding: 8px 12px; margin-bottom: 10px; }
   .grid td, .grid td.num, .grid td.center {
     display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: center;

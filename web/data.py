@@ -152,6 +152,18 @@ def _ordered(view: pd.DataFrame, sort: str) -> pd.DataFrame:
     return view.iloc[order]
 
 
+def usual_semester(snap: Snapshot) -> str:
+    """
+    The semester the list opens on: the latest one with transactions in it, which is
+    `terms.default_semester`'s rule. Streamlit's Transactions page opens on the last
+    term defined instead, so it opens empty whenever next term has been set up ahead.
+    """
+    if not snap.semesters:
+        return "All"
+    held = set(snap.transactions["Semester"].dropna().unique()) if "Semester" in snap.transactions.columns else set()
+    return next((s for s in reversed(snap.semesters) if s in held), snap.semesters[-1])
+
+
 def query(
     semester: str | None = None,
     status: str = "all",
@@ -164,7 +176,7 @@ def query(
     """One filtered, paginated page of transactions, ready for any front end."""
     snap = snapshot()
     view = snap.transactions
-    semester = semester if semester is not None else (snap.semesters[-1] if snap.semesters else "All")
+    semester = semester if semester is not None else usual_semester(snap)
     if semester != "All":
         view = view[view["Semester"] == semester]
 

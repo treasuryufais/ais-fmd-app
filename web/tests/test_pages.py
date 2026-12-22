@@ -49,6 +49,26 @@ def test_filters_narrow_the_table_and_stay_in_the_address(visit):
     assert "Nothing matches these filters" in nothing.text
 
 
+def test_the_list_opens_on_the_latest_term_with_transactions_in_it(visit, monkeypatch):
+    """A term set up ahead of time has nothing in it yet; the page does not open there (Streamlit's does)."""
+    import dataclasses
+
+    import data
+
+    real = data.snapshot()
+    latest = real.semesters[-1]
+    ahead = dataclasses.replace(real, semesters=[*real.semesters, "Spring 2099"])
+    monkeypatch.setattr(data, "snapshot", lambda max_age=120: ahead)
+    assert data.usual_semester(ahead) == latest
+    page = visit("treasurer").get("/transactions").text
+    assert f"<option selected>{latest}</option>" in page and "<option >Spring 2099</option>" in page
+    assert "Nothing matches these filters" not in page
+    # Asked for by name, the empty term still shows, empty.
+    assert "Nothing matches these filters" in visit("treasurer").get("/transactions", params={"semester": "Spring 2099"}).text
+    assert data.usual_semester(dataclasses.replace(real, semesters=[])) == "All"
+    assert data.usual_semester(dataclasses.replace(real, transactions=real.transactions.iloc[0:0])) == latest
+
+
 def test_a_nonsense_filter_falls_back_instead_of_failing(visit):
     assert visit("treasurer").get("/transactions", params={"status": "??", "kind": "sideways", "page": "x"}).status_code == 200
 

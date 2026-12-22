@@ -128,7 +128,8 @@ Everything in `CLAUDE.md` applies. In particular:
 | 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; all of Needs attention (booking rows that have no committee; the treasurer's verdict on a VP's flag; the AI check's run and its flags); Import & review (a statement from the file to the books); Roster (the membership list, who has not paid, confirming a near-miss name). The Dues page itself writes nothing: its price dates are set on Treasury and move with it; Officer Access (who signs in with Google, and as what); all of Treasury (Budgets, Terms, Export); a VP's My Transactions (their committee's ledger, its download, and flagging a charge as not theirs); a VP's My Plan (the category plan for this semester and next, filling it in from past spending, and the budget request); Planner (the scenario calculator, which writes nothing). **Every page in phases 1 and 2 is moved.** Left in phase 2: nothing. Next: phase 3, the Events hub |
 | 3. Events hub | Started 2026-12-22. Done: Calendar (the month and list views, an event's panel, linking purchases to events, syncing a schedule file) Charges (the month's charge map, a charge's panel, confirm, link and move, "Not this event", unlink, undo) and Plan (a committee's next semester suggested from its past ones: the month, the plan, the editor, add, skip, move, undo, the budget share, the game schedule). **Every page in phase 3 is moved.** |
 | 4. Assistant | Done 2026-12-22: the question box, the examples for each role, answers with the tool that gave them and the page to check them on, their tables and charts, the conversation, and the explainer. **Every page of the Streamlit app now has its own page here**; `routes/pending.py` serves nothing. Next: phase 5, the parity check |
-| 5 to 8 | Not started |
+| 5. Parity check | Done 2026-12-22 on the sample data; what was compared, and how, is under "The parity check" below the parity table. Two things changed on the new site because of it (the Transactions list's opening term; sorting on a phone). Still open, and not something a sweep on sample data can close: a real Member in the browser, FMD Staging, and Mason's own look at each page |
+| 6 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
 
@@ -214,6 +215,11 @@ PR if Mason wants it:
   (`ais_fmd/views/MyPlan.py`, `_projection`). The new site keeps the wording for now.
 - Recording a statement balance writes no audit entry in either backend: `record_statement_balance` takes the
   actor and does not use it. The Audit Log page says no write path skips the log; this one does.
+- **Transactions opens on an empty term whenever next term is set up ahead.** `ais_fmd/views/Transactions.py`
+  starts the Semester box on the last term defined (`index=len(semesters)`), not on
+  `terms.default_semester_index`, which exists for exactly this and which the other pages use. With Spring
+  2027 defined in December the page reads "0 of 996 transactions match" until someone changes the box. One
+  line on `staging`.
 - **The Assistant's explainer describes a model that is not there.** `ais_fmd/views/Assistant.py` tells the
   reader "When a model is configured it only chooses the tool", and `ais_fmd/domain/assistant.py` names
   `assistant_model.py` as the chooser. No such file exists and the page only ever calls the keyword router,
@@ -268,6 +274,34 @@ a page saying it is still in the Streamlit app.
 | Sign-in, the profile menu, navigation (`auth.login_gate`, `shell.profile_menu`, `nav.py`) | Everyone | `/login`, `/logout`, `/auth/google`, `/profile/*` | Moved: Google and the treasury password, sign out, appearance, the sample site's person switcher and reseed. Google is tested with a stand-in for Google; a real sign-in waits for the host |
 | Reimbursements (`Reimbursements`) | Deferred in the MVP, not in the menu | | |
 
+### The parity check (phase 5, 2026-12-22)
+
+Every page was built against the Streamlit page as the Treasurer, and the rows above say what was compared
+then. Phase 5 went back over all of them for the other roles, both sites running on the same local sample
+database, by now a busy one: 996 transactions, a second imported statement, a roster, dues prices, VP
+flags and an AI flag waiting on the treasurer, synced events with linked and disputed charges, a saved event
+plan and a game schedule.
+
+How: for each page, every dollar figure outside charts and tables was collected from both sites and the two
+sets compared, then the wording read side by side where a page says something a figure does not (the
+read-only notice, empty states, refusals). Tables were compared when each page was built.
+
+| As | Pages compared with Streamlit | Result |
+|---|---|---|
+| President | Home, Dues, Roster, all three Transactions views, Events (Calendar, Plan, Charges), Planner, My Committee, Treasury, Alerts & Reports, Data Quality, Reconciliation, Settings | The same figures and wording on every one. Where Streamlit shows a control greyed out (Save budgets, a flag's verdict buttons, Add and Skip on a suggestion), the new site leaves it out and says "View only". Streamlit refuses the President all of Settings; the new site lets them read the Audit Log (already listed under "Noticed in shared code") |
+| Membership VP | My Committee, My Transactions, My Plan, Events (Calendar, Plan, Charges), Assistant | The same figures and wording on every one |
+| Treasurer | Home, Dues, My Committee, Planner and Reconciliation again on Streamlit. On the other pages the Treasurer's figures on the new site are the President's, which were compared | The same (Streamlit's Planner also prints its slider's $150.00 limit). One difference found and changed on purpose: the Transactions list's opening term (see "Transactions") |
+| Member | None in the browser | Neither site's sample mode has a plain Member to switch to. A Member is held by the tests: every route's gate (`test_access.py`), and each page's own Member cases |
+
+Changed because of the check:
+
+- The Transactions list opened on an empty future term, as Streamlit's does. It now opens on the latest term
+  with transactions.
+- A phone had no way to sort a table. Every sorted table now shows its sortable headings above the cards.
+
+Not covered by this check: FMD Staging (`web/.env` is not filled in), a real Google sign-in (waits for the
+host), dragging with a real mouse on the Events pages, and a screen reader.
+
 ### Home: what differs from the Streamlit page
 
 - The two pickers live in the address (`/?semester=Spring+2026&scope=Membership#term-detail`), so a view can be
@@ -290,7 +324,11 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
 - A click on Date, Amount, Details, Committee or Purpose reorders every matching row on the server, not only the
   200 on screen. A blank goes last either way.
 - A Total row stays in view under the rows: net, money in and money out for everything that matches.
-- On a phone each transaction is a card and the Total comes first.
+- On a phone each transaction is a card, the Total comes first, and the headings that sort sit above the
+  cards as "Sort by" links.
+- **The list opens on the latest term that has transactions in it.** Streamlit's opens on the last term
+  defined, so it reads "0 of 996 transactions match" from the day next term is set up until its first import
+  (see "Noticed in shared code"). An empty term still shows, empty, when it is picked.
 - The note "Why this page no longer rewrites every row" is left out: it explains a bug the old editor had.
 - Saving (`POST /transactions/save`): as in Streamlit, a save is compared with what the list showed and only
   the rows that differ are written, in one batch. Three things are stricter here:
@@ -739,8 +777,8 @@ What it does for each role, on both sites:
 - "Search members" narrows the rows already on the page instead of asking the server, so a member's name never
   lands in an address or a log. The Total row follows what is shown.
 - Below 1100px the semesters table sits above its chart. Beside it, as in Streamlit, the last columns were cut off.
-- On a phone each row is a short card. The column headings are not shown there, so a phone keeps the page's own
-  order; a way to sort on a phone is still to do.
+- On a phone each row is a short card, and the headings that sort sit above the cards as a row of "Sort by"
+  links (every sorted table on the site does this).
 - The sample data has no roster and no dues prices, so those two parts show their empty states until a roster is
   uploaded and prices are set (both phase 2). To compare them, a made-up roster and prices were put into the local
   sample database only. "Reset & reseed data" removes the prices; the roster stays until another is saved over it
