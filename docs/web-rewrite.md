@@ -832,12 +832,28 @@ Transparency, a VP's My Transactions, My Plan and week plan; at phone width Home
 (dark), Treasury, Reconciliation, Needs attention, Planner, My Committee, Events, Officer Access, Data
 Quality and the Runbook; the ring on the keyboard's path through the navigation. Both test suites pass.
 
-Not checked, and why: Safari and Firefox, and a real phone (the iPhone simulator on this Mac is not set
-up; only the Chromium in the Browser pane was used); how fast the blur draws on an old or low-powered
-device; a screen reader actually reading a page (the structure it reads was checked, not the reading);
-a member's pages by eye (the sample site has no member to switch to; their tests pass); Inter on a
-device with no system face. Left as it is: tables have header cells but no caption, so a screen reader
-names a table by the heading above it.
+**On an iPhone (2026-12-22).** Opened in Safari on the iPhone 17 Pro simulator, light and dark: Home,
+Transactions, Events > Plan and Charges, the profile menu, a search typed on the keyboard, a dropdown
+chosen from the system menu, and a suggested event added and undone by touch. The glass, the blur, the
+wash and the device's own typeface all draw as in Chromium. What it found, all fixed:
+
+- **Safari zoomed the whole page in when a field took focus, and left it zoomed.** It does that for any
+  field under 16px, and the site's were 13 to 15px. Chromium's phone mode does not do it, so nothing
+  before this showed it. On a touch screen every field is now 16px.
+- The "Target 80% · budget assumed" label over the plan's budget bar ran past the card's edge at this
+  width. It is shifted by as much of its own width as the tick is along the bar, so it cannot leave it.
+- A planner card that took focus drew two rings, one round the card and one round the name inside it.
+- On Charges, the line of counts ended in a stray dot where the drag hint is hidden.
+
+The sample site answers only at `127.0.0.1` on the simulator: the server listens on IPv4, and Safari
+tried `localhost` over IPv6 and waited.
+
+Not checked, and why: Firefox; a real phone in a hand (the simulator draws what Safari draws, but says
+nothing of speed or of how the blur costs the battery); an iPad; how fast the blur draws on an old or
+low-powered device; a screen reader actually reading a page (the structure it reads was checked, not the
+reading); a member's pages by eye (the sample site has no member to switch to; their tests pass); Inter
+on a device with no system face. Left as it is: tables have header cells but no caption, so a screen
+reader names a table by the heading above it.
 
 ### Planner: what differs from the Streamlit page
 

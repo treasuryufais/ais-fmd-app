@@ -621,7 +621,8 @@ def _top(book: Book) -> dict:
                  "fits": f"{min(fit.suggested / room, 1.0) * 100:.1f}" if fit.suggested > 0 and room > 0 else ""},
                 {"kind": "keep", "width": f"{pct(keep):.2f}", "text": f"Keep free {whole(keep)}", "fits": ""},
             ) if float(s["width"]) > 0],
-            "tick": f"{tick:.2f}", "shift": "0" if tick < 12 else "-100%" if tick > 88 else "-50%",
+            # Shifted by as much of its own width as the tick is along the bar, the label never leaves the bar.
+            "tick": f"{tick:.2f}", "shift": f"-{tick:.2f}%",
             "tick_label": f"Target {fit.share:.0%}" + (" · budget assumed" if assumed else ""),
             "over": words,
             "says": (f"Budget bar{', budget assumed' if assumed else ''}. Planned {whole(planned)}, room to add {whole(room)}, "

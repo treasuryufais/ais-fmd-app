@@ -126,8 +126,19 @@ def test_every_focus_ring_is_the_one_ring():
     assert all(token == "ring" for _, token in focus), focus
     # Nothing takes the ring away without a row around it that shows it instead.
     bare = re.findall(r"([^{}]+)\{[^{}]*outline: (?:none|0)\b[^{}]*\}", RULES)
-    assert [selector.strip() for selector in bare] == [".cm-open"], bare
+    assert sorted(selector.strip() for selector in bare) == [".cm-open", ".pc-chip .pc-open:focus-visible"], bare
+    assert ".pc-chip:has(.pc-open:focus-visible) { outline: 2px solid var(--ring);" in RULES
     assert ".cm-charge:focus-within, .cm-event:focus-within, .cm-li:focus-within { outline: 2px solid var(--ring);" in RULES
+
+
+def test_a_touch_screen_never_gets_a_field_small_enough_to_zoom_the_page():
+    """Safari on an iPhone zooms in on a focused field under 16px and stays zoomed."""
+    touch = re.search(r"@media \(pointer: coarse\) \{ ([^{}]+)\{ font-size: 16px !important; \}", RULES)
+    assert touch, "every field is 16px on a touch screen"
+    assert "select, textarea" in touch.group(1) and touch.group(1).startswith("input:not(")
+    # And the fix is never to forbid zooming: a person who needs it larger can still pinch.
+    base = (Path(__file__).resolve().parents[1] / "templates" / "base.html").read_text(encoding="utf-8")
+    assert '<meta name="viewport" content="width=device-width, initial-scale=1">' in base
 
 
 def test_nothing_to_press_is_under_the_least_a_pointer_can_hit():

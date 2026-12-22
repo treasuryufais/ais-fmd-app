@@ -85,7 +85,7 @@
   <div class="bar" role="img" aria-label="{{ v.strip.says }}">{% for p in v.strip.parts %}{% if p.drawn %}<span class="s-{{ p.key }}" style="width:{{ p.width }}%"></span>{% endif %}{% endfor %}</div>
   <ul>{% for p in v.strip.parts %}<li><i class="s-{{ p.key }}"></i>{{ p.name }} <b>{{ p.amount }}</b> <small>({{ p.count }})</small></li>{% endfor %}</ul>
 </div>
-<p class="caption">{{ v.tiers }}{% if scope.can_act %} · <span class="dragtip">Drag a charge onto an event to link it.</span>{% endif %}</p>
+<p class="caption">{{ v.tiers }}{% if scope.can_act %}<span class="dragtip"> · Drag a charge onto an event to link it.</span>{% endif %}</p>
 {% endif %}
 
 {% if v.table %}

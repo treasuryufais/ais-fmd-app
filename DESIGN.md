@@ -68,6 +68,8 @@ typeface exchanged for this site's as each is built (`web/charts.py`, `SITE`).
 
 - Nothing to press is under 24px tall (32px on a phone). Where the mark is smaller, as a calendar day's
   number is, the area that answers reaches past it.
+- On a touch screen every field is 16px, because Safari on an iPhone zooms the page in on a smaller
+  one and leaves it zoomed. Zooming is never switched off to avoid this.
 - Every control shows the one ring, `2px solid var(--ring)`, on keyboard focus. A row that holds a link
   shows the ring around the whole row.
 

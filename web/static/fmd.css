@@ -1403,8 +1403,10 @@ a.pc-num:hover { text-decoration: underline; }
 .pc-chip.is-club { color: var(--ink-soft); font-size: 11.5px; cursor: default; }
 .pc-chip.is-club b { font-weight: 500; }
 .pc-chip.dragging { opacity: .35; }
-.pc-open:focus-visible, .pc-pick:focus-visible, .pc-add:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.pc-pick:focus-visible, .pc-add:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* The whole card is the link, so the card wears the ring and the name inside it does not wear a second. */
 .pc-chip:has(.pc-open:focus-visible) { outline: 2px solid var(--ring); outline-offset: -2px; }
+.pc-chip .pc-open:focus-visible { outline: none; }
 .pc-pickform { position: absolute; top: 2px; right: 2px; margin: 0; z-index: 1; }
 .pc-pick {
   width: 24px; height: 24px; border-radius: 12px; padding: 0; border: 1.5px solid var(--action);
@@ -1582,6 +1584,11 @@ dialog.planeditor { width: min(620px, 94vw); }
 /* --- Pressing, and what the phone and tablet change about the glass ------------------- */
 :is(.tablebox > summary, .payfold, .sg-card, .empty, .turn-a, .agenda-day, .pc-agenda-day) {
   background: var(--glass-thick); box-shadow: inset 0 0 0 1px var(--rim), 0 1px 2px var(--drop-near);
+}
+/* iPhone and iPad Safari zoom the page in when a field under 16px takes focus, and leave it zoomed.
+   On a touch screen every field is 16px, whatever the table or panel around it asked for. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]), select, textarea { font-size: 16px !important; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .btn { transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms; }
