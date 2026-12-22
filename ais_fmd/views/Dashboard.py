@@ -17,7 +17,6 @@ from ais_fmd.ui import shell, term_analysis
 
 auth.require(auth.Role.MEMBER)
 
-shell.environment_banner()
 
 bundle = repo.load_bundle()
 semesters = ordered_semesters(bundle.terms)

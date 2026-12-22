@@ -23,7 +23,6 @@ from ais_fmd.ui import shell
 
 auth.require(auth.Role.MEMBER)
 
-shell.environment_banner()
 shell.page_header(
     "Runbook",
     "How to operate this system, written for whoever inherits it.",

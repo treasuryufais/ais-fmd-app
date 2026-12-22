@@ -73,7 +73,6 @@ MONTH_KEY = "charges_month"
 
 CTX = SimpleNamespace()   # this run's data, for the dialog (a module-level function) to read
 
-shell.environment_banner()
 if scoped and identity.committee_id is None:
     shell.page_header("Charges", "Charges next to the events they paid for.")
     shell.empty_state("No committee assigned to your account", " Ask the treasurer to add your email under Officer Access.")

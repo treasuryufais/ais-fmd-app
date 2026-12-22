@@ -90,7 +90,6 @@ def _set_purpose(transaction_id: int, widget_key: str) -> None:
     _purposes()[transaction_id] = st.session_state.get(widget_key) or ""
 
 
-shell.environment_banner()
 auth.read_only_notice(identity)
 shell.page_header(
     "Needs attention",

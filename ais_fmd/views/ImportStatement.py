@@ -430,7 +430,6 @@ def _glance(final: list[dict]) -> None:
 
 # ----------------------------------------------------------------------------------------
 
-shell.environment_banner()
 auth.read_only_notice(identity)
 shell.page_header(
     "Import & review",

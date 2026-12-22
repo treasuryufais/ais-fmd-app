@@ -40,7 +40,6 @@ from ais_fmd.ui import committee_charts, plan_charts, shell
 
 identity = auth.require(auth.Role.OFFICER)
 
-shell.environment_banner()
 shell.page_header("My Plan", "A simple budget for your committee: plan each kind of spending, then track it.")
 
 _FLASH = "my_plan_flash"

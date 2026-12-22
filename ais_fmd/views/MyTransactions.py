@@ -28,7 +28,6 @@ from ais_fmd.ui import shell
 
 identity = auth.require(auth.Role.OFFICER)
 
-shell.environment_banner()
 
 committee_id = identity.committee_id
 if committee_id is None:

@@ -374,27 +374,19 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
   .ais-profile-who b {{ color: {t.INK}; font-weight: 600; }}
   .ais-profile-who span {{ color: {t.INK_SOFT}; font-size: .85rem; }}
 
-  /* Sandbox banner: one slim, quiet line, still impossible to miss. The three
-     zero-height helpers rendered ahead of it (this stylesheet, the appearance
-     iframe, the profile menu's wrapper) each cost a 16px flex gap, which left
-     a ~75px empty band under the nav; they are taken out of the flow instead. */
+  /* The three zero-height helpers rendered ahead of the page (this stylesheet, the
+     appearance iframe, the profile menu's wrapper) each cost a 16px flex gap, which
+     left an empty band under the nav; they are taken out of the flow instead. */
   [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > .st-key-ais_appearance_frame,
   [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(> .st-key-ais-profile),
   [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] >
     [data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] [data-testid="stMarkdownContainer"] > style:only-child) {{
     position: absolute; width: 0; height: 0; margin: 0; overflow: hidden; pointer-events: none;
   }}
-  .ais-banner {{
-    display: flex; align-items: center; gap: .5rem; width: fit-content; max-width: 100%;
-    background: {t.ACCENT_TINT}; color: {t.ACCENT_DIM};
-    padding: .2rem .75rem; border-radius: 999px;
-    font-size: .76rem; line-height: 1.4; margin-bottom: .25rem;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }}
-  .ais-banner b {{ color: {t.ACCENT_DIM}; letter-spacing: .06em; font-weight: 600; font-size: .7rem; }}
-  .ais-banner-text {{ overflow: hidden; text-overflow: ellipsis; }}
-  .ais-banner-prod {{ background: {t.INK}; color: {t.ON_INK}; }}
-  .ais-banner-prod b {{ color: {t.ON_INK}; }}
+
+  /* Which database the site uses (Treasury only). */
+  .ais-env-note {{ color: {t.INK_SOFT}; font-size: .85rem; line-height: 1.4; margin-bottom: 1rem; }}
+  .ais-env-note b {{ font-weight: 600; }}
 
   /* Page header */
   /* Title, subtitle and (inside a hub) the view switcher share one rhythm: the
@@ -419,6 +411,7 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
   }}
   .ais-section p {{ color: {t.INK_SOFT}; font-size: .95rem; margin: 0; }}
   .ais-head p {{ color: {t.INK_SOFT}; font-size: 1rem; line-height: 1.5; margin: 0; max-width: 70ch; text-wrap: pretty; }}
+  .ais-head-gap {{ height: 1rem; }}
   .ais-rule {{ height: 0; background: none; margin: 1.2rem 0; border: 0; }}
 
   /* Cards */
@@ -434,6 +427,21 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
   [class*="st-key-hero-"] {{ background: {hero}; color: {on_accent}; }}
   [class*="st-key-hero-"] * {{ color: {on_accent}; }}
 {_STAGGER}
+
+  /* Cards side by side end level. Only where the card is all its column holds:
+     in a column that stacks several, the spare height would open gaps inside them. */
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"]:has(> [data-testid="stLayoutWrapper"]:only-child > [class*="st-key-card-"]),
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"]:only-child > [data-testid="stMetric"]) {{
+    height: 100%;
+  }}
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:only-child:has(> [class*="st-key-card-"]),
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:only-child:has(> [data-testid="stMetric"]) {{
+    flex: 1 0 auto; display: flex; flex-direction: column;
+  }}
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:only-child > [class*="st-key-card-"],
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:only-child > [data-testid="stMetric"] {{
+    flex: 1 0 auto;
+  }}
 
   .ais-card-head {{
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -551,24 +559,36 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
   /* Segmented controls and tabs: ink pill for the active choice. */
   /* Streamlit 1.62 renders segmented-control options as role="radio" buttons
      in a stButtonGroup; the selected one carries aria-checked="true". */
-  [data-testid="stButtonGroup"] button[role="radio"] {{ border-radius: 999px; }}
+  /* Streamlit joins the options by overlapping them 1px and hiding the shared
+     border, which cuts a corner off a separate pill. Space them and draw every border. */
+  [data-testid="stButtonGroup"] [role="radiogroup"] {{ gap: 6px; }}
+  [data-testid="stButtonGroup"] button[role="radio"] {{
+    border-radius: 999px; margin: 0 !important; border: 1px solid {t.GRID} !important;
+  }}
   [data-testid="stButtonGroup"] button[role="radio"][aria-checked="true"],
   [data-testid="stButtonGroup"] button[role="radio"][aria-checked="true"]:hover {{
     background: {t.INK} !important; border-color: {t.INK} !important; color: {t.ON_INK};
   }}
   [data-testid="stButtonGroup"] button[role="radio"][aria-checked="true"] * {{ color: {t.ON_INK} !important; }}
-  /* st.tabs match the hub switcher: same 32px pill, 14px label, ink when active. */
-  .stTabs [data-baseweb="tab-list"] {{ gap: 4px; background: transparent; padding: 0; width: fit-content; border: 0; }}
-  .stTabs [data-baseweb="tab"] {{
-    border-radius: 999px; padding: 4px 16px; height: 32px; font-size: 14px; font-weight: 400;
-    background: transparent; transition: background .2s;
+  /* st.tabs match the hub switcher: same 32px pill, 14px label, ink when active.
+     By role, not Streamlit's data-baseweb attributes: 1.69 no longer sets those. */
+  .stTabs [role="tablist"] {{
+    gap: 6px; background: transparent; padding: 0; width: fit-content; border: 0; box-shadow: none;
   }}
-  .stTabs [data-baseweb="tab"] p {{ font-size: 14px; font-weight: 400; color: {t.INK}; }}
-  .stTabs [data-baseweb="tab"]:hover {{ background: {t.SUBTLE}; }}
-  .stTabs [aria-selected="true"], .stTabs [aria-selected="true"]:hover {{ background: {t.INK}; }}
+  .stTabs [role="tablist"]::before, .stTabs [role="tablist"]::after {{ display: none; }}
+  .stTabs [role="tab"] {{
+    border-radius: 999px; padding: 4px 16px; height: 32px; font-size: 14px; font-weight: 400;
+    background: transparent; border: 1px solid {t.GRID}; transition: background .2s;
+  }}
+  .stTabs [role="tab"] p {{ font-size: 14px; font-weight: 400; color: {t.INK}; }}
+  .stTabs [role="tab"]:hover {{ background: {t.SUBTLE}; }}
+  .stTabs [role="tab"][aria-selected="true"], .stTabs [role="tab"][aria-selected="true"]:hover {{
+    background: {t.INK}; border-color: {t.INK};
+  }}
   .stTabs [aria-selected="true"] p, .stTabs [aria-selected="true"] * {{ color: {t.ON_INK} !important; }}
+  .stTabs .react-aria-SelectionIndicator,
   .stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] {{ display: none; }}
-  .stTabs [data-baseweb="tab-panel"] {{ padding-top: 1rem; }}
+  .stTabs [role="tabpanel"] {{ padding-top: 1rem; }}
 
   /* Status-toned KPI tiles (My Committee): the value and a wash take the
      status colour, so on track / approaching / over read at a glance. */
@@ -724,7 +744,6 @@ def refine_css(palette: "Tokens | None" = None) -> str:
          charts reveal in 450ms: an Operate surface loads into a task.
       3. Browser surfaces take the palette: text selection, caret, checkboxes.
       4. Headings balance their line breaks.
-      5. Cards in one row end level.
     """
     t = palette if isinstance(palette, Tokens) else tokens()
     return f"""
@@ -750,20 +769,6 @@ def refine_css(palette: "Tokens | None" = None) -> str:
 
   /* 4 */
   .ais-head h1, .ais-section h2, .ais-card-head {{ text-wrap: balance; }}
-
-  /* 5 */
-  [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"] > [class*="st-key-card-"]) {{
-    align-items: stretch;
-  }}
-  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] > [data-testid="stVerticalBlock"]:has(> [data-testid="stLayoutWrapper"] > [class*="st-key-card-"]) {{
-    height: 100%;
-  }}
-  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(> [class*="st-key-card-"]) {{
-    flex: 1 0 auto; display: flex; flex-direction: column;
-  }}
-  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"] > [class*="st-key-card-"] {{
-    flex: 1 0 auto;
-  }}
 
   /* Neutral progress: a collection rate is a reading, not an alarm, and
      orange means "needs attention" in this palette. */

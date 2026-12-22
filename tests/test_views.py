@@ -501,3 +501,13 @@ def test_settings_hub_denies_a_member(seeded_db, use_db):
     app = run_view(VIEWS / "SettingsHub.py", role=auth.Role.MEMBER)
     warnings = " ".join(block.value for block in app.warning)
     assert "access required" in warnings.lower()
+
+
+# --- Which database is this? (2026-12-22) ------------------------------------
+
+def test_only_treasury_says_which_database_the_site_uses(seeded_db, use_db):
+    """The banner every page carried is gone; Treasury keeps one quiet line."""
+    use_db(seeded_db)
+    for path in view_paths():
+        shown = any("ais-env-note" in m.value or "ais-banner" in m.value for m in run_view(path).markdown)
+        assert shown == (path.stem == "Treasury"), path.stem

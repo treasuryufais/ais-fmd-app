@@ -13,7 +13,6 @@ from ais_fmd.ui import shell
 identity = auth.require(auth.Role.TREASURER)
 auth.refuse_read_only(identity)
 
-shell.environment_banner()
 shell.page_header(
     "Officer Access",
     "Who can sign in with Google, and what they see once they do. Doesn't "
