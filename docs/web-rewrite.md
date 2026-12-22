@@ -124,7 +124,7 @@ Everything in `CLAUDE.md` applies. In particular:
 | Phase | State |
 |---|---|
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
-| 1. Read-only pages | Home, Dues, the Transactions list, My Committee, and Alerts & Data Quality done 2026-12-21. Next: Reconciliation |
+| 1. Read-only pages | Home, Dues, the Transactions list, My Committee, Alerts & Data Quality and Reconciliation (reading) done 2026-12-21. Next: Audit log |
 | 2 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -146,7 +146,7 @@ a page saying it is still in the Streamlit app.
 | A VP's own navigation (`nav.py`: `MyTransactions`, `MyPlan`) | VPs only | `/committee/transactions`, `/committee/plan` | Not moved |
 | Treasury (`Treasury`) | Treasurer | `/treasury` | Not moved |
 | Alerts & Data Quality (`AlertsHub`: `Reports`, `DataQuality` for the treasurer), from the profile menu | Everyone but a VP | `/alerts`, `/alerts/report`, `/alerts/data-quality`, `/alerts/data-quality/rows` | Both views moved 2026-12-21. Compared with Streamlit on the sample data: Alerts as Treasurer (Fall 2026) and President (Spring 2025), the Board pack as Treasurer, and every Data Quality finding as Treasurer, word for word. Differences, all meant: see "Alerts & Data Quality" under the table. Not yet seen by Mason |
-| Reconciliation (`Reconciliation`), from the profile menu | Everyone but a VP | `/reconciliation` | Not moved |
+| Reconciliation (`Reconciliation`), from the profile menu | Everyone but a VP | `/reconciliation` | Reading moved 2026-12-21: the four figures, the periods that do not reconcile, and the table of all periods. Compared with Streamlit on the sample data as Treasurer: the figures and the problem period word for word, the table's rows by eye. **Not moved: "Record a statement period" (it writes; phase 2).** Differences, all meant: see "Reconciliation" under the table. Not yet seen by Mason |
 | Settings (`SettingsHub`: `OfficerAccess`, `AuditLog`), from the profile menu | Treasurer | `/settings`, `/settings/audit` | Not moved |
 | Sign-in, the profile menu, navigation (`auth.login_gate`, `shell.profile_menu`, `nav.py`) | Everyone | `/login`, `/logout`, `/auth/google`, `/profile/*` | Moved: Google and the treasury password, sign out, appearance, the sample site's person switcher and reseed. Google is tested with a stand-in for Google; a real sign-in waits for the host |
 | Reimbursements (`Reimbursements`) | Deferred in the MVP, not in the menu | | |
@@ -191,6 +191,16 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
 - The disputed-mappings table has a Total row.
 - The findings' text is written with a little Markdown in `ais_fmd/domain`. `render.prose` sets it (paragraphs,
   lists, bold, code, dashes) after escaping it.
+
+### Reconciliation: what differs from the Streamlit page
+
+- "Record a statement period" is not here yet. It writes, so it comes with phase 2; a treasurer is told so at
+  the foot of the page, and nobody else sees the line.
+- The table of all periods can be narrowed by account and by status, and each heading sorts it on the server.
+  All three choices live in the address: `/reconciliation?account=Venmo&status=out&sort=-discrepancy`.
+- The table has a Total row (periods, transactions, net discrepancy), and a period that is out of balance
+  has its discrepancy and status marked.
+- With no statement balances, a reader who cannot record one is told the treasurer does that.
 
 ### My Committee: what differs from the Streamlit page
 

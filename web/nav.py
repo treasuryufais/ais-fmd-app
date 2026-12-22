@@ -94,7 +94,7 @@ PAGES: tuple[Page, ...] = (
           Tab("Data Quality", "/alerts/data-quality", "DataQuality.py", Role.TREASURER, built=True),
           section=PROFILE),
     _page("reconciliation", "Reconciliation", "balance", Role.MEMBER, "Reconciliation.py",
-          Tab("Reconciliation", "/reconciliation", "Reconciliation.py"),
+          Tab("Reconciliation", "/reconciliation", "Reconciliation.py", built=True),
           section=PROFILE),
     _page("settings", "Settings", "settings", Role.TREASURER, "SettingsHub.py",
           Tab("Officer Access", "/settings", "OfficerAccess.py", Role.TREASURER),
