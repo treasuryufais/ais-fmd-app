@@ -62,6 +62,7 @@ The tests use sample data in a temporary file and never read `web/.env`. CI runs
 | `routes/` | One module per page. `pending.py` serves every page not moved yet |
 | `tables.py`, `templates/_tablekit.html` | Tables sorted on the server, the order held in the address |
 | `charts.py`, `static/charts.js` | Charts: the shared Plotly figures, drawn for light and dark, shown by plotly.js |
+| `routes/audit.py` | Settings > Audit Log: who changed what, filtered, sorted and paged on the server |
 | `routes/reconciliation.py` | Reconciliation: the ledger against the statement balances, read-only until phase 2 |
 | `routes/alerts.py`, `routes/quality.py` | Alerts & Reports with the board pack file, and Data Quality with its drill-down rows |
 | `routes/committee.py`, `templates/committee.html` | My Committee and its printable report. `_scope` decides whose committee a request is about |

@@ -98,7 +98,7 @@ PAGES: tuple[Page, ...] = (
           section=PROFILE),
     _page("settings", "Settings", "settings", Role.TREASURER, "SettingsHub.py",
           Tab("Officer Access", "/settings", "OfficerAccess.py", Role.TREASURER),
-          Tab("Audit Log", "/settings/audit", "AuditLog.py", Role.TREASURER),
+          Tab("Audit Log", "/settings/audit", "AuditLog.py", Role.TREASURER, built=True),
           section=PROFILE),
 )
 

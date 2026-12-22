@@ -658,3 +658,18 @@ progress.neutral::-moz-progress-bar { background: var(--ink); }
 }
 
 .grid td .pill { justify-self: start; }
+
+/* --- Audit Log ---------------------------------------------------------------------- */
+.pick.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.auditlog .grid td.wrap { min-width: 90px; overflow-wrap: anywhere; }
+.auditlog .grid td.wrap:last-child { min-width: 240px; }
+.auditlog .grid td.date { white-space: normal; line-height: 1.4; }
+.nb { white-space: nowrap; }
+.auditlog .grid td { vertical-align: top; padding-top: 8px; padding-bottom: 6px; height: auto; }
+.auditlog .caption { margin: 0 0 10px; }
+.pager .btn[aria-disabled="true"] { opacity: .4; cursor: default; pointer-events: none; }
+.pager a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+.why .prose { padding: 4px 14px 0; font-size: 14px; line-height: 1.6; color: var(--ink-soft); max-width: 760px; }
+@media (max-width: 820px) {
+  .pick.three { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+}

@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from "_tablekit.html" import head %}
+{% block title %}Audit Log{% endblock %}
+{% block heading %}
+<h1>Audit Log</h1>
+<p class="lede">Who changed what, and when. Written by the data layer — there is no write path that skips it.</p>
+{% endblock %}
+{% block body %}
+{% if empty %}
+<div class="empty"><p><b>No audit entries yet</b></p></div>
+{% else %}
+<div class="kpis">
+  {% for label, value in metrics %}
+  <div class="card"><div class="metric"><span class="metric-label">{{ label }}</span><span class="metric-value">{{ value }}</span></div></div>
+  {% endfor %}
+</div>
+
+<section class="card periods auditlog">
+  <h2 class="sectionhead small">Changes</h2>
+  {# Typing in the search waits a moment, then asks; a filter change asks at once. Either starts from page one. #}
+  <form class="pick three" id="audit-pick" method="get" action="/settings/audit" hx-get="/settings/audit" hx-target="#entries" hx-select="#entries" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change, input changed delay:300ms from:#audit-txn, search from:#audit-txn">
+    <label class="field"><span>Action</span>
+      <select class="control" name="action"><option value="">All</option>{% for a in actions %}<option {% if a == action %}selected{% endif %}>{{ a }}</option>{% endfor %}</select>
+    </label>
+    <label class="field"><span>Actor</span>
+      <select class="control" name="actor"><option value="">All</option>{% for token, who in actors.items() %}<option value="{{ token }}" {% if token == actor %}selected{% endif %}>{{ who }}</option>{% endfor %}</select>
+    </label>
+    <label class="field"><span>Search transaction ID</span>
+      <input class="control" id="audit-txn" name="txn" type="search" inputmode="numeric" value="{{ txn }}" placeholder="e.g. 412" autocomplete="off">
+    </label>
+    <noscript><button class="btn" type="submit">Show</button></noscript>
+  </form>
+  <div id="entries">
+    {# The order rides along with the filters, wherever the table was last drawn. #}
+    {% if sort %}<input type="hidden" name="sort" form="audit-pick" value="{{ sort }}">{% endif %}
+    <p class="caption small">{{ "{:,}".format(matching) }} of {{ "{:,}".format(of) }} entries.{% if at_limit %} These are the newest {{ "{:,}".format(of) }}; older entries are kept but not listed here.{% endif %}</p>
+    {% if not rows %}
+    <div class="empty"><p><b>No entries match</b></p><p>Change the action, the actor or the transaction ID to see more.</p></div>
+    {% else %}
+    <div class="grid plain tall">
+      <table>
+        {{ head(headers, "#entries") }}
+        <tbody>
+          {% for r in rows %}
+          <tr>
+            <td class="date" data-label="When"><span>{% for part in r.when_shown.split(" ") %}<span class="nb">{{ part }}</span> {% endfor %}</span></td>
+            <td data-label="Actor">{{ r.actor }}</td>
+            <td data-label="Action">{{ r.action }}</td>
+            <td class="num" data-label="Txn">{% if r.txn is not none %}{{ r.txn }}{% endif %}</td>
+            <td data-label="Field">{{ r.field }}</td>
+            <td class="wrap" data-label="From">{{ r.old }}</td>
+            <td class="wrap" data-label="To">{{ r.new }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if pages > 1 %}
+    <nav class="pager" aria-label="Pages of entries">
+      <span>Page {{ page }} of {{ pages }} (showing {{ size }} at a time)</span>
+      {% if previous %}<a class="btn" href="{{ previous }}" hx-get="{{ previous }}" hx-target="#entries" hx-select="#entries" hx-swap="outerHTML show:top" hx-push-url="true">Previous</a>{% else %}<span class="btn" aria-disabled="true">Previous</span>{% endif %}
+      {% if following %}<a class="btn" href="{{ following }}" hx-get="{{ following }}" hx-target="#entries" hx-select="#entries" hx-swap="outerHTML show:top" hx-push-url="true">Next</a>{% else %}<span class="btn" aria-disabled="true">Next</span>{% endif %}
+    </nav>
+    {% endif %}
+    {% endif %}
+  </div>
+</section>
+
+<details class="tablebox why">
+  <summary>Why this matters more than it looks</summary>
+  <div class="prose">
+    <p>Every write in the original went through the service-role key, which bypasses row-level security entirely, gated only by a password shared across the whole treasury committee. That combination means a change could not be attributed to anyone, and there was no way to reconstruct what a figure looked like before an edit.</p>
+    <p>The audit table also makes undo possible: each row carries the previous value.</p>
+  </div>
+</details>
+{% endif %}
+{% endblock %}

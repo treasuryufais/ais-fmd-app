@@ -124,7 +124,7 @@ Everything in `CLAUDE.md` applies. In particular:
 | Phase | State |
 |---|---|
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
-| 1. Read-only pages | Home, Dues, the Transactions list, My Committee, Alerts & Data Quality and Reconciliation (reading) done 2026-12-21. Next: Audit log |
+| 1. Read-only pages | Home, Dues, the Transactions list, My Committee, Alerts & Data Quality, Reconciliation (reading) and the Audit Log done 2026-12-21. Next: Runbook |
 | 2 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -147,7 +147,7 @@ a page saying it is still in the Streamlit app.
 | Treasury (`Treasury`) | Treasurer | `/treasury` | Not moved |
 | Alerts & Data Quality (`AlertsHub`: `Reports`, `DataQuality` for the treasurer), from the profile menu | Everyone but a VP | `/alerts`, `/alerts/report`, `/alerts/data-quality`, `/alerts/data-quality/rows` | Both views moved 2026-12-21. Compared with Streamlit on the sample data: Alerts as Treasurer (Fall 2026) and President (Spring 2025), the Board pack as Treasurer, and every Data Quality finding as Treasurer, word for word. Differences, all meant: see "Alerts & Data Quality" under the table. Not yet seen by Mason |
 | Reconciliation (`Reconciliation`), from the profile menu | Everyone but a VP | `/reconciliation` | Reading moved 2026-12-21: the four figures, the periods that do not reconcile, and the table of all periods. Compared with Streamlit on the sample data as Treasurer: the figures and the problem period word for word, the table's rows by eye. **Not moved: "Record a statement period" (it writes; phase 2).** Differences, all meant: see "Reconciliation" under the table. Not yet seen by Mason |
-| Settings (`SettingsHub`: `OfficerAccess`, `AuditLog`), from the profile menu | Treasurer | `/settings`, `/settings/audit` | Not moved |
+| Settings (`SettingsHub`: `OfficerAccess`, `AuditLog`), from the profile menu | Treasurer | `/settings`, `/settings/audit` | Audit Log: moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer: the four counts, the caption and the first rows match. Differences, all meant: see "Audit Log" under the table. Officer Access: not moved (it writes; phase 2), so until then the Settings link opens the Audit Log. Not yet seen by Mason |
 | Sign-in, the profile menu, navigation (`auth.login_gate`, `shell.profile_menu`, `nav.py`) | Everyone | `/login`, `/logout`, `/auth/google`, `/profile/*` | Moved: Google and the treasury password, sign out, appearance, the sample site's person switcher and reseed. Google is tested with a stand-in for Google; a real sign-in waits for the host |
 | Reimbursements (`Reimbursements`) | Deferred in the MVP, not in the menu | | |
 
@@ -201,6 +201,17 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
 - The table has a Total row (periods, transactions, net discrepancy), and a period that is out of balance
   has its discrepancy and status marked.
 - With no statement balances, a reader who cannot record one is told the treasurer does that.
+
+### Audit Log: what differs from the Streamlit page
+
+- The filters, order and page live in the address: `/settings/audit?action=budget&txn=412&sort=actor&page=2`.
+  The actor is carried as a short digest, never as an email, so no address reaches an address bar or a log.
+- Every loaded entry can be reached, 100 to a page. Streamlit listed the first 500 of the 2,000 it loads and
+  said nothing about the rest. When the load is full, the caption says older entries are not listed.
+- The transaction search matches the ID's digits. Streamlit matched the ID as a decimal ("412.0"), so
+  searching "0" matched every row.
+- A blank is an empty cell, not the word "None". Long values wrap instead of running off the side.
+- The moment is shown to the second in the zone it was stored in, whichever form the database returns it in.
 
 ### My Committee: what differs from the Streamlit page
 
