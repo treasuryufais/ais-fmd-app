@@ -61,9 +61,9 @@ The tests use sample data in a temporary file and never read `web/.env`. CI runs
 | `data.py` | Reads through `ais_fmd`, with the guard against the live database |
 | `routes/` | One module per page. `pending.py` stood in for pages not moved yet; every page is moved now and it serves nothing |
 | `tables.py`, `templates/_tablekit.html` | Tables sorted on the server, the order held in the address |
-| `charts.py`, `static/charts.js` | Charts: the shared Plotly figures, drawn for light and dark, shown by plotly.js |
+| `charts.py`, `static/charts.js` | Charts: the shared Plotly figures in this site's ink and type, drawn for light and dark, shown by plotly.js |
 | `routes/assistant.py`, `static/assistant.js` | Assistant: a question in the address, answered by `ais_fmd.domain.assistant` (which also decides who may be told what); the answer's table, chart and the page to check it on; answers stack as a conversation when scripts are on |
-| `looks.py`, `routes/design.py`, `static/looks/*.css` | Phase 7: four design directions (Ledger, Statement, Gameday, Glass) to choose between. `/design` lists them; picking one sets a cookie and lays that direction's stylesheet over `fmd.css` in that browser only. Nobody who has not asked sees any of it. Once one is picked, it becomes the site's stylesheet and the rest of this row is deleted |
+| `static/fmd.css`, `../DESIGN.md` | The site's one stylesheet and the rules behind it: Glass, chosen in phase 7. Panes are solid where the device asks for less transparency; Transparency in the profile menu (`POST /profile/transparency`, cookie `fmd_glass`) is that browser's own answer |
 | `routes/help.py` | Assistant > Help: the runbook, with its live figures and one section per address |
 | `routes/audit.py` | Settings > Audit Log: who changed what, filtered, sorted and paged on the server |
 | `routes/reconciliation.py` | Reconciliation: the ledger against the statement balances, and recording a statement period |
@@ -80,6 +80,6 @@ The tests use sample data in a temporary file and never read `web/.env`. CI runs
 | `routes/review.py`, `attention.py`, `disputes.py`, `aicheck.py` | Needs attention: the uncategorized rows with the categorizer's suggestions and booking them; the VPs' flags and the treasurer's verdict on each; the AI check's run and its flags |
 | `routes/alerts.py`, `routes/quality.py` | Alerts & Reports with the board pack file, and Data Quality with its drill-down rows |
 | `routes/committee.py`, `templates/committee.html` | My Committee and its printable report. `_scope` decides whose committee a request is about |
-| `templates/`, `static/` | Pages, the partials HTMX swaps in, today's look, HTMX itself (2.0.4) |
+| `templates/`, `static/` | Pages, the partials HTMX swaps in, the stylesheet, HTMX itself (2.0.4) |
 | `build.py`, `vercel.json` | The host's build step and settings (see `DEPLOY.md`) |
 | `tests/` | Test-client tests: navigation, every route per role, sign-in, the guards |

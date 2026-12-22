@@ -1,19 +1,17 @@
 <!doctype html>
-<html lang="en"{% if appearance != "system" %} data-theme="{{ appearance }}"{% endif %}{% if look %} data-look="{{ look.key }}"{% if look.key == "glass" and glass_clear %} data-glass="clear"{% endif %}{% endif %}>
+<html lang="en"{% if appearance != "system" %} data-theme="{{ appearance }}"{% endif %}{% if glass_clear %} data-glass="clear"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#F2F3F8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#07080D" media="(prefers-color-scheme: dark)">
   <title>{% block title %}{{ active.title if active else "" }}{% endblock %} · UF AIS Financial Management</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
+  {# Text is set in the device's own face; Inter is for a device that has neither San Francisco nor Segoe. #}
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0,0&display=block" rel="stylesheet">
   <link href="{{ static('fmd.css') }}" rel="stylesheet">
-  {% if look %}{# A design direction this browser asked to see (web/looks.py). Nobody else gets these three lines. #}
-  <link href="{{ look.fonts }}" rel="stylesheet">
-  <link href="{{ static('looks/' ~ look.key ~ '.css') }}" rel="stylesheet">
-  <script type="application/json" id="lookcharts">{{ look.charts()|tojson }}</script>
-  {% endif %}
   <script src="{{ static('htmx.min.js') }}"></script>
 </head>
 <body>
@@ -33,15 +31,6 @@
     {% block body %}{% endblock %}
   </main>
   {% block after %}{% endblock %}
-  {% if look and me %}
-  <form class="lookbar" method="post" action="/design/look" aria-label="Design preview">
-    <input type="hidden" name="to" value="{{ look_here }}">
-    <span>Design preview</span>
-    <button type="submit" name="look" value="" aria-pressed="false">Today's look</button>
-    {% for l in looks %}<button type="submit" name="look" value="{{ l.key }}" aria-pressed="{{ 'true' if l.key == look.key else 'false' }}">{{ l.name }}</button>{% endfor %}
-    <a href="/design">About these</a>
-  </form>
-  {% endif %}
   <script>
     // On a narrow screen the pills scroll; bring the current one into view. Again once
     // the icon font is in: until then each icon is its name spelled out, and far wider.

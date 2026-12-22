@@ -7,6 +7,7 @@ Signing in and out, and the profile menu's controls.
   GET  /auth/google/callback   back from Google
   POST /logout
   POST /profile/appearance     system, light or dark
+  POST /profile/transparency   follow the device's setting, or show the glass anyway
   POST /profile/as             the open sample site only: view it as someone else
   POST /profile/reseed         the open sample site only: regenerate the sample data
 """
@@ -160,6 +161,21 @@ def set_appearance(request: Request, appearance: str = Form("system")):
     response = RedirectResponse(_back(request), status_code=303)
     if appearance in render.APPEARANCES:
         response.set_cookie(render.APPEARANCE_COOKIE, appearance, max_age=365 * 24 * 3600, samesite="lax")
+    return response
+
+
+@router.post("/profile/transparency")
+def set_transparency(request: Request, glass: str = Form("device")):
+    """
+    The panes are glass, and solid where the device asks for less transparency (an
+    accessibility setting). Someone on such a device may ask to see the glass
+    anyway; that is theirs to choose, for this browser only.
+    """
+    response = RedirectResponse(_back(request), status_code=303)
+    if glass == "clear":
+        response.set_cookie(render.GLASS_COOKIE, "clear", max_age=365 * 24 * 3600, samesite="lax")
+    elif glass == "device":
+        response.delete_cookie(render.GLASS_COOKIE)
     return response
 
 

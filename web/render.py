@@ -17,13 +17,14 @@ from markupsafe import Markup, escape
 import boot  # noqa: F401
 import data
 import identity as who
-import looks
 import nav
 from ais_fmd.config.categories import committee_name
 
 WEB = Path(__file__).parent
 APPEARANCES = ("system", "light", "dark")
 APPEARANCE_COOKIE = "fmd_appearance"
+# Panes are solid on a device that asks for less transparency, unless this browser asked to see the glass anyway.
+GLASS_COOKIE = "fmd_glass"
 
 
 def money(value: float, signed: bool = False) -> str:
@@ -97,11 +98,7 @@ def _common(request: Request) -> dict:
         "active": active,
         "path": request.url.path,
         "flash": _taken_flash(request),
-        # A design direction this browser asked to see (phase 7): None for everyone who has not.
-        "look": looks.chosen(request.cookies),
-        "looks": list(looks.LOOKS.values()),
-        "glass_clear": looks.clear_glass(request.cookies),
-        "look_here": request.url.path + (f"?{request.url.query}" if request.url.query else ""),
+        "glass_clear": request.cookies.get(GLASS_COOKIE) == "clear",
     }
     if me is None:
         return context
