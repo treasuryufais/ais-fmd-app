@@ -60,7 +60,7 @@ def _static(name: str) -> str:
 
 
 FLASH = "flash"
-FLASH_KINDS = {"good", "warn", "error"}
+FLASH_KINDS = {"good", "info", "warn", "error"}
 
 
 def flash(request: Request, kind: str, text: str) -> None:

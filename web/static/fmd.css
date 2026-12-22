@@ -918,3 +918,29 @@ table.people td.act .btn + form { margin-left: 6px; }
 @media (max-width: 560px) {
   .budgetgrid, .exports { grid-template-columns: minmax(0, 1fr); }
 }
+.termcard { margin-top: 16px; scroll-margin-top: 80px; }
+.termcard > .caption, #history > .caption { margin: 0 0 14px; max-width: 78ch; }
+.termrow { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px 20px; align-items: end; }
+.termrow.four { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }
+.termrow .field small { display: block; margin-top: 4px; color: var(--ink-soft); font-size: 13px; line-height: 1.35; }
+.termrow .field small.fielderr { color: var(--accent-dim); }
+.termrow .control.num { text-align: right; font-variant-numeric: tabular-nums; }
+.termrow .check { min-height: 44px; }
+#settings, #history-title, #payments { margin-top: 32px; scroll-margin-top: 80px; }
+table.termlist tr.chosen > * { background: var(--subtle); }
+@media (max-width: 640px) { table.termlist tr.chosen > * { background: none; } table.termlist tr.chosen { box-shadow: inset 0 0 0 2px var(--ink-soft); } }
+table.termlist th a { color: var(--ink); text-underline-offset: 3px; }
+.payfold > p.caption { padding-bottom: 14px; }
+.tabs.small { margin-top: 0; }
+.payfold { border-radius: 14px; box-shadow: inset 0 0 0 1px var(--grid); background: var(--card); margin: 10px 0; }
+.payfold > summary { cursor: pointer; padding: 12px 16px; font-weight: 600; font-size: 14.5px; }
+.payfold > :not(summary) { margin: 0 16px 14px; }
+table.sponsors td .control { width: 100%; min-width: 180px; }
+.notice.info { background: var(--subtle); color: var(--ink); }
+@media (max-width: 900px) {
+  .termrow.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .termrow, .termrow.four { grid-template-columns: minmax(0, 1fr); }
+  table.sponsors td .control { min-width: 0; }
+}

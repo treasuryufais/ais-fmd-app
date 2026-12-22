@@ -5,19 +5,34 @@ and reading the Budgets form.
 
 from __future__ import annotations
 
-import math
+import re
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 import pandas as pd
 
 from ais_fmd.config.categories import BUDGETED_COMMITTEE_IDS, committee_name
 from ais_fmd.data import repositories as repo
+from ais_fmd.domain import dues, sponsorship
 from ais_fmd.domain.budgets import budget_vs_actual
+from ais_fmd.domain.terms import validate_semester_name
 
 VIEWS = (("", "Budgets"), ("terms", "Terms"), ("export", "Export"))
 MOST = Decimal("1000000")            # a single committee's allocation for a term; far above any real one
 EXPORTS = ("transactions", "budgets", "terms", "committees", "merchants", "audit_log")
 AUDIT_ROWS = 10_000
+
+HISTORY = ("chart", "table")
+MOST_RATES = 8                       # different dues amounts one term can charge
+MOST_RATE = Decimal("1000")          # one member's dues
+MOST_GOAL = Decimal("1000000")
+MOST_SPONSOR = 120                   # characters in a sponsor's name
+MOST_SEMESTER = 40
+MOST_TERM_DAYS = 366
+NEAR_TERM_DAYS = 366                 # how far outside its term a dues date may sit
+_TERM_ID = re.compile(r"^[A-Z0-9]{2,10}$")
+_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_NOT_AMOUNT = "Enter an amount in dollars, such as 1500 or 1500.00."
 
 
 def _money(value: object) -> float:
@@ -79,6 +94,37 @@ def budgets(terms: pd.DataFrame, term: str, typed: dict[int, str] | None = None)
     }
 
 
+def _dollars(raw: str, most: Decimal, what: str = "An amount") -> tuple[Decimal | None, str]:
+    """One amount typed in a box, or what is wrong with it. "$1,250.50" is read as typed."""
+    text = raw.replace("$", "").replace(",", "").strip()
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        return None, _NOT_AMOUNT
+    if not value.is_finite():
+        return None, _NOT_AMOUNT
+    if value < 0:
+        return None, f"{what} cannot be less than zero."
+    if value > most:
+        return None, f"That is more than ${most:,.0f}. Check the figure."
+    if value != value.quantize(Decimal("0.01")):
+        return None, "Use at most two decimal places."
+    return value, ""
+
+
+def _day(raw: str) -> tuple[date | None, str]:
+    """A date as a date box sends it (2026-08-15), or what is wrong with it."""
+    if not _DAY.match(raw):
+        return None, "Enter a date as YYYY-MM-DD, such as 2026-08-15."
+    try:
+        day = date.fromisoformat(raw)
+    except ValueError:
+        return None, "That is not a day on the calendar."
+    if not 2000 <= day.year <= 2100:
+        return None, "Check the year."
+    return day, ""
+
+
 def read_budgets(posted: dict[str, str]) -> tuple[dict[int, float], dict[int, str], dict[int, str]]:
     """
     The allocations the form asked for, what was typed, and what is wrong with each.
@@ -93,20 +139,9 @@ def read_budgets(posted: dict[str, str]) -> tuple[dict[int, float], dict[int, st
             problems[cid] = "This amount was not sent. Reload the page and try again."
             continue
         typed[cid] = raw
-        text = raw.replace("$", "").replace(",", "").strip()
-        try:
-            value = Decimal(text)
-        except InvalidOperation:
-            problems[cid] = "Enter an amount in dollars, such as 1500 or 1500.00."
-            continue
-        if not value.is_finite() or math.isnan(float(value)):
-            problems[cid] = "Enter an amount in dollars, such as 1500 or 1500.00."
-        elif value < 0:
-            problems[cid] = "A budget cannot be less than zero."
-        elif value > MOST:
-            problems[cid] = f"That is more than ${MOST:,.0f}. Check the figure."
-        elif value != value.quantize(Decimal("0.01")):
-            problems[cid] = "Use at most two decimal places."
+        value, wrong = _dollars(raw, MOST, "A budget")
+        if wrong:
+            problems[cid] = wrong
         else:
             amounts[cid] = float(value)
     return amounts, typed, problems
@@ -136,3 +171,220 @@ def exports() -> dict[str, pd.DataFrame]:
         "transactions": bundle.transactions, "budgets": bundle.budgets, "terms": bundle.terms,
         "committees": bundle.committees, "merchants": repo.load_merchants(), "audit_log": repo.load_audit(AUDIT_ROWS),
     }
+
+
+# --- Terms: one term's settings ----------------------------------------------------------
+
+
+def _blank(value: object) -> bool:
+    return value is None or (not isinstance(value, str) and pd.isna(value)) or str(value).strip() == ""
+
+
+def _stored_day(value: object) -> str:
+    stamp = pd.to_datetime(value, errors="coerce")
+    return "" if pd.isna(stamp) else stamp.date().isoformat()
+
+
+def settings(terms: pd.DataFrame, term: str) -> dict:
+    """What is stored for one term, as each form on the Terms view first shows it."""
+    row = terms[terms["TermID"] == term].iloc[0].to_dict()
+    price = lambda field: "" if _blank(row.get(field)) else f"{float(row[field]):.2f}"  # noqa: E731
+    return {
+        "id": term, "semester": row["Semester"],
+        "start": _stored_day(row.get("start_date")), "end": _stored_day(row.get("end_date")),
+        "locked": bool(_money(row.get("locked"))),
+        "rates": "" if _blank(row.get("dues_rates")) else str(row["dues_rates"]),
+        "confirmed": bool(_money(row.get("dues_rates_verified"))),
+        "early": price("dues_early_price"), "late": price("dues_late_price"),
+        "increase": _stored_day(row.get("dues_increase_date")), "cutoff": _stored_day(row.get("dues_late_cutoff")),
+        "goal": price("sponsorship_goal"),
+    }
+
+
+def read_rates(posted: dict[str, str]) -> tuple[str, bool, dict[str, str]]:
+    """
+    The rates to store ("35.00,52.50", or "" for none), whether they are confirmed, and
+    what is wrong. Every part between the commas must be an amount above zero: one that
+    is not is a problem, never dropped.
+    """
+    raw = posted.get("rates", "")
+    confirmed = posted.get("confirmed") == "1"
+    parts = [part.strip() for part in raw.replace(";", ",").split(",")]
+    parts = [part for part in parts if part]
+    if len(parts) > MOST_RATES:
+        return "", confirmed, {"rates": f"At most {MOST_RATES} rates for one term."}
+    rates: list[Decimal] = []
+    for part in parts:
+        value, wrong = _dollars(part.replace(",", ""), MOST_RATE, "A rate")
+        if wrong or value == 0:
+            return "", confirmed, {"rates": f"\"{part[:20]}\" is not a rate. Enter amounts separated by commas, for example 35.00,52.50."}
+        rates.append(value)
+    return (dues.format_rates(rates) if rates else ""), confirmed, {}
+
+
+def read_prices(posted: dict[str, str], stored: dict) -> tuple[tuple, dict[str, str]]:
+    """
+    (early price, late price, early-price-through, late-after) to store, and what is
+    wrong. Both prices or neither; with prices, the day the early one ends.
+    """
+    problems: dict[str, str] = {}
+    prices: dict[str, float | None] = {}
+    for field in ("early", "late"):
+        raw = posted.get(field, "")
+        if raw == "":
+            prices[field] = None
+            continue
+        value, wrong = _dollars(raw, MOST_RATE, "A price")
+        if wrong:
+            problems[field] = wrong
+        else:
+            prices[field] = float(value)
+    days: dict[str, date | None] = {}
+    first = date.fromisoformat(stored["start"]) - timedelta(days=NEAR_TERM_DAYS) if stored["start"] else None
+    last = date.fromisoformat(stored["end"]) + timedelta(days=NEAR_TERM_DAYS) if stored["end"] else None
+    for field in ("increase", "cutoff"):
+        raw = posted.get(field, "")
+        if raw == "":
+            days[field] = None
+            continue
+        day, wrong = _day(raw)
+        if not wrong and ((first and day < first) or (last and day > last)):
+            wrong = f"That is more than a year from {stored['semester']} ({stored['start']} to {stored['end']}). Check the year."
+        if wrong:
+            problems[field] = wrong
+        else:
+            days[field] = day
+    if not problems:
+        if (prices["early"] is None) != (prices["late"] is None):
+            problems["early" if prices["early"] is None else "late"] = "Fill in both prices, or neither."
+        elif prices["early"] is not None and days["increase"] is None:
+            problems["increase"] = "The checks need the last day of the early price."
+    if problems:
+        return (), problems
+    iso = lambda day: day.isoformat() if day else None  # noqa: E731
+    return (prices["early"], prices["late"], iso(days["increase"]), iso(days["cutoff"])), {}
+
+
+def read_goal(posted: dict[str, str]) -> tuple[float | None, dict[str, str]]:
+    """The goal to store, or None for "no goal" (an empty box). $0 is a goal of nothing."""
+    raw = posted.get("goal", "")
+    if raw == "":
+        return None, {}
+    value, wrong = _dollars(raw, MOST_GOAL, "A goal")
+    return (None, {"goal": wrong}) if wrong else (float(value), {})
+
+
+def read_term(posted: dict[str, str], terms: pd.DataFrame) -> tuple[tuple, dict[str, str]]:
+    """
+    (id, semester, start, end) for a new term, and what is wrong. There is no way to
+    change or remove a term afterwards, so this is stricter than the Streamlit form:
+    the id and the semester must be new, and the dates must not overlap another term.
+    """
+    problems: dict[str, str] = {}
+    term_id = posted.get("id", "").upper()
+    semester = posted.get("semester", "").title()
+    have_ids = set() if terms.empty else {str(value).upper() for value in terms["TermID"]}
+    have_names = set() if terms.empty else {str(value).lower() for value in terms["Semester"]}
+    if not term_id:
+        problems["id"] = "Term ID is required."
+    elif not _TERM_ID.match(term_id):
+        problems["id"] = "Two to ten letters and digits, such as FA26."
+    elif term_id in have_ids:
+        problems["id"] = f"There is already a term {term_id}."
+    valid, message = validate_semester_name(semester)
+    if not valid:
+        problems["semester"] = message
+    elif len(semester) > MOST_SEMESTER:
+        problems["semester"] = f"At most {MOST_SEMESTER} characters."
+    elif semester.lower() in have_names:
+        problems["semester"] = f"There is already a {semester}."
+    start, wrong = _day(posted.get("start", ""))
+    if wrong:
+        problems["start"] = wrong
+    end, wrong = _day(posted.get("end", ""))
+    if wrong:
+        problems["end"] = wrong
+    if start and end:
+        if end <= start:
+            problems["end"] = "End date must be after the start date."
+        elif (end - start).days > MOST_TERM_DAYS:
+            problems["end"] = "A term cannot be longer than a year. Check the dates."
+        elif not terms.empty:
+            for row in terms.to_dict("records"):
+                theirs = (_stored_day(row.get("start_date")), _stored_day(row.get("end_date")))
+                if all(theirs) and start.isoformat() <= theirs[1] and end.isoformat() >= theirs[0]:
+                    problems["start"] = f"Those dates overlap {row['TermID']} ({theirs[0]} to {theirs[1]})."
+                    break
+    if problems:
+        return (), problems
+    return (term_id, semester, start.isoformat(), end.isoformat()), {}
+
+
+# --- Terms: sponsorship history ----------------------------------------------------------
+
+
+def history(terms: pd.DataFrame) -> pd.DataFrame:
+    """Every term, newest first, with its goal and what came in (`sponsorship.compare_semesters`)."""
+    semesters = terms.sort_values("start_date", ascending=False)["Semester"].tolist()
+    return sponsorship.compare_semesters(repo.load_transactions(), terms, semesters)
+
+
+def history_rows(frame: pd.DataFrame) -> list[dict]:
+    return [{
+        "semester": row["Semester"],
+        "goal": "—" if pd.isna(row["Goal"]) else f"${row['Goal']:,.2f}",
+        "raised": f"${row['Raised']:,.2f}",
+        "percent": "—" if pd.isna(row["% of Goal"]) else f"{row['% of Goal']:.0f}%",
+        "payments": int(row["Payments"]),
+    } for row in frame.to_dict("records")]
+
+
+def payments(terms: pd.DataFrame, semester: str) -> pd.DataFrame:
+    """The sponsorship payments behind one semester's total, oldest first."""
+    return sponsorship.transactions_for_semester(repo.load_transactions(), terms, semester)
+
+
+def payment_groups(terms: pd.DataFrame, frame: pd.DataFrame, typed: dict | None = None) -> list[dict]:
+    """A group per semester that has a payment: its rows, and whether its term is closed."""
+    by_name = {row["Semester"]: row for row in terms.to_dict("records")}
+    groups = []
+    for row in frame[frame["Payments"] > 0].to_dict("records"):
+        semester = row["Semester"]
+        detail = payments(terms, semester)
+        term = by_name.get(semester, {})
+        mine = typed if typed and typed.get("semester") == semester else {}
+        groups.append({
+            "semester": semester, "term": term.get("TermID", ""), "closed": bool(_money(term.get("locked"))),
+            "count": len(detail),
+            "rows": [{
+                "id": int(r["transactionid"]),
+                "date": "" if pd.isna(r["Date"]) else r["Date"].strftime("%Y-%m-%d"),
+                "amount": float(r["Amount"]), "details": str(r["Details"] or ""),
+                "sponsor": mine.get(f"sponsor-{int(r['transactionid'])}", str(r["Sponsor"] or "")),
+            } for r in detail.to_dict("records")],
+        })
+    return groups
+
+
+def read_sponsors(posted: dict[str, str], detail: pd.DataFrame) -> tuple[list[tuple[int, str]], dict[int, str], bool]:
+    """
+    The names that differ from what is stored, what is wrong with each, and whether the
+    post named a payment that is not one of this semester's sponsorship payments.
+    """
+    stored = {int(i): (str(name).strip() or None) for i, name in zip(detail["transactionid"], detail["Sponsor"])}
+    changes: list[tuple[int, str]] = []
+    problems: dict[int, str] = {}
+    stray = False
+    for name, value in posted.items():
+        if not name.startswith("sponsor-"):
+            continue
+        key = name.removeprefix("sponsor-")
+        if not key.isascii() or not key.isdigit() or int(key) not in stored:
+            stray = True
+            continue
+        cleaned = " ".join(value.split())
+        if len(cleaned) > MOST_SPONSOR:
+            problems[int(key)] = f"At most {MOST_SPONSOR} characters."
+        elif (cleaned or None) != stored[int(key)]:
+            changes.append((int(key), cleaned))
+    return changes, problems, stray
