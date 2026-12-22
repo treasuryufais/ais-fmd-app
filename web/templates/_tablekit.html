@@ -1,12 +1,14 @@
 {# The heading row of a table sorted on the server (web/tables.py). Each sortable
    heading is a link, so it works without JavaScript; with it, HTMX swaps only
    `target` (a CSS selector for the element that holds the table). #}
-{% macro head(headers, target) %}
+{# `push=false` is for a table inside another page that is fetched on its own (a
+   drill-down): the address bar stays the page's, not the fragment's. #}
+{% macro head(headers, target, push=true) %}
 <thead>
   <tr>
     {% for h in headers %}
     <th scope="col"{% if h.numeric %} class="num"{% endif %}{% if h.aria %} aria-sort="{{ h.aria }}"{% endif %}>
-      {% if h.href %}<a class="sort" href="{{ h.href }}" title="{{ h.hint }}" hx-get="{{ h.href }}" hx-target="{{ target }}" hx-select="{{ target }}" hx-swap="outerHTML" hx-push-url="true">{{ h.label }}{% if h.aria %}<span class="icon" aria-hidden="true">{{ "arrow_downward" if h.aria == "descending" else "arrow_upward" }}</span>{% endif %}</a>
+      {% if h.href %}<a class="sort" href="{{ h.href }}" title="{{ h.hint }}" hx-get="{{ h.href }}" hx-target="{{ target }}" hx-select="{{ target }}" hx-swap="outerHTML"{% if push %} hx-push-url="true"{% endif %}>{{ h.label }}{% if h.aria %}<span class="icon" aria-hidden="true">{{ "arrow_downward" if h.aria == "descending" else "arrow_upward" }}</span>{% endif %}</a>
       {% else %}{{ h.label }}{% endif %}
     </th>
     {% endfor %}

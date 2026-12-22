@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Data Quality{% endblock %}
+{% block heading %}
+<h1>Data Quality</h1>
+<p class="lede">Everything the integrity checks found, worst first.</p>
+{% endblock %}
+{% block body %}
+{% if not issues %}
+<p class="notice good">Every check passes. Nothing to report.</p>
+{% else %}
+<div class="kpis">
+  {% for label, count in counts %}
+  <div class="card"><div class="metric"><span class="metric-label">{{ label }}</span><span class="metric-value">{{ count }}</span></div></div>
+  {% endfor %}
+</div>
+<h2 class="sectionhead small alertshead">Findings, worst first</h2>
+<ul class="alertlist">
+  {% for issue in issues %}
+  <li class="card outline">
+    <p class="alerttitle"><span class="pill {{ issue.pill }}">{{ issue.severity }}</span> <b>{{ issue.title }}</b> <span class="caption">· {{ "{:,}".format(issue.count) }} row(s)</span></p>
+    {{ issue.detail | prose }}
+    {% if issue.shown %}
+    {# The rows are fetched the first time the finding is opened. Without JavaScript the link shows them as a page. #}
+    <details class="tablebox">
+      <summary>Show affected rows ({{ issue.shown }} shown)</summary>
+      <div hx-get="{{ issue.rows_href }}" hx-trigger="toggle from:closest details once" hx-swap="outerHTML">
+        <p class="caption small"><a href="{{ issue.rows_href }}">Open the rows</a></p>
+      </div>
+    </details>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+
+<hr class="rule">
+<h2 class="sectionhead small">Disputed purpose mappings</h2>
+<p class="caption small">The original code mapped these purposes to committees that contradict the reference table shown to treasurers. The original behaviour was preserved so historical figures did not shift — here is what changing it would affect.</p>
+{% if not disputed %}
+<div class="empty"><p><b>No transactions carry a disputed purpose</b></p></div>
+{% else %}
+<div class="grid plain">
+  <table>
+    <thead><tr><th scope="col">Purpose</th><th scope="col">Currently mapped to</th><th scope="col" class="num">Transactions</th><th scope="col" class="num">Total amount</th></tr></thead>
+    <tbody>
+      {% for row in disputed %}
+      <tr><th scope="row" data-label="Purpose">{{ row.purpose }}</th><td data-label="Currently mapped to">{{ row.mapped }}</td><td class="num" data-label="Transactions">{{ "{:,}".format(row.transactions) }}</td><td class="num" data-label="Total amount">{{ row.total | dollar }}</td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr><th scope="row" data-label="Purpose">Total</th><td></td><td class="num" data-label="Transactions">{{ "{:,}".format(disputed_total.transactions) }}</td><td class="num" data-label="Total amount">{{ disputed_total.total | dollar }}</td></tr></tfoot>
+  </table>
+</div>
+<p class="caption small">To change a mapping, edit <code>PURPOSE_TO_COMMITTEE</code> in <code>ais_fmd/config/categories.py</code> and remove the entry from <code>DISPUTED_PURPOSE_MAPPINGS</code>.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

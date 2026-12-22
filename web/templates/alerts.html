@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Alerts &amp; Reports{% endblock %}
+{% block heading %}
+<h1>Alerts &amp; Reports</h1>
+<p class="lede">What needs attention now, and a printable summary for the board.</p>
+{% endblock %}
+{% block body %}
+{% if empty %}
+<div class="empty"><p><b>{{ empty[0] }}</b></p><p>{{ empty[1] }}</p></div>
+{% else %}
+<form class="pick" id="alerts-pick" method="get" action="/alerts" hx-get="/alerts" hx-target="#alerts-body" hx-select="#alerts-body" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change">
+  <label class="field"><span>Semester</span>
+    <select class="control" name="semester">{% for s in semesters %}<option {% if s == semester %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+  </label>
+  <noscript><button class="btn" type="submit">Show</button></noscript>
+</form>
+
+<div id="alerts-body">
+{# Which half is showing rides along with the semester form, wherever this was last drawn. #}
+{% if view != "alerts" %}<input type="hidden" name="view" form="alerts-pick" value="{{ view }}">{% endif %}
+<nav class="tabs" aria-label="Alerts or the board pack">
+  {% for v in views %}<a href="{{ v.href }}" hx-get="{{ v.href }}" hx-target="#alerts-body" hx-select="#alerts-body" hx-swap="outerHTML" hx-push-url="true" {% if v.current %}aria-current="page"{% endif %}>{{ v.label }}</a>{% endfor %}
+</nav>
+
+{% if view == "alerts" %}
+  {% if not a.rows %}
+  <p class="notice good">Nothing needs attention. Budgets are within limits and the ledger reconciles.</p>
+  {% else %}
+  <div class="trio">
+    {% for label, count in a.counts %}
+    <div class="card"><div class="metric"><span class="metric-label">{{ label }}</span><span class="metric-value">{{ count }}</span></div></div>
+    {% endfor %}
+  </div>
+  <h2 class="sectionhead small alertshead">What needs attention</h2>
+  <ul class="alertlist">
+    {% for alert in a.rows %}
+    <li class="card outline">
+      <p class="alerttitle"><span class="pill {{ alert.pill }}">{{ alert.severity }}</span> <b>{{ alert.title }}</b></p>
+      {{ alert.detail | prose }}
+      {% if alert.action and alert.href %}
+      <p><a class="golink" href="{{ alert.href }}"><span class="icon" aria-hidden="true">arrow_forward</span>{{ alert.action }}</a></p>
+      {% elif alert.action %}
+      <p class="caption small">→ {{ alert.action }}</p>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  <details class="tablebox">
+    <summary>How this differs from Data Quality</summary>
+    <div class="prose">
+      <p><b>Data Quality</b> reports on the integrity of the records — orphaned references, uncategorized rows, values that cannot be right.</p>
+      <p><b>Alerts</b> report on the state of the finances — a committee over budget, a period that will not reconcile, a statement that looks like it was never uploaded. Perfectly clean data can still raise every alert on this page.</p>
+    </div>
+  </details>
+  {% endif %}
+{% else %}
+  <h2 class="sectionhead small">Semester report</h2>
+  <p class="caption small">A self-contained HTML file: headline figures, budget against actual, largest expenses, dues, and anything outstanding. Opens in any browser and prints to PDF — the print stylesheet is included.</p>
+  <h2 class="sectionhead small alertshead">Summary as it will appear</h2>
+  <ul class="bullets">{% for line in p.narrative %}<li>{{ line }}</li>{% endfor %}</ul>
+  <div class="kpis">
+    {% for label, value in p.metrics %}
+    <div class="card"><div class="metric"><span class="metric-label">{{ label }}</span><span class="metric-value">{{ value }}</span></div></div>
+    {% endfor %}
+  </div>
+  <p class="after-cards"><a class="btn primary" href="{{ p.download }}" download>Download {{ semester }} report</a></p>
+  <details class="tablebox preview">
+    <summary>Preview the full report</summary>
+    {# Loaded only when opened. The report is served with `Content-Security-Policy: sandbox`
+       (routes/alerts.py), so it cannot run script or reach this site however it is opened. #}
+    <iframe title="{{ semester }} report, as it will print" src="{{ p.preview }}" loading="lazy"></iframe>
+  </details>
+{% endif %}
+</div>
+{% endif %}
+{% endblock %}

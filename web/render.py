@@ -5,11 +5,14 @@ navigation, the hub tabs, and which data this is.
 
 from __future__ import annotations
 
+import re
+
 from datetime import date
 from pathlib import Path
 
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup, escape
 
 import boot  # noqa: F401
 import data
@@ -100,7 +103,31 @@ def _common(request: Request) -> dict:
     return context
 
 
+_CODE = re.compile(r"`([^`]+)`")
+_BOLD = re.compile(r"\*\*([^*]+)\*\*")
+
+
+def prose(text: object) -> Markup:
+    """
+    The findings' own text as HTML. The domain writes it in a little Markdown,
+    which the Streamlit pages render: paragraphs, "- " lists, **bold**, `code`,
+    and " -- " and "->" set as a dash and an arrow. Everything is escaped first,
+    so nothing in the text can become a tag.
+    """
+    source = str(text or "").replace(" -- ", " — ").replace("->", "→")
+    blocks = []
+    for block in re.split(r"\n\s*\n", source.strip()):
+        lines = [line.strip() for line in block.splitlines() if line.strip()]
+        if not lines:
+            continue
+        listed = all(line.startswith("- ") for line in lines)
+        inner = [_BOLD.sub(r"<b>\1</b>", _CODE.sub(r"<code>\1</code>", str(escape(line[2:] if listed else line)))) for line in lines]
+        blocks.append("<ul>" + "".join(f"<li>{line}</li>" for line in inner) + "</ul>" if listed else "<p>" + " ".join(inner) + "</p>")
+    return Markup("".join(blocks))
+
+
 templates = Jinja2Templates(directory=WEB / "templates", context_processors=[_common])
+templates.env.filters["prose"] = prose
 templates.env.filters["long_date"] = long_date
 templates.env.filters["short_date"] = short_date
 templates.env.filters["by_month"] = by_month

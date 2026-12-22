@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ issue.title }}{% endblock %}
+{% block heading %}
+<h1>Data Quality</h1>
+<p class="lede">{{ issue.title }}</p>
+{% endblock %}
+{% block body %}
+<p><a class="golink" href="/alerts/data-quality"><span class="icon" aria-hidden="true">arrow_back</span>All findings</a></p>
+{% include "_quality_rows.html" %}
+{% endblock %}
