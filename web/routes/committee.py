@@ -124,7 +124,7 @@ def _waiting(committee_id: int | None, transactions: pd.DataFrame) -> tuple[int,
     return len(hit), float(spent)
 
 
-def _nudge(identity: Identity, committee_id: int | None, transactions: pd.DataFrame) -> dict | None:
+def nudge(identity: Identity, committee_id: int | None, transactions: pd.DataFrame) -> dict | None:
     """ "N charges need you", for a VP, with the way to Events > Charges when they can open it."""
     if not identity.committee_scoped:
         return None
@@ -294,7 +294,7 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
     freshness = vp_metrics.data_freshness(transactions, uploaded)
     body = {
         "title": chosen_name,
-        "nudge": _nudge(identity, committee_id, transactions),
+        "nudge": nudge(identity, committee_id, transactions),
         "freshness": vp_metrics.freshness_text(transactions, uploaded),
         "empty": None,
     }

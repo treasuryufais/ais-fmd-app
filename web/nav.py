@@ -109,7 +109,7 @@ VP_ONLY: tuple[Page, ...] = (
     _page("my-transactions", "My Transactions", "table_rows", Role.OFFICER, "MyTransactions.py",
           Tab("My Transactions", "/committee/transactions", "MyTransactions.py", Role.OFFICER, built=True)),
     _page("my-plan", "My Plan", "event_note", Role.OFFICER, "MyPlan.py",
-          Tab("My Plan", "/committee/plan", "MyPlan.py", Role.OFFICER)),
+          Tab("My Plan", "/committee/plan", "MyPlan.py", Role.OFFICER, built=True)),
 )
 
 BY_KEY: dict[str, Page] = {page.key: page for page in PAGES + VP_ONLY}

@@ -125,7 +125,7 @@ Everything in `CLAUDE.md` applies. In particular:
 |---|---|
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
 | 1. Read-only pages | Done 2026-12-21: Home, Dues, the Transactions list, My Committee, Alerts & Data Quality, Reconciliation (reading), the Audit Log and Help (the runbook). Every part of those pages that writes is phase 2 |
-| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; all of Needs attention (booking rows that have no committee; the treasurer's verdict on a VP's flag; the AI check's run and its flags); Import & review (a statement from the file to the books); Roster (the membership list, who has not paid, confirming a near-miss name). The Dues page itself writes nothing: its price dates are set on Treasury and move with it; Officer Access (who signs in with Google, and as what); all of Treasury (Budgets, Terms, Export); a VP's My Transactions (their committee's ledger, its download, and flagging a charge as not theirs). Next: a VP's My Plan, then Planner |
+| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; all of Needs attention (booking rows that have no committee; the treasurer's verdict on a VP's flag; the AI check's run and its flags); Import & review (a statement from the file to the books); Roster (the membership list, who has not paid, confirming a near-miss name). The Dues page itself writes nothing: its price dates are set on Treasury and move with it; Officer Access (who signs in with Google, and as what); all of Treasury (Budgets, Terms, Export); a VP's My Transactions (their committee's ledger, its download, and flagging a charge as not theirs); a VP's My Plan (the category plan for this semester and next, filling it in from past spending, and the budget request). Next: Planner |
 | 3 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -168,6 +168,15 @@ PR if Mason wants it:
   stored as Operations with purpose Meeting Food, which is also what an import stores. The new site does the
   second everywhere (see "Needs attention" below). `ais_fmd/views/ReviewQueue.py`, `_choose` against
   `_choose_many`.
+- **A VP's budget request reaches nobody.** My Plan says "Budget request for Spring 2027 sent to the
+  treasurer", and the request is stored (`budget_requests`) with an audit entry, but no treasurer
+  page in either app reads it: `load_budget_requests` is called only by My Plan itself. Today the treasurer
+  would find one only by reading the Audit Log, which holds the committee, the semester and the amount, and
+  not the reason. The same is true of a VP's category plan. Showing each committee's request beside its box on
+  Treasury > Budgets would close it, and is a `web/` change with no shared code; it is left for Mason to
+  decide, since phase 6 is to give the VP and the treasurer one shared plan.
+- My Plan's sentence reads "If your 0 planned events cost what you estimated…" when no events are planned
+  (`ais_fmd/views/MyPlan.py`, `_projection`). The new site keeps the wording for now.
 - Recording a statement balance writes no audit entry in either backend: `record_statement_balance` takes the
   actor and does not use it. The Audit Log page says no write path skips the log; this one does.
 
@@ -201,7 +210,7 @@ a page saying it is still in the Streamlit app.
 | Planner (`Planner`) | Treasurer | `/planner` | Not moved |
 | Assistant (`AssistantHub`: `Assistant`, `Runbook` = Help; a VP gets Assistant without Help) | Everyone | `/assistant`, `/assistant/help` | Help: moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer: the live figures and all four sections word for word, apart from the two additions listed under "Help" below the table. Assistant: not moved (phase 4), so until then the Assistant link opens Help for everyone but a VP. Not yet seen by Mason |
 | My Committee (`Officer`) | Officers | `/committee`, `/committee/report` | Moved 2026-12-21. Compared with Streamlit on the sample data as the Membership, Operations and Marketing VPs, the President, and the Treasurer picking Operations in Fall 2024 (an overspent term): every word and figure on the page agrees, and "See the numbers" row for row. A VP naming another committee is refused on the page and on the report, before anything is read. Differences, all meant: see "My Committee" under the table. Not yet seen by Mason |
-| A VP's own navigation (`nav.py`: `MyTransactions`, `MyPlan`) | VPs only | `/committee/transactions`, `/committee/transactions/download.csv`, `/committee/plan` | My Transactions: moved 2026-12-22. Compared with Streamlit as the Membership VP on the sample data: the freshness line, the semesters offered, and Charged, Received and Transactions for Fall 2026 and for all terms agree; a charge flagged here reached the treasurer's Disputed by VPs queue. Differences: see "My Transactions" under the table. My Plan: not moved |
+| A VP's own navigation (`nav.py`: `MyTransactions`, `MyPlan`) | VPs only | `/committee/transactions`, `/committee/transactions/download.csv`, `/committee/plan` | My Transactions: moved 2026-12-22. Compared with Streamlit as the Membership VP on the sample data: the freshness line, the semesters offered, and Charged, Received and Transactions for Fall 2026 and for all terms agree; a charge flagged here reached the treasurer's Disputed by VPs queue. Differences: see "My Transactions" under the table. My Plan: moved 2026-12-22. Compared with Streamlit as the Membership VP on the sample data: both views word for word and figure for figure before anything was saved (the four tiles, the bar's key, the sentence, the past Spring terms, the typical cost and the estimate), and a plan for each semester and a budget request saved here read back the same on Streamlit (the fit line, the chart's values, the donut's shares, the request and its form). Differences: see "My Plan" under the table |
 | Treasury (`Treasury`) | Treasurer | `/treasury`, `/treasury/terms`, `/treasury/export` | Budgets and Export: moved 2026-12-22. Compared with Streamlit as Treasurer on the sample data: the three figures, each committee's stored amount and its "Spent · last term" note, and the six export sizes agree; a saved change reads back the same on both. Terms: moved 2026-12-22. Compared on the sample data: the table of terms agrees row for row; what this site saved (a goal, a closed term, a new term) Streamlit read back; the sponsorship chart holds the same goal and raised figures on both. Differences: see "Treasury" under the table |
 | Alerts & Data Quality (`AlertsHub`: `Reports`, `DataQuality` for the treasurer), from the profile menu | Everyone but a VP | `/alerts`, `/alerts/report`, `/alerts/data-quality`, `/alerts/data-quality/rows` | Both views moved 2026-12-21. Compared with Streamlit on the sample data: Alerts as Treasurer (Fall 2026) and President (Spring 2025), the Board pack as Treasurer, and every Data Quality finding as Treasurer, word for word. Differences, all meant: see "Alerts & Data Quality" under the table. Not yet seen by Mason |
 | Reconciliation (`Reconciliation`), from the profile menu | Everyone but a VP | `/reconciliation` | Moved 2026-12-21: the four figures, the periods that do not reconcile, the table of all periods, and "Record a statement period" for the Treasurer and Admin. Compared with Streamlit on the sample data as Treasurer: the figures and the problem period word for word, the table's rows by eye; recording a period gives the same sentence the domain writes for Streamlit. Differences, all meant: see "Reconciliation" under the table. Not yet seen by Mason |
@@ -468,6 +477,29 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
   ever lost. Both are tested.
 - "Your flagged charges" is a real table: the note and the treasurer's reply wrap instead of being cut.
 - On a phone the filters stack, and the ledger and the flagged charges become one card per row.
+
+### My Plan: what differs from the Streamlit page
+
+- The view and the slider live in the address: `/committee/plan?view=next&scale=120`. The committee is
+  never in it, and neither is the semester a save goes to: a form says "this" or "next" and the server
+  works out which semester that is.
+- The budget sheet is a form in a real table instead of Streamlit's grid. Category is a box that offers
+  the standard categories and takes a typed one. Three empty rows sit at the bottom for new categories,
+  and "Add another row" adds more (up to 40). It has a Total row. Left and the total are worked out when
+  the page is drawn, so they update on Save, as on Streamlit.
+- A plan that is refused (an amount that is not a number, a category listed twice, an amount with no
+  category) comes back with every row as it was typed and the reason above the table. Row numbers in a
+  reason are the rows as the page shows them. Nothing is saved unless every row is good.
+- "Fill in from past spending": the two semesters on offer are buttons, and each category has a tick
+  box, all ticked to begin with. Streamlit has a list that means "all" when left empty. Saving with none
+  ticked is refused.
+- The slider reloads the page when it is let go, so the estimate, the events line and the amount
+  suggested for the request all follow it.
+- The bar across the budget is drawn by the template from the same figures (`plan_charts.projection_bar`
+  writes Streamlit's colours into its HTML, which would be wrong in the other colour mode here).
+- "Open the planner" is a link to Events > Plan. On this site that view is still the prototype.
+- A refused budget request keeps the amount and the reason that were typed.
+- On a phone the tiles stack and each row of the sheet becomes a card.
 
 ### Roster: what differs from the Streamlit page
 
