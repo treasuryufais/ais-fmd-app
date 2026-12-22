@@ -242,6 +242,19 @@ def test_charts_are_drawn_in_the_sites_ink(mode):
     assert "Onest" not in text and charts.SITE_FONT in text
 
 
+def test_no_chart_can_be_zoomed_by_a_drag_or_a_double_tap():
+    """A thumb scrolling past the My Committee bars zoomed them until every bar ran the full width."""
+    import plotly.graph_objects as go
+
+    loose = lambda tokens: go.Figure(go.Bar(x=[3, 1], y=["a", "b"], orientation="h"))  # noqa: E731
+    for mode in MODES:
+        layout = json.loads(charts.draw(loose)[mode])["layout"]
+        assert layout["dragmode"] is False
+        assert layout["xaxis"]["fixedrange"] is True and layout["yaxis"]["fixedrange"] is True
+    script = (Path(__file__).resolve().parents[1] / "static" / "charts.js").read_text(encoding="utf-8")
+    assert "scrollZoom: false" in script and "doubleClick: false" in script
+
+
 def test_one_colours_new_value_is_never_taken_for_anothers_old_one(monkeypatch):
     monkeypatch.setitem(charts.SITE, "light", {"INK": theme.LIGHT.INK_SOFT, "INK_SOFT": theme.LIGHT.INK})
     swapped = charts._in_site_colours(f'["{theme.LIGHT.INK}", "{theme.LIGHT.INK_SOFT}"]', "light")

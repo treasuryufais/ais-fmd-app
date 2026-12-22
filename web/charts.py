@@ -77,6 +77,7 @@ def draw(build: Callable[[theme.Tokens], object], *, height: int | None = None) 
             if height is not None:
                 figure.update_layout(height=height)
             _label_fixed_ticks(figure)
+            _hold_still(figure)
             # Inside a <script> block, so the one sequence that could end it is defused.
             drawn[mode] = _in_site_colours(figure.to_json(), mode).replace("</", "<\\/")
     return drawn
@@ -97,3 +98,18 @@ def _label_fixed_ticks(figure) -> None:
         prefix, suffix = axis.tickprefix or "", axis.ticksuffix or ""
         if prefix or suffix:
             axis.ticktext = [f"{prefix}{value:g}{suffix}" for value in axis.tickvals]
+
+
+def _hold_still(figure) -> None:
+    """
+    A chart is a picture of the figures beside it: nothing on the page can change its scale.
+
+    Plotly's own default is that a drag across a chart zooms into what was dragged over, and a
+    double tap zooms back out. On a phone a thumb scrolling past did exactly that to the
+    My Committee bars: every bar ran the full width and the amounts left the picture, with
+    nothing to say so and no way back but reloading. Half the shared charts lock their axes
+    themselves; this locks the rest. Hovering or tapping a point still shows its value.
+    """
+    figure.update_layout(dragmode=False)
+    figure.update_xaxes(fixedrange=True)
+    figure.update_yaxes(fixedrange=True)

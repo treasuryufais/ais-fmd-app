@@ -88,6 +88,18 @@ def _semester(request: Request, bundle, semesters: list[str]) -> str:
 # --- The small pieces -------------------------------------------------------------------
 
 
+def _kind_bars(kinds: pd.DataFrame, colour: str):
+    """
+    The shared chart, made to fit a phone: "$1,128 · 44%" beside the longest bar ran off
+    the card at 375px. A kind's bracketed half goes on a second line, which gives the bars
+    a third more width, and the longest bar stops at half of it, leaving the amount its room.
+    """
+    narrow = kinds.assign(Kind=kinds["Kind"].str.replace(" (", "<br>(", regex=False))
+    figure = committee_charts.kind_bars(narrow, colour)
+    figure.update_xaxes(range=[0, float(kinds["Amount"].max()) * 2.0])
+    return figure
+
+
 def _whole(amount: float) -> str:
     # Whole dollars: three tiles side by side cut cents-wide figures off.
     return f"{'-' if amount < 0 else ''}${abs(amount):,.0f}"
@@ -363,7 +375,7 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
         ),
         "updates": _updates(transactions, line_ids),
         "kinds": None if kinds.empty else draw.draw(
-            lambda t: committee_charts.kind_bars(kinds, committee_charts.committee_color(committee_id))
+            lambda t: _kind_bars(kinds, committee_charts.committee_color(committee_id))
         ),
         "kinds_note": "Grouped by what the merchant sells." + (
             f" {', '.join(stores)} {'is' if len(stores) == 1 else 'are'} shown by name: a big-store receipt "

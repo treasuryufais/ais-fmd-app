@@ -18,7 +18,7 @@
         plot.className = "plot";
         el.appendChild(plot);
       }
-      Plotly.react(plot, figure.data, figure.layout, { displayModeBar: false, displaylogo: false, responsive: true });
+      Plotly.react(plot, figure.data, figure.layout, { displayModeBar: false, displaylogo: false, responsive: true, scrollZoom: false, doubleClick: false });
     });
   };
   window.addEventListener("load", () => draw());
