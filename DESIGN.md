@@ -31,7 +31,7 @@ Every colour is a token at the top of `fmd.css`, with a light and a dark value. 
 | `--card` | `#FFFFFF` | `#1B1E2A` | What a pane is made of (see Glass, below) |
 | `--subtle` | `#ECEEF4` | `#262A39` | A solid quiet ground |
 | `--ink`, `--ink-soft`, `--ink-mute` | `#0B0D14`, `#363946`, `#4B4F5E` | `#F4F5FA`, `#BEC2D2`, `#969BAE` | Text, in three steps |
-| `--action`, `--action-ink`, `--action-tint` | `#0064E0`, `#004CB3`, `#DCEAFF` | `#1F6FEB`, `#8AB4FF`, `#15294D` | The thing to press, the choice made, the focus ring |
+| `--action`, `--action-ink`, `--action-tint` | `#0064E0`, `#004CB3`, `#DCEAFF` | `#1F6FEB`, `#8AB4FF`, `#15294D` | The thing to press, the choice made. The focus ring (`--ring`) is `--action-ink`, the step that shows at 3 to 1 on every ground, the wash included |
 | `--attention`, `--attention-ink`, `--attention-tint` | `#D6400E`, `#9C2E09`, `#FFE9E0` | `#F0552A`, `#FF9A74`, `#3A2017` | Over budget, an error, something to look at |
 | `--positive`, `--warning` (and tints) | `#0B5C31`, `#7C4A03` | `#5CCB86`, `#E8AC4A` | On track; getting close |
 
@@ -63,6 +63,13 @@ typeface exchanged for this site's as each is built (`web/charts.py`, `SITE`).
   tabular numerals; body 16px/1.6; table text 13px; captions 14px in `--ink-soft`.
 - Hierarchy comes from weight and ink step before size. Money is always tabular.
 - Icons: Material Symbols Rounded, one weight, always beside a label or with an `aria-label`.
+
+## Pressing
+
+- Nothing to press is under 24px tall (32px on a phone). Where the mark is smaller, as a calendar day's
+  number is, the area that answers reaches past it.
+- Every control shows the one ring, `2px solid var(--ring)`, on keyboard focus. A row that holds a link
+  shows the ring around the whole row.
 
 ## Space, shape, depth
 

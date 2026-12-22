@@ -83,6 +83,20 @@ def test_an_unknown_address_is_a_404_page(visit):
     response = visit("treasurer").get("/nope")
     assert response.status_code == 404
     assert "no page at this address" in response.text
+    assert "<h1>Not found</h1>" in response.text
+
+
+def test_a_wrong_address_keeps_your_own_navigation_and_shows_a_stranger_none(signed_in, gated):
+    """No route runs for a 404, so the page finds out who is asking by itself."""
+    stranger = gated.get("/nope")
+    assert stranger.status_code == 404
+    assert 'href="/login"' in stranger.text
+    assert "<nav" not in stranger.text and 'href="/committee' not in stranger.text and 'href="/transactions"' not in stranger.text
+
+    vp = signed_in("vp").get("/nope")
+    assert vp.status_code == 404
+    assert 'href="/committee/plan"' in vp.text and "Go to My Committee" in vp.text
+    assert 'href="/treasury"' not in vp.text
 
 
 # --- The open sample site is for this machine only ---------------------------------------

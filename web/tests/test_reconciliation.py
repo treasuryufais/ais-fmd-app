@@ -79,7 +79,7 @@ def test_the_headline_and_the_problem_periods_are_the_domains(visit):
     assert f"Periods checked {len(results)} Reconciled {len(results) - len(unbalanced)} Out of balance {len(unbalanced)}" in text
     assert f"Total unexplained {format_currency(sum(abs(result.discrepancy) for result in unbalanced))}" in text
     for result in unbalanced:
-        assert f"out of balance {result.account} · {result.period_start:%b %d, %Y} – {result.period_end:%b %d, %Y}" in text
+        assert f"out of balance {result.account} {result.period_start:%b %d, %Y} – {result.period_end:%b %d, %Y}" in text
         assert result.explain() in text
         assert (
             f"Opening {format_currency(result.opening_balance)} Transactions {result.transaction_count:,} "

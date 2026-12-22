@@ -66,7 +66,7 @@ def test_every_finding_is_listed_worst_first_with_its_count(visit):
     places = [text.index(issue.title) for issue in issues]
     assert places == sorted(places), "in the order the checks rank them"
     for issue in issues:
-        assert f"{issue.title} · {issue.count:,} row(s)" in text
+        assert f"{issue.title} {issue.count:,} row(s)" in text
     for level in quality.LEVELS:
         assert f"{level.title()} {sum(1 for issue in issues if issue.severity == level)} " in text
     # The rows are not on the page: each finding fetches its own when opened.

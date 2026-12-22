@@ -134,15 +134,22 @@ Until then the preview signs in with the treasury password.
 
 No account existed, so none of this has run. In order of how likely it is to need a fix:
 
-1. **Whether the bundle includes `ais_fmd`.** The package lives outside `web/`. `web/build.py` copies it in
-   during the build, and `vercel.json` runs that as the build command. Vercel's docs do not say whether a build
-   command runs for the FastAPI preset. If the first preview fails with `No module named 'ais_fmd'`, send Claude
-   that line; the fallback is a `pyproject.toml` build script, which the docs do describe.
+1. **Whether Vercel runs the build command.** The package `ais_fmd` lives outside `web/`. `web/build.py`
+   copies it in during the build, and `vercel.json` runs that as the build command. Vercel's docs do not say
+   whether a build command runs for the FastAPI preset. If the first preview fails with
+   `No module named 'ais_fmd'`, send Claude that line; the fallback is a `pyproject.toml` build script, which
+   the docs do describe. What the build produces was checked here (2026-12-22): a copy of `web/` with nothing
+   outside it, built with `build.py`, served all 22 pages on sample data with only the packages in
+   `web/requirements.txt` available, and never loaded Streamlit or a Streamlit page.
 2. **Whether the CLI upload from the repository root honours Root Directory `web`.** The docs say to run the
    CLI from the repository root for this layout but do not spell out the upload.
 3. **The "FastAPI" framework preset's exact name** in the dashboard.
-4. **Whether the Hobby plan's terms allow a student organization's internal tool.** The plan and fair-use pages
-   do not say; the terms of service were not read. Worth a look before relying on it at cutover.
+4. **Whether the Hobby plan's terms allow a student organization's internal tool.** Read 2026-12-22. The
+   terms of service (section 4) limit Hobby to "personal or non-commercial use" and define neither word. The
+   plan and fair-use pages add nothing, and none of the three says Hobby is for one person only. A club's
+   internal tool that earns nothing reads as non-commercial, so this looks allowed, but it is a reading and
+   not Vercel's word. The acceptable use policy was not read. If you want it certain before cutover, ask
+   Vercel support that one question.
 
 ## What the site does to stay safe on the host
 

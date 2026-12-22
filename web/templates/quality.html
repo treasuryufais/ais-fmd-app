@@ -17,7 +17,7 @@
 <ul class="alertlist">
   {% for issue in issues %}
   <li class="card outline">
-    <p class="alerttitle"><span class="pill {{ issue.pill }}">{{ issue.severity }}</span> <b>{{ issue.title }}</b> <span class="caption">· {{ "{:,}".format(issue.count) }} row(s)</span></p>
+    <p class="alerttitle"><span class="pill {{ issue.pill }}">{{ issue.severity }}</span> <b>{{ issue.title }}</b> <span class="caption">{{ "{:,}".format(issue.count) }} row(s)</span></p>
     {{ issue.detail | prose }}
     {% if issue.shown %}
     {# The rows are fetched the first time the finding is opened. Without JavaScript the link shows them as a page. #}

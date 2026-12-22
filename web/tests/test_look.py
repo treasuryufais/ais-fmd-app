@@ -102,11 +102,39 @@ def test_text_on_glass_can_be_read_over_the_wash(mode):
 def test_blue_acts_and_orange_warns():
     """Two names, so a control can never pick up the warning colour by reaching for "the accent"."""
     assert "--accent" not in CSS, "name it --action (to press) or --attention (to look at)"
-    assert ":focus-visible { outline: 2px solid var(--action);" in RULES
+    assert ":focus-visible { outline: 2px solid var(--ring);" in RULES
+    assert "--ring: var(--action-ink);" in RULES
     assert re.search(r"\.btn\.primary:not\(:disabled\), a\.btn\.primary \{ background: var\(--action\);", RULES)
     # Orange is left on the things that warn, and on one committee's colour in the calendars.
     orange = re.findall(r"([^{}]+)\{[^{}]*var\(--attention\)[^{}]*\}", RULES)
     assert orange and all(re.search(r"error|over|bad|\.c5", selector) for selector in orange), orange
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_the_focus_ring_shows_on_every_surface(mode):
+    """The ring sits outside its control, on whatever is behind: 3 to 1 against all of it."""
+    tokens = _tokens(mode)
+    for ground in ("canvas", "card", "subtle", "wash-blue", "wash-orange", "action-tint"):
+        ratio = _contrast(tokens["action-ink"], tokens[ground])
+        assert ratio >= 3, f"the ring on --{ground} is {ratio:.2f} to 1"
+
+
+def test_every_focus_ring_is_the_one_ring():
+    rings = re.findall(r"([^{}]+)\{[^{}]*outline: [^;]*var\(--(\w[\w-]*)\)[^{}]*\}", RULES)
+    focus = [(selector, token) for selector, token in rings if ":focus" in selector]
+    assert len(focus) >= 5
+    assert all(token == "ring" for _, token in focus), focus
+    # Nothing takes the ring away without a row around it that shows it instead.
+    bare = re.findall(r"([^{}]+)\{[^{}]*outline: (?:none|0)\b[^{}]*\}", RULES)
+    assert [selector.strip() for selector in bare] == [".cm-open"], bare
+    assert ".cm-charge:focus-within, .cm-event:focus-within, .cm-li:focus-within { outline: 2px solid var(--ring);" in RULES
+
+
+def test_nothing_to_press_is_under_the_least_a_pointer_can_hit():
+    assert "summary { min-height: 24px; }" in RULES
+    for selector in (".grid thead th a.sort", ".golink", ".linkbtn"):
+        rule = re.search(re.escape(selector) + r" \{([^{}]*)\}", RULES)
+        assert rule and "min-height: 24px" in rule.group(1), selector
 
 
 # --- Glass, and where it must not be ---------------------------------------------------------

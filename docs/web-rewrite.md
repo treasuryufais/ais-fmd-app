@@ -112,6 +112,8 @@ Everything in `CLAUDE.md` applies. In particular:
 - [ ] Every page in the parity table below is checked by Mason.
 - [ ] The full test suite passes, old and new.
 - [ ] A week of the treasurer and two VPs using the new site on FMD Staging.
+- [ ] The guard in `web/data.py` accepts only FMD Staging and refuses live by name. Letting production
+      read live is a code change made at this step, in its own PR, and not before.
 - [ ] Production secrets on the host, pointing at live. Google OAuth redirect URI for the new domain added to
       the FMD1 project's OAuth client.
 - [ ] Switch the link the officers use. Keep aisfmd.streamlit.app running, read-only if possible, for two weeks.
@@ -799,9 +801,43 @@ transparency): every element's computed style on 20 pages at 1280px and 12 pages
 the preview, with only the differences above left; Home, Reconciliation, My Committee, Events > Plan
 (semester) and Charges looked at, light and dark; the profile menu with Transparency; Dues and Plan at
 phone width. The tests measure every text colour on every ground, including each pane over the wash.
-Not checked: how fast the blur draws on an old or low-powered laptop or phone; Safari and Firefox (only
-the Chromium in the Browser pane); a real phone; a screen reader; the keyboard focus ring on every
-control; a VP's or a member's pages by eye (their tests pass); Inter on a device with no system face.
+Not checked then: see the pass below, which took most of this list.
+
+**The pass after it merged (2026-12-22).** Every page each person can reach was loaded by script and
+measured: 53 addresses as Treasurer (at 1280px and 375px, each in light and dark), 52 as President and
+29 as a VP (at 1280px in light and 375px in dark). For each: the contrast of every piece of text against what is actually behind it (each pane over each
+colour of the wash), text under 11px, anything wider than the screen, anything to press under 24px, and
+what a screen reader is given (one `h1`, headings in order, a label on every field, a name on every
+button and link, charts announced by their label, a skip link; this last on 28 pages as Treasurer and 9
+as a VP). What it found, all fixed:
+
+- Weekend day numbers on the Events calendar were dimmed to 3.6 to 1. They are no longer dimmed.
+- A past event's time and count were 4.0 to 1 in dark. They take the stronger ink.
+- Sort links in table headings, "Open ..." links on Alerts, fold headings and text buttons were 15 to
+  23px tall. All are at least 24px (32px for a fold heading on a phone), and a calendar day's number
+  answers a little past its edge.
+- The focus ring was the action blue, 2.9 to 1 where it crossed the orange of the wash in dark. It is
+  now `--ring`, the stronger step of the same blue: at least 3 to 1 on every ground in both appearances.
+- The Not found and No access pages had no main heading, and Not found showed someone signed in no
+  navigation, only "Sign in". Both have a heading; Not found now finds out who is asking and keeps
+  their navigation (a stranger still sees only the way to sign in).
+- On a phone, the "waiting" card on Needs attention was indented twice, and a period or a row count
+  that wrapped under its heading began with a stray dot (Reconciliation, Data Quality). The dot is gone.
+- In the week view of Events > Plan, a suggested event's details were squeezed into half a column beside
+  its add button and wrapped a word at a time. Only the name steps aside now.
+
+Looked at by eye afterwards: Assistant, Planner, Needs attention, Import & review, Roster, Alerts,
+Events (light and dark), Treasury, Charges and Reconciliation (dark), the profile menu with
+Transparency, a VP's My Transactions, My Plan and week plan; at phone width Home, Transactions, Charges
+(dark), Treasury, Reconciliation, Needs attention, Planner, My Committee, Events, Officer Access, Data
+Quality and the Runbook; the ring on the keyboard's path through the navigation. Both test suites pass.
+
+Not checked, and why: Safari and Firefox, and a real phone (the iPhone simulator on this Mac is not set
+up; only the Chromium in the Browser pane was used); how fast the blur draws on an old or low-powered
+device; a screen reader actually reading a page (the structure it reads was checked, not the reading);
+a member's pages by eye (the sample site has no member to switch to; their tests pass); Inter on a
+device with no system face. Left as it is: tables have header cells but no caption, so a screen reader
+names a table by the heading above it.
 
 ### Planner: what differs from the Streamlit page
 

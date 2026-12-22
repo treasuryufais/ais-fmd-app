@@ -21,7 +21,7 @@
 <ul class="alertlist">
   {% for p in problems %}
   <li class="card outline">
-    <p class="alerttitle"><span class="pill over">out of balance</span> <b>{{ p.account }}</b> <span>· {{ p.period }}</span></p>
+    <p class="alerttitle"><span class="pill over">out of balance</span> <b>{{ p.account }}</b> <span>{{ p.period }}</span></p>
     <p>{{ p.explain }}</p>
     <div class="kpis inset">
       {% for label, value in p.figures %}

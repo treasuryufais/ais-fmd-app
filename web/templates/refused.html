@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ "Not found" if missing else "No access" }}{% endblock %}
-{% block heading %}{% if active and not missing %}<h1>{{ active.title }}</h1>{% endif %}{% endblock %}
+{% block heading %}<h1>{% if active and not missing %}{{ active.title }}{% elif missing %}Not found{% else %}No access{% endif %}</h1>{% endblock %}
 {% block body %}
 <div class="notice warn big" role="alert">
   <p><b>{{ headline }}</b></p>

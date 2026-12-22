@@ -110,6 +110,12 @@ async def _refused(request: Request, refusal: who.Refused):
 
 @app.exception_handler(404)
 async def _not_found(request: Request, _):
+    # No route ran, so nothing has said who is asking. Find out: someone signed in keeps
+    # their navigation and a way back; anyone else is shown only the way to sign in.
+    try:
+        await who.current(request)
+    except (who.SignInNeeded, who.NotServed):
+        pass
     return render.page(
         request, "refused.html",
         {"headline": "There is no page at this address.", "detail": "", "missing": True}, 404,

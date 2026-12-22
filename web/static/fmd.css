@@ -29,6 +29,7 @@
   --history-2: #B7BBC9;
   --history-3: #D8DBE5;
   --action: #0064E0;
+  --ring: var(--action-ink);              /* the focus ring: the action blue at the strength that shows on every surface */
   --action-ink: #004CB3;
   --action-tint: #DCEAFF;
   --wash-blue: #BECCFA;
@@ -154,8 +155,10 @@ body::before {
     radial-gradient(40% 44% at 8% 100%, var(--wash-orange), transparent 72%);
 }
 ::selection { background: var(--action-tint); }
-:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 button, input, select { font: inherit; color: inherit; }
+/* Nothing to press is under 24px tall, the least a pointer can hit reliably. */
+summary { min-height: 24px; }
 
 .icon {
   font-family: "Material Symbols Rounded";
@@ -388,12 +391,12 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   .grid thead:has(a.sort) tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .grid thead:has(a.sort) tr::before { content: "Sort by"; font-size: 12px; color: var(--ink-mute); margin-right: 2px; }
   .grid thead:has(a.sort) th { display: none; }
-  .grid thead:has(a.sort) th:has(a.sort) { display: block; position: static; height: auto; padding: 0; border: 0; background: none; }
+  .grid thead:has(a.sort) th:has(a.sort) { display: block; position: static; height: auto; padding: 0; border: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .grid thead:has(a.sort) th > .icon { display: none; }
-  .grid thead:has(a.sort) a.sort { height: 34px; padding: 0 12px; border-radius: 999px; background: var(--card); box-shadow: inset 0 0 0 1px var(--grid); font-size: 13px; color: var(--ink-soft); }
+  .grid thead:has(a.sort) a.sort { height: 34px; padding: 0 12px; border-radius: 999px; background: var(--glass-thick); box-shadow: inset 0 0 0 1px var(--rim); font-size: 13px; color: var(--ink-soft); }
   .grid thead:has(a.sort) a.sort:hover { text-decoration: none; background: var(--subtle); }
-  .grid thead:has(a.sort) th[aria-sort] a.sort { background: var(--ink); color: var(--on-ink); box-shadow: none; }
-  .grid thead:has(a.sort) th[aria-sort] a.sort .icon { color: var(--on-ink); }
+  .grid thead:has(a.sort) th[aria-sort] a.sort { background: var(--action); color: #fff; box-shadow: none; }
+  .grid thead:has(a.sort) th[aria-sort] a.sort .icon { color: #fff; }
   .grid tbody tr { background: var(--card); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--grid); padding: 8px 12px; margin-bottom: 10px; }
   .grid td, .grid td.num, .grid td.center {
     display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: center;
@@ -413,7 +416,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .card h2 { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.45; }
 .legend { display: flex; flex-wrap: wrap; gap: 16px; margin: 14px 0 10px; font-size: 12px; color: var(--ink-soft); }
 .legend i { display: inline-block; width: 16px; height: 8px; border-radius: 3px; margin-right: 6px; vertical-align: 0; }
-.linkbtn { border: 0; background: none; color: var(--ink-soft); cursor: pointer; font-size: 13px; text-decoration: underline; text-underline-offset: 2px; }
+.linkbtn { min-height: 24px; border: 0; background: none; color: var(--ink-soft); cursor: pointer; font-size: 13px; text-decoration: underline; text-underline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* --- Home: cards, metrics, pills, charts ------------------------------------------------ */
@@ -539,7 +542,7 @@ progress::-moz-progress-bar { background: var(--action); border-radius: 999px; }
 
 /* --- Sorted tables (web/tables.py) ----------------------------------------------------- */
 
-.grid thead th a.sort { display: inline-flex; align-items: center; gap: 2px; color: inherit; text-decoration: none; cursor: pointer; }
+.grid thead th a.sort { display: inline-flex; align-items: center; gap: 2px; min-height: 24px; color: inherit; text-decoration: none; cursor: pointer; }
 .grid thead th a.sort:hover { color: var(--ink); text-decoration: underline; }
 .grid thead th a.sort .icon { font-size: 14px; margin: 0; color: var(--ink); }
 .grid thead th[aria-sort] { color: var(--ink); font-weight: 500; }
@@ -655,7 +658,7 @@ progress.neutral::-moz-progress-bar { background: var(--ink); }
 .alertlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .card.outline { box-shadow: inset 0 0 0 1px var(--rim); background: var(--glass-thin); padding: 16px 20px; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .alerttitle { margin: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.golink { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink); text-decoration: none; }
+.golink { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; font-size: 14px; color: var(--ink); text-decoration: none; }
 .golink:hover { text-decoration: underline; }
 .golink .icon { font-size: 18px; }
 .bullets { margin: 0 0 18px; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
@@ -784,7 +787,7 @@ label.pick input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: 
 label.pick span { display: inline-flex; align-items: center; min-height: 34px; padding: 4px 14px; border-radius: 999px; font-size: 14px; font-weight: 600;
   box-shadow: inset 0 0 0 1px var(--grid); background: var(--card); }
 label.pick input:checked + span { box-shadow: none; }
-label.pick input:focus-visible + span { outline: 2px solid var(--action); outline-offset: 2px; }
+label.pick input:focus-visible + span { outline: 2px solid var(--ring); outline-offset: 2px; }
 .together { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding-bottom: 12px; margin-bottom: 12px; box-shadow: inset 0 -1px 0 var(--grid); }
 .together[hidden] { display: none; }
 .together p { margin: 0; flex: 1 1 280px; }
@@ -1063,7 +1066,7 @@ table.plansheet td.act, table.fillsheet td.act { text-align: center; width: 1%; 
 .planinputs .card > .caption { margin: 0; }
 .sliderfield > label { font-size: 13.5px; font-weight: 500; color: var(--ink-soft); line-height: 21.6px; }
 .sliderrow { display: flex; align-items: center; gap: 12px; }
-.sliderrow input[type=range] { flex: 1 1 auto; min-width: 0; accent-color: var(--action); height: 28px; }
+.sliderrow input[type=range] { flex: 1 1 auto; min-width: 0; accent-color: var(--action); height: 32px; }
 .sliderrow input[type=number] { flex: 0 0 104px; width: 104px; }
 .sliderrow .unit { color: var(--ink-mute); font-size: 14px; }
 .ownfold { margin: 0; }
@@ -1116,7 +1119,6 @@ table.planlines tr.sum th, table.planlines tr.sum td { font-weight: 700; }
 .cal-day.empty { min-height: 72px; }
 
 .cal-day.we .cal-ev:not(.note) { background: var(--card); }
-.cal-day.we.empty { border-color: transparent; opacity: .7; }
 .cal-day.out { min-height: 72px; opacity: .45; }
 .cal-day.today { outline: 2px solid var(--action); }
 .cal-num { font-size: 12px; color: var(--ink-soft); font-weight: 600; }
@@ -1125,7 +1127,7 @@ table.planlines tr.sum th, table.planlines tr.sum td { font-weight: 700; }
 .cal-ev { display: block; font-size: 12px; line-height: 1.2; padding: 3px 6px; border-radius: 6px; background: var(--subtle); border-left: 3px solid var(--pc);
   color: var(--ink); text-decoration: none; overflow: hidden; min-width: 0; transition: background .12s ease; }
 .cal-ev:hover { background: var(--grid); }
-.cal-ev:focus-visible { outline: 2px solid var(--action); outline-offset: 1px; }
+.cal-ev:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .cal-ev > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-weight: 600; }
 .cal-meta { display: block; color: var(--ink-mute); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cal-ev .spent { color: var(--ink); font-weight: 600; }
@@ -1133,6 +1135,7 @@ table.planlines tr.sum th, table.planlines tr.sum td { font-weight: 700; }
 .cal-ev.note > b { font-weight: 500; -webkit-line-clamp: 1; }
 .cal-ev.note .cal-meta { display: none; }
 .cal-ev.past { opacity: .82; }
+.cal-ev.past .cal-meta { color: var(--ink-soft); }       /* dimmed with its event, it still has to be read */
 .agenda { display: none; margin-top: 10px; }
 .agenda-day { display: flex; gap: 12px; padding: 10px 12px; background: var(--card); border-radius: 12px; box-shadow: none; margin-bottom: 8px; }
 .agenda-day.today { outline: 2px solid var(--action); }
@@ -1247,7 +1250,7 @@ a.btn:has(.icon), .btn:has(.icon) { gap: 0; }
 .cm-charge.hl, .cm-event.hl { outline: 2px solid var(--ink-soft); outline-offset: 1px; }
 .cm-charge.sel.hl { outline-color: var(--action); }
 .cm-charge.dragging { opacity: .6; }
-.cm-charge:focus-within, .cm-event:focus-within, .cm-li:focus-within { outline: 2px solid var(--action); outline-offset: 1px; }
+.cm-charge:focus-within, .cm-event:focus-within, .cm-li:focus-within { outline: 2px solid var(--ring); outline-offset: 1px; }
 .cm-top { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
 .cm-top b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-top > a, .cm-top > b { min-width: 0; }
@@ -1271,7 +1274,7 @@ a.btn:has(.icon), .btn:has(.icon) { gap: 0; }
 .cm-ok { visibility: hidden; }
 .cm-ok:hover, .cm-weekok:hover { background: var(--positive); color: var(--card); }
 .cm-charge:hover .cm-ok, .cm-charge:focus-within .cm-ok, .cm-li .cm-ok { visibility: visible; }
-.cm-ok:focus-visible, .cm-weekok:focus-visible { outline: 2px solid var(--action); outline-offset: 1px; }
+.cm-ok:focus-visible, .cm-weekok:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 @media (hover: none) { .cm-ok { visibility: visible; } }
 @media (max-width: 1023px) {
   .cm-ok { visibility: visible; }
@@ -1376,6 +1379,9 @@ dialog.chargepanel { width: min(640px, 94vw); }
 .pc-day.today { outline: 2px solid var(--action); }
 .pc-day.drop { outline: 2px dashed var(--action); background: var(--action-tint); }
 .pc-editable .pc-day:not(.out):has(.pc-add) { cursor: copy; }
+/* A day's number is small; what answers a press reaches a little past it. */
+a.pc-num { position: relative; }
+a.pc-num::after { content: ""; position: absolute; inset: -3px -2px; }
 .pc-num { font-size: 12px; color: var(--ink-soft); font-weight: 600; text-decoration: none; align-self: flex-start; min-width: 20px; border-radius: 6px; }
 a.pc-num:hover { text-decoration: underline; }
 .pc-day.today .pc-num, .cal-day.today .cal-num, a.pc-num:hover { color: var(--action-ink); }
@@ -1397,8 +1403,8 @@ a.pc-num:hover { text-decoration: underline; }
 .pc-chip.is-club { color: var(--ink-soft); font-size: 11.5px; cursor: default; }
 .pc-chip.is-club b { font-weight: 500; }
 .pc-chip.dragging { opacity: .35; }
-.pc-open:focus-visible, .pc-pick:focus-visible, .pc-add:focus-visible { outline: 2px solid var(--action); outline-offset: 1px; }
-.pc-chip:has(.pc-open:focus-visible) { outline: 2px solid var(--action); outline-offset: -2px; }
+.pc-open:focus-visible, .pc-pick:focus-visible, .pc-add:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.pc-chip:has(.pc-open:focus-visible) { outline: 2px solid var(--ring); outline-offset: -2px; }
 .pc-pickform { position: absolute; top: 2px; right: 2px; margin: 0; z-index: 1; }
 .pc-pick {
   width: 24px; height: 24px; border-radius: 12px; padding: 0; border: 1.5px solid var(--action);
@@ -1444,7 +1450,9 @@ a.pc-num:hover { text-decoration: underline; }
 .span-week .pc-day { min-height: 300px; padding: 8px; gap: 6px; }
 .span-week .pc-day.empty, .span-week .pc-day.out { min-height: 300px; }
 .span-week .pc-grid .pc-chip { padding: 6px 8px; font-size: 13px; }
-.span-week .pc-grid .pc-chip.is-suggested, .span-week .pc-grid .pc-chip.is-suggested_over_budget { padding-right: 30px; }
+/* A week's columns are narrow: only the name steps aside for the add button, the details below take the full width. */
+.span-week .pc-grid .pc-chip.is-suggested, .span-week .pc-grid .pc-chip.is-suggested_over_budget { padding-right: 8px; }
+.span-week .pc-grid .pc-chip.is-suggested b, .span-week .pc-grid .pc-chip.is-suggested_over_budget b { padding-right: 20px; min-height: 16px; }
 .span-week .pc-grid .pc-chip b { -webkit-line-clamp: 4; line-clamp: 4; }
 .span-week .pc-grid .pc-meta { white-space: normal; font-size: 12px; }
 .span-week .pc-more, .pc-agenda .pc-more { display: block; }
@@ -1465,7 +1473,7 @@ a.pc-num:hover { text-decoration: underline; }
 .gamerow { border: 0; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: minmax(132px, 1.2fr) minmax(0, 1.2fr) minmax(84px, .8fr); gap: 8px; min-width: 0; }
 .gamerow:not(:first-of-type) .field > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .plantoggles { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 12px; }
-.switch { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); text-decoration: none; min-height: 28px; }
+.switch { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); text-decoration: none; min-height: 32px; }
 .switch i { width: 34px; height: 20px; border-radius: 10px; background: var(--edge); position: relative; flex: none; transition: background .12s ease; }
 .switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--card); transition: transform .12s ease; }
 
@@ -1594,8 +1602,6 @@ dialog.planeditor { width: min(620px, 94vw); }
   .grid tbody tr:hover td { background: none; }
   .grid tfoot tr { background: var(--glass-thick); box-shadow: inset 0 0 0 1px var(--rim); border-radius: 18px; }
   .grid tfoot th, .grid tfoot td { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .grid thead:has(a.sort) a.sort { background: var(--glass-thick); box-shadow: inset 0 0 0 1px var(--rim); }
-  .grid thead:has(a.sort) th[aria-sort] a.sort { background: var(--action); color: #fff; box-shadow: none; }
-  .grid thead:has(a.sort) th[aria-sort] a.sort .icon { color: #fff; }
-  .grid thead:has(a.sort) th:has(a.sort) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  summary { min-height: 32px; align-content: center; }       /* a finger needs more than a pointer */
+  .card.waiting { padding: 12px 0; }       /* its three counts carry their own side padding */
 }
