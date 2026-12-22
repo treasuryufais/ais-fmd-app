@@ -1287,6 +1287,7 @@ a.pc-num:hover { color: var(--accent-dim); text-decoration: underline; }
 .yourplan { margin-top: 28px; }
 .yourplan header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .yourplan .sectionhead { margin: 0; }
+.yourplan header .btn { white-space: nowrap; flex: none; }
 .plantable .mute { color: var(--ink-mute); font-weight: 400; }
 .plantable tr.sum th, .plantable tr.sum td { font-weight: 700; }
 .plantable td.acts { text-align: right; }
@@ -1296,7 +1297,7 @@ a.pc-num:hover { color: var(--accent-dim); text-decoration: underline; }
 .plangames .grid { margin-bottom: 8px; }
 .plangames > form.inline { margin: 0 16px 14px; }
 .plangames > form.gameform { margin: 0 16px 14px; }
-.gamerow { border: 0; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(0, .9fr); gap: 8px; min-width: 0; }
+.gamerow { border: 0; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: minmax(132px, 1.2fr) minmax(0, 1.2fr) minmax(84px, .8fr); gap: 8px; min-width: 0; }
 .gamerow:not(:first-of-type) .field > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .plantoggles { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 12px; }
 .switch { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); text-decoration: none; min-height: 28px; }

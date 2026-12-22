@@ -1,0 +1,383 @@
+{% extends "base.html" %}
+{% block title %}Plan{% endblock %}
+{% block heading %}
+<h1>Plan</h1>
+<p class="lede">{% if scope.scoped and plan_title %}Plan {{ plan_title }}'s events from what the committee did before.{% else %}Plan a committee's events from what it did before. Suggestions stay dashed until added.{% endif %}</p>
+{% if scope.read_only %}<p class="viewonly"><span class="pill muted">View only</span></p>{% endif %}
+{% endblock %}
+
+{# One event on the month: planned (solid), suggested (dashed) or already on the club calendar (grey). #}
+{% macro chip(c) %}
+<div class="pc-chip is-{{ c.state }}{% if c.committee is not none %} cc c{{ c.committee }}{% endif %}" data-id="{{ c.id }}" data-state="{{ c.state }}" title="{{ c.tip }}"{% if c.draggable %} draggable="true"{% endif %}>
+  {% if c.href %}<a class="pc-open" href="{{ c.href }}" data-opens-panel draggable="false" aria-label="{{ c.says }}"><b>{{ c.title }}</b></a>
+  {% else %}<b>{{ c.title }}</b><span class="sr"> (on the club calendar, read only)</span>{% endif %}
+  <span class="pc-meta">{% if c.warn %}<span class="pc-dot" aria-hidden="true"></span>{% endif %}{{ c.meta }}</span>
+  {% if c.pick %}
+  <form method="post" action="/events/plan/pick" class="pc-pickform">
+    <input type="hidden" name="back" value="{{ here }}"><input type="hidden" name="key" value="{{ c.key }}">
+    <button type="submit" class="pc-pick" title="Add to plan" aria-label="Add {{ c.title }} to the plan">+</button>
+  </form>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{# A form that adds or skips the suggestions it names. #}
+{% macro act(action, keys, label, primary=false) %}
+<form method="post" action="/events/plan/{{ action }}" class="inline">
+  <input type="hidden" name="back" value="{{ here }}">{% for k in keys %}<input type="hidden" name="key" value="{{ k }}">{% endfor %}
+  <button class="btn small{% if primary %} primary{% endif %}" type="submit">{{ label }}</button>
+</form>
+{% endmacro %}
+
+{# One kind of event: its dates, how sure the page is, Add and Skip, and the figures underneath. #}
+{% macro card(c) %}
+<article class="sg-card{% if c.over %} over{% endif %}">
+  <header><b>{{ c.kind }}{% if not c.single %} · {{ c.count }} this semester{% endif %}</b><span class="pill {{ 'ontrack' if c.fits else 'over' }}">{{ "fits" if c.fits else "over budget" }}</span></header>
+  <div class="sg-dates">{% for d in c.dates %}<span>{{ d }}</span>{% endfor %}</div>
+  <p class="sg-line">{{ c.happens }}</p>
+  <p class="sg-line">{{ c.cost }}</p>
+  {% if c.check %}<p class="sg-line"><span class="pill warn">Check this</span> {{ c.check }}</p>{% endif %}
+  {% if c.about %}<p class="caption small">{{ c.about }}</p>{% else %}<p class="sg-line"><span class="pc-dot" aria-hidden="true"></span>No cost yet — left out of the totals</p>{% endif %}
+  {% if scope.can_edit %}
+  <div class="actrow">
+    {% if c.single %}{{ act("pick", c.ids, "Add", true) }}{{ act("skip", c.ids, "Skip") }}
+    {% else %}{% if c.add_all %}{{ act("pick", c.ids, "Add all " ~ c.count) }}{% endif %}{{ act("skip", c.ids, "Skip all " ~ c.count) }}{% endif %}
+  </div>
+  {% endif %}
+  {% if c.explain %}
+  <form method="post" action="/events/plan/explain" class="inline" hx-post="/events/plan/explain" hx-target="#why-{{ c.lead }}" hx-select="#why-{{ c.lead }}" hx-swap="outerHTML" hx-indicator="#why-{{ c.lead }}">
+    <input type="hidden" name="back" value="{{ here }}"><input type="hidden" name="key" value="{{ c.lead }}">
+    <button class="sg-why" type="submit"><span class="icon" aria-hidden="true">help</span>Explain this</button>
+  </form>
+  {% endif %}
+  <p class="caption small sg-said" id="why-{{ c.lead }}" role="status">{{ explained.get(c.lead, "") }}</p>
+  <details class="sg-fold"{% if c.fold_open or c.over %} open{% endif %}>
+    <summary>{{ c.fold }}</summary>
+    {% for i in c.instances %}
+    <div class="sg-date" id="sg-{{ i.key }}">
+      <p class="sg-when"><b>{{ i.head }}</b>{{ i.where }}</p>
+      <p class="caption small">{{ i.reason }}</p>
+      <form method="post" action="/events/plan/tune" class="sg-tune">
+        <input type="hidden" name="back" value="{{ here }}"><input type="hidden" name="key" value="{{ i.key }}">
+        <label class="field"><span>People</span><input class="control" type="number" name="people" min="0" max="5000" step="1" inputmode="numeric" value="{{ i.people }}"{% if not scope.can_edit %} disabled{% endif %}></label>
+        <label class="field"><span>$ per person</span><input class="control" type="number" name="head" min="0" max="1000" step="0.01" inputmode="decimal" value="{{ i.per_head }}"{% if not scope.can_edit %} disabled{% endif %}></label>
+        <label class="field"><span>Fixed $</span><input class="control" type="number" name="fixed" min="0" max="50000" step="0.01" inputmode="decimal" value="{{ i.fixed }}"{% if not scope.can_edit %} disabled{% endif %}></label>
+        {% if scope.can_edit %}<button class="btn small" type="submit" aria-label="Update the figures for {{ i.title }}, {{ i.head }}">Update</button>{% endif %}
+      </form>
+      <p class="sg-about"><b>{{ i.about }}</b></p>
+      {% if scope.can_edit and not c.single %}<div class="actrow">{{ act("pick", [i.key], "Add") }}{{ act("skip", [i.key], "Skip") }}</div>{% endif %}
+    </div>
+    {% endfor %}
+  </details>
+  {% if c.evidence %}
+  <details class="sg-fold"{% if c.over %} open{% endif %}>
+    <summary>Evidence</summary>
+    <ul class="sg-evidence">{% for line in c.evidence %}<li>{{ line }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</article>
+{% endmacro %}
+
+{% macro picker() %}
+<form class="filters planpick" method="get" action="/events/plan">
+  <label class="field"><span>Semester to plan</span>
+    <select class="control" name="semester" onchange="this.form.submit()">{% for s in semesters %}<option value="{{ s }}" {% if s == semester %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+  </label>
+  {% if committees %}
+  <label class="field"><span>Committee</span>
+    <select class="control" name="committee" onchange="this.form.submit()">{% for c in committees %}<option value="{{ c.id }}" {% if c.id == asked.committee %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
+  </label>
+  {% endif %}
+  <noscript><button class="btn" type="submit">Show</button></noscript>
+</form>
+{% endmacro %}
+
+{% block body %}
+{% if state == "unassigned" %}
+<div class="empty"><p><b>No committee assigned to your account</b></p><p>Ask the treasurer to add your email under Officer Access.</p></div>
+{% elif state == "cannot-save" %}
+<div class="empty"><p><b>Event plans can't be saved on this site yet</b></p><p>The treasurer needs to finish setting it up.</p></div>
+{% elif state == "no-window" %}
+{{ picker() }}
+<div class="empty"><p><b>Can't tell the dates of this semester</b></p><p>Ask the treasurer to add {{ semester }} under Treasury.</p></div>
+{% else %}
+{% set top = v.top %}{% set cal = v.cal %}{% set side = v.side %}{% set mine = v.plan %}
+
+{{ picker() }}
+
+{# --- One sentence, one bar ---------------------------------------------------------------- #}
+<section class="card planfit">
+  <h2>{{ top.lead }}</h2>
+  {% if top.bar %}
+  <div class="planbar">
+    <div class="planbar-label" style="left:{{ top.bar.tick }}%;transform:translateX({{ top.bar.shift }})">{{ top.bar.tick_label }}</div>
+    <div class="planbar-track" role="img" aria-label="{{ top.bar.says }}">
+      {% for s in top.bar.segments %}<div class="seg {{ s.kind }}" style="width:{{ s.width }}%">{% if s.fits %}<i aria-hidden="true" style="width:{{ s.fits }}%"></i>{% endif %}<span>{{ s.text }}</span></div>{% endfor %}
+    </div>
+    <div class="planbar-tick" aria-hidden="true" style="left:{{ top.bar.tick }}%"></div>
+  </div>
+  {% if top.bar.over %}<p class="planbar-over">{{ top.bar.over }} Move or skip something, or raise the budget.</p>{% endif %}
+  <p class="caption small">{{ top.bar.figures }}</p>
+  {% endif %}
+  {% if top.notes %}<p class="plannote"><span class="pc-dot" aria-hidden="true"></span>{{ top.notes }}</p>{% endif %}
+  <details class="planset" id="budget"{% if top.settings_open %} open{% endif %}>
+    <summary>Budget settings</summary>
+    {% if top.budget_set %}<p class="caption small">{{ top.budget_set }}</p>
+    {% else %}
+    <form method="get" action="/events/plan" class="planset-row">
+      {% if asked.semester %}<input type="hidden" name="semester" value="{{ asked.semester }}">{% endif %}
+      {% if asked.committee is not none %}<input type="hidden" name="committee" value="{{ asked.committee }}">{% endif %}
+      {% if asked.month %}<input type="hidden" name="month" value="{{ asked.month[0] }}-{{ '%02d' % asked.month[1] }}">{% endif %}
+      {% if asked.one_offs %}<input type="hidden" name="one_offs" value="1">{% endif %}{% if asked.free %}<input type="hidden" name="free" value="1">{% endif %}
+      <label class="field"><span>Budget to plan against (not saved)</span>
+        <input class="control" type="number" name="budget" min="0" max="1000000" step="0.01" inputmode="decimal" value="{{ top.assumed }}" title="Just for planning here. It isn't saved as a budget."></label>
+      <button class="btn small" type="submit">Use this figure</button>
+    </form>
+    <p class="caption small">Just for planning here. It isn't saved as a budget.</p>
+    {% endif %}
+    <form method="post" action="/events/plan/share" class="planset-row">
+      <input type="hidden" name="back" value="{{ closed }}">
+      <label class="field"><span>Share of budget for planned events</span>
+        <span class="sliderrow"><input type="range" name="share" min="0" max="100" step="5" value="{{ top.share }}"{% if not scope.can_edit %} disabled{% endif %} title="The rest is left as wiggle room for charges nobody planned." oninput="this.nextElementSibling.value = this.value + '%'"><output>{{ top.share }}%</output></span></label>
+      {% if scope.can_edit %}<button class="btn small" type="submit">Save share</button>{% endif %}
+    </form>
+    <p class="caption small">{{ top.share_says }}. The rest is left as wiggle room for charges nobody planned.</p>
+  </details>
+</section>
+
+<nav class="segs planviews" aria-label="Show">{% for w in v.views %}<a href="{{ w.href }}" {% if w.on %}aria-current="page"{% endif %}>{{ w.label }}</a>{% endfor %}</nav>
+
+<div class="planlayout" data-view="{{ asked.view }}">
+
+{# --- The calendar and the plan -------------------------------------------------------------- #}
+<div class="plancol" id="calendar">
+  {% if scope.can_edit %}
+  <div class="tipbar">
+    <p class="caption small" id="plantip">Drag to move · click to edit · + to add · Alt+arrows move with the keyboard <button type="button" class="linkbtn" data-hides-tip hidden>Hide tip</button></p>
+    <form method="post" action="/events/plan/undo" class="inline">
+      <input type="hidden" name="back" value="{{ closed }}">
+      <button class="btn small" type="submit"{% if not undo %} disabled title="Nothing to undo yet."{% else %} title="Undo: {{ undo }}"{% endif %}><span class="icon" aria-hidden="true">undo</span>Undo last change</button>
+    </form>
+  </div>
+  {% endif %}
+  <div class="legend planlegend">
+    <span><i class="l-planned"></i>Planned</span><span><i class="l-suggested"></i>Suggested, not planned yet</span><span><i class="l-over"></i>Over budget</span><span><i class="l-club"></i>Club calendar</span><span><i class="l-dot"></i>No cost yet</span>
+  </div>
+  <div class="monthnav">
+    {% if cal.earlier %}<a class="btn step" href="{{ cal.earlier }}" title="Previous month" aria-label="Previous month"><span class="icon" aria-hidden="true">chevron_left</span></a>
+    {% else %}<span class="btn step off" aria-hidden="true"><span class="icon">chevron_left</span></span>{% endif %}
+    <h2 class="monthname" aria-live="polite">{{ cal.name }}</h2>
+    <a class="btn small" href="{{ cal.today }}">Today</a>
+    {% if cal.later %}<a class="btn step" href="{{ cal.later }}" title="Next month" aria-label="Next month"><span class="icon" aria-hidden="true">chevron_right</span></a>
+    {% else %}<span class="btn step off" aria-hidden="true"><span class="icon">chevron_right</span></span>{% endif %}
+  </div>
+  <div class="pc-wrap{% if cal.editable %} pc-editable{% endif %}" role="group" aria-label="{{ cal.says }}" data-low="{{ cal.low }}" data-high="{{ cal.high }}">
+    <div class="pc-grid">
+      {% for name in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun") %}<div class="pc-dow" aria-hidden="true">{{ name }}</div>{% endfor %}
+      {% for week in cal.weeks %}{% for d in week %}
+      <div class="pc-day{% if not d.inside %} out{% endif %}{% if d.today %} today{% endif %}{% if d.weekend %} we{% endif %}{% if d.empty %} empty{% endif %}" data-date="{{ d.date }}"{% if d.inside %} role="group" aria-label="{{ d.name }}"{% else %} aria-hidden="true"{% endif %}>
+        {% if d.inside %}{% if d.add %}<a class="pc-num pc-add" href="{{ d.add }}" data-opens-panel draggable="false" title="Add an event on this day" aria-label="{{ d.number }}. Add an event on {{ d.name }}">{{ d.number }}</a>{% else %}<span class="pc-num">{{ d.number }}</span>{% endif %}{% endif %}
+        {% for c in d.chips %}{{ chip(c) }}{% endfor %}
+      </div>
+      {% endfor %}{% endfor %}
+    </div>
+    <div class="pc-agenda">
+      {% for d in cal.agenda %}
+      <div class="pc-agenda-day{% if d.today %} today{% endif %}" data-date="{{ d.date }}" role="group" aria-label="{{ d.name }}">
+        <div class="pc-agenda-date" aria-hidden="true"><span>{{ d.dow }}</span><b>{{ d.number }}</b></div>
+        <div class="pc-agenda-items">{% for c in d.chips %}{{ chip(c) }}{% endfor %}</div>
+      </div>
+      {% else %}<p class="pc-agenda-empty">Nothing on this month.</p>
+      {% endfor %}
+    </div>
+  </div>
+  <p class="caption small">Solid: your plan. Dashed: suggestions, not planned yet (+ adds one). Plain grey: already on the club calendar. {% if scope.can_edit %}Click a day's number to add an event.{% else %}Only the committee's VP and the treasurer edit the plan.{% endif %}</p>
+
+  <section class="yourplan" id="yourplan">
+    <header>
+      <h2 class="sectionhead small">Your plan · {{ mine.count }}, {{ mine.total }}</h2>
+      {% if mine.new %}<a class="btn small" href="{{ mine.new }}" data-opens-panel><span class="icon" aria-hidden="true">add</span>Add event</a>{% endif %}
+    </header>
+    {% if mine.missing %}<p class="plannote"><span class="pc-dot" aria-hidden="true"></span>{{ mine.missing }}</p>{% endif %}
+    {% if not mine.rows %}<p class="caption">Nothing planned for {{ semester }} yet. Add from the suggestions, or add an event by hand.</p>
+    {% else %}
+    <div class="grid plain plantable">
+      <table>
+        <thead><tr><th scope="col">Event</th><th scope="col">Date</th><th scope="col" class="num">People</th><th scope="col" class="num">Cost</th><th scope="col"><span class="sr">Open</span></th></tr></thead>
+        <tbody>
+          {% for r in mine.rows %}
+          <tr>
+            <td data-label="Event"><span><b>{{ r.title }}</b>{% if r.suggested %} <span class="mute">· from suggestions</span>{% endif %}</span></td>
+            <td data-label="Date">{{ r.day }}</td>
+            <td data-label="People" class="num">{{ r.people or "—" }}</td>
+            <td data-label="Cost" class="num">{% if r.cost %}{{ r.cost }}{% else %}<span><span class="pc-dot" aria-hidden="true"></span>No cost yet</span>{% endif %}</td>
+            <td data-label="" class="acts"><a class="btn small" href="{{ r.href }}" data-opens-panel aria-label="{{ 'Edit' if scope.can_edit else 'View' }} {{ r.title }}">{{ "Edit" if scope.can_edit else "View" }}</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot><tr class="sum"><th scope="row">Total</th><td></td><td class="num">{% if mine.people %}~{{ mine.people }} people{% endif %}</td><td class="num">{{ mine.total }}</td><td></td></tr></tfoot>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+{# --- The suggestions ------------------------------------------------------------------------ #}
+<div class="plancol planside" id="suggestions">
+  <details class="payfold plangames" id="games"{% if side.games.open %} open{% endif %}>
+    <summary>{{ side.games.label }}</summary>
+    {% if not side.games.football %}<p class="caption small">No football in this semester, so no tailgates or watch parties are suggested.</p>
+    {% else %}
+    {% if not side.games.rows %}<p class="caption small">{{ side.games.none }}</p>
+    {% else %}
+    <div class="grid plain gametable">
+      <table>
+        <thead><tr><th scope="col">Date</th><th scope="col">Opponent</th><th scope="col">Where</th></tr></thead>
+        <tbody>{% for g in side.games.rows %}<tr><td data-label="Date">{{ g.day }}</td><td data-label="Opponent">{{ g.opponent }}</td><td data-label="Where">{{ g.where }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    <p class="caption small">{{ side.games.caption }}</p>
+    {% endif %}
+    {% if side.games.can_edit %}
+    <form method="post" action="/events/plan/games/fetch" class="inline">
+      <input type="hidden" name="back" value="{{ closed }}">
+      <button class="btn small" type="submit" title="One AI call that searches the web for the Gators football schedule. Replaces this list.">Fetch with AI</button>
+    </form>
+    <form method="post" action="/events/plan/games" class="gameform">
+      <input type="hidden" name="back" value="{{ closed }}">
+      <p class="caption small">Fix or add games. Leave the date empty when it isn't announced yet; clear an opponent to take a game off.</p>
+      {% for g in side.games.rows %}
+      <fieldset class="gamerow"><legend class="sr">Game {{ loop.index }}</legend>
+        <label class="field"><span>Date</span><input class="control" type="date" name="date" min="{{ cal.low }}" max="{{ cal.high }}" value="{{ g.date }}"></label>
+        <label class="field"><span>Opponent</span><input class="control" type="text" name="opponent" maxlength="60" value="{{ g.opponent }}"></label>
+        <label class="field"><span>Where</span><select class="control" name="venue">{% for o in ("home", "away", "neutral") %}<option value="{{ o }}" {% if o == g.venue %}selected{% endif %}>{{ o }}</option>{% endfor %}</select></label>
+      </fieldset>
+      {% endfor %}
+      {% for n in side.games.blank %}
+      <fieldset class="gamerow"><legend class="sr">A new game</legend>
+        <label class="field"><span>Date</span><input class="control" type="date" name="date" min="{{ cal.low }}" max="{{ cal.high }}" value=""></label>
+        <label class="field"><span>Opponent</span><input class="control" type="text" name="opponent" maxlength="60" value="" placeholder="A new game"></label>
+        <label class="field"><span>Where</span><select class="control" name="venue"><option value="home" selected>home</option><option value="away">away</option><option value="neutral">neutral</option></select></label>
+      </fieldset>
+      {% endfor %}
+      <button class="btn small" type="submit">Save games</button>
+    </form>
+    {% endif %}
+    {% endif %}
+  </details>
+
+  <h2 class="sectionhead small">Suggestions · {{ side.count }}</h2>
+  <p class="caption small">{{ side.lede }}</p>
+  <p class="plantoggles">
+    <a class="switch" role="switch" aria-checked="{{ 'true' if side.one_offs.on else 'false' }}" href="{{ side.one_offs.href }}" title="Things the committee did only once. Off by default."><i aria-hidden="true"></i>Show one-off ideas</a>
+    {% if side.free %}<a class="switch" role="switch" aria-checked="{{ 'true' if side.free.on else 'false' }}" href="{{ side.free.href }}" title="Things with no spending ever recorded, like a game outing. Off by default."><i aria-hidden="true"></i>Show free outings ({{ side.free.count }})</a>{% endif %}
+  </p>
+  {% if side.ideas %}
+  <details class="payfold planideas">
+    <summary>From your idea list ({{ side.ideas | length }})</summary>
+    <p class="caption small">No cost yet — set one when you add it.</p>
+    <ul class="idealist">{% for i in side.ideas %}<li>{% if scope.can_edit %}<a class="btn small" href="{{ i.href }}" data-opens-panel>Plan: {{ i.idea }}</a>{% else %}{{ i.idea }}{% endif %}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+  {% if scope.can_edit %}
+  <div class="actrow planbulk">
+    {% if side.bulk.count %}<a class="btn small primary" href="{{ side.bulk.href }}">Add all that fit ({{ side.bulk.count }} · {{ side.bulk.total }})</a>
+    {% else %}<span class="btn small off" aria-disabled="true">Add all that fit (0 · {{ side.bulk.total }})</span>{% endif %}
+    {% if side.skipped %}
+    <form method="post" action="/events/plan/restore" class="inline"><input type="hidden" name="back" value="{{ closed }}"><button class="btn small" type="submit">Restore skipped ({{ side.skipped }})</button></form>
+    {% else %}<span class="btn small off" aria-disabled="true">Restore skipped (0)</span>{% endif %}
+  </div>
+  {% if side.bulk.asking %}
+  <div class="notice warn bulkask" role="alertdialog" aria-label="Add all that fit">
+    <p>{{ side.bulk.question }}</p>
+    <div class="actrow">
+      <form method="post" action="/events/plan/pick" class="inline">
+        <input type="hidden" name="back" value="{{ closed }}"><input type="hidden" name="bulk" value="1">{% for k in side.bulk.ids %}<input type="hidden" name="key" value="{{ k }}">{% endfor %}
+        <button class="btn small primary" type="submit" autofocus>Yes, add them</button>
+      </form>
+      <a class="btn small" href="{{ closed }}#suggestions">Not now</a>
+    </div>
+  </div>
+  {% endif %}
+  {% endif %}
+
+  <nav class="tabs plantiers" aria-label="How often it has happened">{% for t in side.tiers %}<a href="{{ t.href }}" {% if t.on %}aria-current="page"{% endif %}>{{ t.label }}{% if t.count %} <small>{{ t.count }}</small>{% endif %}</a>{% endfor %}</nav>
+  {% if not side.any %}<p class="caption small">Nothing here.</p>
+  {% else %}
+  <p class="caption small">{{ side.tier_says }}</p>
+  {% for c in side.fit %}{{ card(c) }}{% endfor %}
+  {% if side.over %}
+  <details class="payfold planover">
+    <summary>Over the budget ({{ side.over | length }})</summary>
+    {% for c in side.over %}{{ card(c) }}{% endfor %}
+  </details>
+  {% endif %}
+  {% endif %}
+</div>
+</div>
+
+{% if scope.can_edit %}
+<form method="post" action="/events/plan/move" id="moveform" hidden>
+  <input type="hidden" name="back" value="{{ closed }}"><input type="hidden" name="id" value=""><input type="hidden" name="date" value="">
+</form>
+{% endif %}
+
+{# --- The editor: one form for a planned event, a suggestion, or a new event ----------------- #}
+{% if v.editor %}{% set e = v.editor %}
+<dialog id="planeditor" class="eventpanel planeditor" open data-closed="{{ closed }}" data-ref="{{ e.ref }}" aria-labelledby="planeditor-title">
+  <div class="eventpanel-head"><h2 id="planeditor-title">{{ e.heading }}</h2><a class="btn small" href="{{ closed }}" data-closes>Close</a></div>
+  {% if e.missing %}<p class="caption">This event is no longer in the plan.</p>
+  {% else %}
+  {% for problem in problems %}<p class="notice warn" role="alert">{{ problem }}</p>{% endfor %}
+  {% if e.suggestion %}<p class="caption small">{{ e.suggestion }}</p>{% endif %}
+  <form method="post" action="/events/plan/save" id="editform">
+    <input type="hidden" name="back" value="{{ closed }}"><input type="hidden" name="ref" value="{{ e.ref }}">
+    <fieldset class="editfields"{% if e.locked or e.asking %} disabled{% endif %}>
+      <legend class="sr">{{ e.heading }}</legend>
+      <label class="field"><span>Event name</span><input class="control" type="text" name="title" maxlength="120" required value="{{ e.v.title }}"{% if not e.locked and not e.asking and e.mode != "planned" %} autofocus{% endif %}></label>
+      {% if e.no_date %}<p class="caption small">This event has no date yet. Pick one.</p>{% endif %}
+      <div class="editrow when">
+        <label class="field"><span>Date</span><input class="control" type="date" name="day" min="{{ e.low }}" max="{{ e.high }}" required value="{{ e.v.day }}"></label>
+        <label class="field"><span>Starts</span><input class="control" type="text" name="start" placeholder="18:30" maxlength="5" value="{{ e.v.start }}" title="24-hour time, like 18:30. Leave empty if it isn't set."></label>
+        <label class="field"><span>Ends</span><input class="control" type="text" name="end" placeholder="20:00" maxlength="5" value="{{ e.v.end }}" title="24-hour time, like 20:00. Leave empty if it isn't set."></label>
+      </div>
+      <label class="field"><span>Location</span><input class="control" type="text" name="place" maxlength="120" value="{{ e.v.place }}"></label>
+      <div class="editrow">
+        <label class="field"><span>People expected</span><input class="control" type="number" name="people" min="0" max="5000" step="1" inputmode="numeric" value="{{ e.v.people }}"></label>
+        <label class="field"><span>$ per person</span><input class="control" type="number" name="head" min="0" max="1000" step="0.01" inputmode="decimal" value="{{ e.v.head }}" data-exact="{{ e.exact.head }}"></label>
+        <label class="field"><span>Fixed $</span><input class="control" type="number" name="fixed" min="0" max="50000" step="0.01" inputmode="decimal" value="{{ e.v.fixed }}" data-exact="{{ e.exact.fixed }}"></label>
+      </div>
+      <p class="edittotal" id="edittotal" aria-live="polite"><b>{{ e.total[0] }}</b> <span>{{ e.total[1] }}</span></p>
+      <label class="field"><span>Note</span><textarea class="control" name="note" rows="3" maxlength="200">{{ e.v.note }}</textarea></label>
+    </fieldset>
+    {% if not e.locked and not e.asking %}
+    <div class="formend">
+      <button class="btn primary" type="submit">{{ e.label }}</button>
+      <a class="btn" href="{{ closed }}" data-closes>Cancel</a>
+      {% if e.mode == "planned" %}<a class="btn" href="{{ asked.href(step='delete') }}" data-opens-panel>Delete event</a>{% endif %}
+    </div>
+    {% endif %}
+  </form>
+  {% if e.asking %}
+  <div class="notice warn" role="alertdialog" aria-label="Delete this event">
+    <p>{{ e.delete_says }}</p>
+    <div class="actrow">
+      <form method="post" action="/events/plan/delete" class="inline">
+        <input type="hidden" name="back" value="{{ closed }}"><input type="hidden" name="ref" value="{{ e.ref }}">
+        <button class="btn small primary" type="submit" autofocus>Yes</button>
+      </form>
+      <a class="btn small" href="{{ asked.href(step='') }}" data-opens-panel>No</a>
+    </div>
+  </div>
+  {% endif %}
+  {% endif %}
+</dialog>
+{% endif %}
+{% endif %}
+{% endblock %}
+
+{% block after %}
+{% if state == "plan" %}
+<script src="{{ static('eventplan.js') }}"></script>
+{% endif %}
+{% endblock %}

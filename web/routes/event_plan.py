@@ -147,6 +147,8 @@ def _settle(result) -> None:
 
 def _back(book: eventplan.Book, *, focus: str = "", day: date | None = None, anchor: str = "") -> RedirectResponse:
     asked = dataclasses.replace(book.asked, open="", step="", addall=False)
+    if focus or anchor == "yourplan":
+        asked = dataclasses.replace(asked, view="calendar")     # on a narrow screen, the half that holds what changed
     if day is not None:
         asked = dataclasses.replace(asked, month=(day.year, day.month))
     mark = f"#ev-{focus}" if focus else (f"#{anchor}" if anchor else "")
@@ -213,10 +215,11 @@ async def save(request: Request, identity: Identity = Depends(_gate)):
     people = eventplan._whole_number(typed["people"] or "0")  # noqa: SLF001
     if people is None or people > eventplan.MOST_PEOPLE:
         problems.append(f"People expected has to be a whole number from 0 to {eventplan.MOST_PEOPLE:,}.")
-    head = eventplan._amount(typed["head"] or "0", eventplan.MOST_PER_HEAD)  # noqa: SLF001
+    exact = (eventplan.editor(book, book.asked) or {}).get("exact") or {"head": 0.0, "fixed": 0.0}
+    head = eventplan.kept(eventplan._amount(typed["head"] or "0", eventplan.MOST_PER_HEAD), exact["head"])  # noqa: SLF001
     if head is None:
         problems.append(f"$ per person has to be between $0 and ${eventplan.MOST_PER_HEAD:,.0f}.")
-    fixed = eventplan._amount(typed["fixed"] or "0", event_ideas.MAX_COST)  # noqa: SLF001
+    fixed = eventplan.kept(eventplan._amount(typed["fixed"] or "0", event_ideas.MAX_COST), exact["fixed"])  # noqa: SLF001
     if fixed is None:
         problems.append(f"Fixed $ has to be between $0 and ${event_ideas.MAX_COST:,.0f}.")
     try:
@@ -410,8 +413,8 @@ async def tune(request: Request, identity: Identity = Depends(_gate)):
     if rec is None:
         raise _BAD_FORM
     people = eventplan._whole_number(form.get("people"))  # noqa: SLF001
-    head = eventplan._amount(form.get("head"), eventplan.MOST_PER_HEAD)  # noqa: SLF001
-    fixed = eventplan._amount(form.get("fixed"), event_ideas.MAX_COST)  # noqa: SLF001
+    head = eventplan.kept(eventplan._amount(form.get("head"), eventplan.MOST_PER_HEAD), rec.per_head_cost)  # noqa: SLF001
+    fixed = eventplan.kept(eventplan._amount(form.get("fixed"), event_ideas.MAX_COST), rec.fixed_cost)  # noqa: SLF001
     short = eventplan.wk(rec.key)
     if people is None or people > eventplan.MOST_PEOPLE or head is None or fixed is None:
         raise who.Refused(
@@ -421,12 +424,16 @@ async def tune(request: Request, identity: Identity = Depends(_gate)):
     edit = dict(book.edits.get(short, {}))
     for name, value, now in (("a", people, int(rec.expected_attendance or 0)), ("h", head, float(rec.per_head_cost)),
                              ("f", fixed, float(rec.fixed_cost))):
-        if name in edit or abs(float(value) - float(now)) > 0.004:
+        if name in edit or float(value) != float(now):
             edit[name] = value
     eventplan.keep_edits(request.session, book.owner, {**{k: v for k, v in book.edits.items() if k != short}, short: edit})
     cost = round(fixed + head * people, 2)
-    render.flash(request, "info", f"{rec.title}: " + (f"about {format_currency(cost)}" if cost > 0 else "no cost yet")
-                 + ". Not in your plan until you add it.")
+    if cost > 0 and eventplan.stays_out(rec):
+        render.flash(request, "info", f"{rec.title}: {format_currency(cost)} noted. It still shows as no cost yet and stays "
+                                      "out of the totals; adding it to your plan counts it.")
+    else:
+        render.flash(request, "info", f"{rec.title}: " + (f"about {format_currency(cost)}" if cost > 0 else "no cost yet")
+                     + ". Not in your plan until you add it.")
     return _back(book, anchor=f"sg-{short}")
 
 

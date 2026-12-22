@@ -128,6 +128,15 @@ def no_cost(rec) -> bool:
     return rec.estimated_cost <= 0 or bool(getattr(rec, "excluded_from_total", False))
 
 
+def stays_out(rec) -> bool:
+    """
+    A suggestion the shared fit leaves out of the totals whatever is typed into it: one
+    with no cost on record, or with a cost to check (`event_recommender.fit_to_budget`
+    excludes by the kind's history, as it does for the Streamlit page).
+    """
+    return _prof(rec, "cost_level") == "none" or bool(_prof(rec, "check_reason"))
+
+
 def happens(rec) -> str:
     level = _prof(rec, "happens_level")
     if level in ("reliable", "occasional", "rare"):
@@ -274,6 +283,17 @@ def _month_of(raw: object) -> tuple[int, int] | None:
     if len(typed) == 7 and typed[4] == "-" and typed[:4].isdigit() and typed[5:].isdigit() and 1 <= int(typed[5:]) <= 12:
         return int(typed[:4]), int(typed[5:])
     return None
+
+
+def kept(shown: float | None, exact: float) -> float | None:
+    """
+    A figure the form showed to the cent and got back untouched keeps its full value, as
+    Streamlit's number box does: a suggestion at $4.0881 a head, shown as 4.09, still
+    costs what the card said.
+    """
+    if shown is None:
+        return None
+    return float(exact) if abs(shown - round(float(exact), 2)) < 0.005 else shown
 
 
 def _amount(raw: object, most: float) -> float | None:
@@ -909,8 +929,10 @@ def editor(book: Book, asked: Asked, typed: dict | None = None) -> dict | None:
     if typed:
         values |= {k: str(v) for k, v in typed.items() if k in values}
     people = _whole_number(values["people"]) or 0
-    head, fixed = _amount(values["head"], MOST_PER_HEAD) or 0.0, _amount(values["fixed"], event_ideas.MAX_COST) or 0.0
+    head = kept(_amount(values["head"], MOST_PER_HEAD), base["head"]) or 0.0
+    fixed = kept(_amount(values["fixed"], event_ideas.MAX_COST), base["fixed"]) or 0.0
     out["v"] = values
+    out["exact"] = {"head": base["head"], "fixed": base["fixed"]}
     out["total"] = (f"Estimated cost: {format_currency(round(fixed + head * people, 2))}", f"({format_currency(fixed)} fixed + "
                     f"{format_currency(head)} x {people} people)")
     out["title"] = base["title"] or "this event"

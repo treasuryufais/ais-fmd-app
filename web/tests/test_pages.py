@@ -1,4 +1,4 @@
-"""The pages that exist so far: Transactions, the planner prototype, and the shell around them."""
+"""The pages that exist so far: Transactions and the shell around them."""
 
 from __future__ import annotations
 
@@ -51,25 +51,6 @@ def test_filters_narrow_the_table_and_stay_in_the_address(visit):
 
 def test_a_nonsense_filter_falls_back_instead_of_failing(visit):
     assert visit("treasurer").get("/transactions", params={"status": "??", "kind": "sideways", "page": "x"}).status_code == 200
-
-
-def test_the_planner_prototype_opens_and_takes_a_change(visit):
-    browser = visit("vp")
-    page = browser.get("/events/plan")
-    assert page.status_code == 200 and 'id="planner"' in page.text
-    assert 'hx-post="/events/plan/act"' in page.text
-    added = browser.post("/events/plan/act", data={"type": "new", "title": "Bowling night", "date": "2027-02-10", "cost": "120", "month": "2027-02-01"})
-    assert added.status_code == 200 and "Bowling night" in added.text
-    undone = browser.post("/events/plan/act", data={"type": "undo", "month": "2027-02-01"})
-    assert "Bowling night" not in undone.text
-
-
-def test_a_malformed_planner_change_is_a_400_not_a_crash(visit):
-    assert visit("vp").post("/events/plan/act", data={"type": "move", "ref": "x", "date": "not a date"}).status_code == 400
-
-
-def test_a_member_cannot_change_the_plan(visit):
-    assert visit("member").post("/events/plan/act", data={"type": "undo"}).status_code == 403
 
 
 @pytest.mark.parametrize("route, label", [("/assistant", "Assistant")])
