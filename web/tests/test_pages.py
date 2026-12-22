@@ -23,11 +23,13 @@ def test_transactions_lists_the_sample_ledger(visit):
 
 
 def test_only_someone_who_can_save_gets_the_edit_controls(visit):
-    assert 'name="committee"' in visit("treasurer").get("/transactions").text
+    writer = visit("treasurer").get("/transactions").text
+    assert 'name="committee-' in writer and 'id="saveform"' in writer and 'id="save"' in writer
     for reader in ("member", "president"):
         page = visit(reader).get("/transactions").text
         assert "<table" in page
-        assert 'name="committee"' not in page and 'name="purpose"' not in page and "Save 0 changes" not in page
+        assert 'name="committee-' not in page and 'name="purpose-' not in page and 'name="confirm-' not in page
+        assert 'id="saveform"' not in page and 'id="save"' not in page
 
 
 def test_a_member_sees_no_view_switcher_on_transactions(visit):

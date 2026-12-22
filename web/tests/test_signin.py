@@ -171,7 +171,7 @@ def test_the_president_on_the_roster_signs_in_read_only(google):
     assert browser.get("/auth/google/callback").headers["location"] == "/"
     page = browser.get("/transactions").text
     assert "President" in page
-    assert 'name="committee"' not in page and "Save 0 changes" not in page
+    assert 'name="committee-' not in page and 'id="save"' not in page
 
 
 def test_an_address_not_on_the_list_is_refused_not_downgraded(google):

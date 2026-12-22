@@ -216,6 +216,38 @@ def query(
         "rows": _rows(shown, snap),
         "committees": [{"id": c.id, "label": committee_label(c.id), "name": c.name} for c in COMMITTEES if current_committee_id(c.id) == c.id],
         "purposes": list(PURPOSES),
+        "committee_ids": {c.id for c in COMMITTEES if current_committee_id(c.id) == c.id},
+    }
+
+
+def shown_bookings(ids: set[int]) -> dict[int, tuple[int | None, str | None]]:
+    """
+    (committee, purpose) of each of these transactions as the list shows it. An
+    edit is compared with this, not with the stored row: a retired budget line is
+    shown as the committee it folded into, and saving a page must not rewrite such
+    a row merely because it was on screen.
+    """
+    frame = snapshot().transactions
+    frame = frame[frame["transactionid"].astype(int).isin(ids)]
+    out = {}
+    for r in frame.itertuples():
+        committee = None if pd.isna(r.budget_category) else int(r.budget_category)
+        purpose = None if pd.isna(r.purpose) or not str(r.purpose).strip() else str(r.purpose).strip()
+        out[int(r.transactionid)] = (committee, purpose)
+    return out
+
+
+def suggested_events(ids: set[int]) -> dict[int, int]:
+    """
+    The event the matcher suggests for each of these transactions, where it has one
+    and nothing is confirmed yet. Worked out here from the data, never taken from
+    the page, so a tick can only confirm what the matcher itself proposed.
+    """
+    snap = snapshot()
+    frame = snap.transactions[snap.transactions["transactionid"].astype(int).isin(ids)]
+    return {
+        int(s.transaction_id): int(s.event_id)
+        for s in events_domain.suggest_links(frame, snap.events, snap.links, snap.committees)
     }
 
 

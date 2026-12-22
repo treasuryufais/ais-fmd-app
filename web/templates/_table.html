@@ -32,15 +32,18 @@
         <td class="details" data-label="Details" title="{{ t.raw }}">{{ t.raw if raw else t.details }}</td>
         {% if can_edit %}
         <td class="edit" data-label="Committee">
-          <select name="committee" data-id="{{ t.id }}" data-original="{{ t.committee_id or '' }}" aria-label="Committee for {{ t.details }}">
+          <select name="committee-{{ t.id }}" form="saveform" data-original="{{ t.committee_id or '' }}" aria-label="Committee for {{ t.details }}">
             <option value="">—</option>
             {% for c in r.committees %}<option value="{{ c.id }}" {% if c.id == t.committee_id %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+            {# What is stored is always one of the choices, so saving a page never clears a value the list does not offer. #}
+            {% if t.committee_id and t.committee_id not in r.committee_ids %}<option value="{{ t.committee_id }}" selected>{{ t.committee_label or t.committee_id }}</option>{% endif %}
           </select>
         </td>
         <td class="edit" data-label="Purpose">
-          <select name="purpose" data-id="{{ t.id }}" data-original="{{ t.purpose or '' }}" aria-label="Purpose for {{ t.details }}">
+          <select name="purpose-{{ t.id }}" form="saveform" data-original="{{ t.purpose or '' }}" aria-label="Purpose for {{ t.details }}">
             <option value="">—</option>
-            {% for p in r.purposes %}<option {% if p == t.purpose %}selected{% endif %}>{{ p }}</option>{% endfor %}
+            {% for p in r.purposes %}<option value="{{ p }}" {% if p == t.purpose %}selected{% endif %}>{{ p }}</option>{% endfor %}
+            {% if t.purpose and t.purpose not in r.purposes %}<option value="{{ t.purpose }}" selected>{{ t.purpose }}</option>{% endif %}
           </select>
         </td>
         {% else %}
@@ -51,7 +54,7 @@
         <td data-label="Match">{{ t.match }}</td>
         {% if can_edit %}
         <td class="center" data-label="Confirm">
-          <input type="checkbox" name="confirm" data-id="{{ t.id }}" data-original="" aria-label="Confirm the suggested event"
+          <input type="checkbox" name="confirm-{{ t.id }}" value="1" form="saveform" data-original="" aria-label="Confirm the suggested event for {{ t.details }}"
                  {% if not t.event or t.match == "Confirmed" %}disabled{% endif %}>
         </td>
         {% endif %}
@@ -81,9 +84,10 @@
 {% endif %}
 
 {% if can_edit %}
+{# Without JavaScript the button posts the page as it stands; the server writes only the rows that differ. #}
 <div class="saverow">
-  <button type="button" class="btn primary" id="save" disabled>Save 0 changes</button>
-  <span class="caption" id="status">No changes staged.</span>
+  <button type="submit" form="saveform" class="btn primary" id="save">Save changes</button>
+  <span class="caption" id="status">Unchanged rows are not written.</span>
 </div>
 {% endif %}
 {% endif %}
