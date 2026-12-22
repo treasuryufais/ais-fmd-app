@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}Officer Access{% endblock %}
+{% block heading %}
+<h1>Officer Access</h1>
+<p class="lede">Who can sign in with Google, and what they see once they do. Doesn't touch the treasury password — that still works for anyone who has it, unchanged.</p>
+{% endblock %}
+{% block body %}
+{% if sample %}
+<p class="notice">This is the open sample site: nobody signs in here, so the list below changes nothing you can see. On the real site it decides who gets in.</p>
+{% elif not google %}
+<p class="notice">Google sign-in isn't configured on this deployment yet, so nothing added here can be used until it is. You can still set up committee assignments in advance — see <code>web/DEPLOY.md</code> for the two things a deployment needs (a Google Cloud OAuth app, and its client ID and secret).</p>
+{% endif %}
+{% if failure %}<div class="notice error" role="alert"><p><b>{{ failure[0] }}</b></p><p>{{ failure[1] }}</p></div>{% endif %}
+
+<section class="card" aria-labelledby="add-title">
+  <div class="cardhead plain"><h2 id="add-title">Add or update someone</h2></div>
+  <form method="post" action="/settings" class="accessform" id="accessform">
+    <label class="field{% if problems.email %} bad{% endif %}"><span>Email</span>
+      <input class="control" type="email" name="email" value="{{ form.email }}" placeholder="vp@ufl.edu" required maxlength="254" autocomplete="off" spellcheck="false"
+             aria-describedby="email-help{% if problems.email %} err-email{% endif %}" {% if problems.email %}aria-invalid="true"{% endif %}>
+      {% if problems.email %}<small class="fielderr" id="err-email">{{ problems.email }}</small>{% endif %}
+      <small id="email-help">Must match their Google account exactly. Saving an address already on the list changes what it has.</small>
+    </label>
+    <label class="field{% if problems.name %} bad{% endif %}"><span>Name</span>
+      <input class="control" name="name" value="{{ form.name }}" placeholder="optional" maxlength="120" autocomplete="off"
+             {% if problems.name %}aria-invalid="true" aria-describedby="err-name"{% endif %}>
+      {% if problems.name %}<small class="fielderr" id="err-name">{{ problems.name }}</small>{% endif %}
+    </label>
+    <label class="field{% if problems.role %} bad{% endif %}"><span>Role</span>
+      <select class="control" name="role" aria-describedby="role-help{% if problems.role %} err-role{% endif %}" {% if problems.role %}aria-invalid="true"{% endif %}>
+        {% for key, label in roles.items() %}<option value="{{ key }}" {% if key == form.role %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      {% if problems.role %}<small class="fielderr" id="err-role">{{ problems.role }}</small>{% endif %}
+    </label>
+    <label class="field{% if problems.committee %} bad{% endif %}"><span>Committee</span>
+      <select class="control" name="committee" {% if problems.committee %}aria-invalid="true" aria-describedby="err-committee"{% endif %}>
+        <option value="">— none —</option>
+        {% for cid, label in committees %}<option value="{{ cid }}" {% if cid == form.committee %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      {% if problems.committee %}<small class="fielderr" id="err-committee">{{ problems.committee }}</small>{% endif %}
+    </label>
+    <div class="accessend">
+      <button class="btn primary">Save</button>
+      <ul class="rolehelp" id="role-help">
+        {% for key, label in roles.items() %}<li><b>{{ label }}</b> {{ role_help[key] }}</li>{% endfor %}
+      </ul>
+    </div>
+  </form>
+</section>
+
+<hr class="rule">
+
+<section aria-labelledby="current-title">
+  <h2 class="sectionhead" id="current-title">Current access</h2>
+  {% if not listed %}
+  <div class="empty"><p><b>Nobody has been given individual access yet</b></p><p>{% if built_in %}Only the officer mailboxes below and the shared treasury password get in.{% else %}Everyone still reaches the app only through the shared treasury password.{% endif %}</p></div>
+  {% else %}
+  <div class="grid plain"><table class="people">
+    <thead><tr><th scope="col">Email</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Committee</th><th scope="col"><span class="sr">Change or remove</span></th></tr></thead>
+    <tbody>
+      {% for p in listed %}
+      <tr>
+        <th scope="row">{{ p.email }}{% if p.email == you %} <span class="pill">you</span>{% endif %}
+          {% if p.shadowed %}<span class="caption small">Also one of the officer mailboxes below, which is what counts.</span>{% endif %}</th>
+        <td data-label="Name">{{ p.name or "—" }}</td>
+        <td data-label="Role">{{ p.role }}</td>
+        <td data-label="Committee">{{ p.committee }}</td>
+        <td class="act">
+          <button class="btn small" type="button" hidden data-change data-email="{{ p.email }}" data-name="{{ p.name }}" data-role="{{ p.role_key }}" data-committee="{{ p.committee_id if p.committee_id is not none else '' }}">Change</button>
+          <form method="post" action="/settings/remove" data-confirm="Remove {{ p.email }}? They will no longer be able to sign in with Google.">
+            <input type="hidden" name="email" value="{{ p.email }}">
+            <button class="btn small" aria-label="Remove {{ p.email }}">Remove</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="caption small">{{ listed | length }} {{ "person" if listed | length == 1 else "people" }}. A change reaches someone already signed in within a minute.</p>
+  {% endif %}
+</section>
+
+{% if built_in %}
+<section aria-labelledby="built-title" class="builtin">
+  <h2 class="sectionhead small" id="built-title">Officer mailboxes</h2>
+  <p class="caption">These shared ufais.org mailboxes are written into the app (<code>ais_fmd/config/officer_roster.json</code>) and pass from one officer to the next. They cannot be changed or removed here, and they win over anything saved above for the same address.</p>
+  <div class="grid plain"><table>
+    <thead><tr><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Committee</th></tr></thead>
+    <tbody>
+      {% for p in built_in %}
+      <tr><th scope="row">{{ p.email }}</th><td data-label="Role">{{ p.role }}</td><td data-label="Committee">{{ p.committee }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}
+{% block after %}
+<script>
+  // "Change" copies a row into the form above; "Remove" asks first. Without JavaScript the
+  // form is filled in by hand and Remove acts at once, as on the Streamlit page.
+  (() => {
+    const form = document.getElementById("accessform");
+    document.querySelectorAll("[data-change]").forEach((button) => {
+      button.hidden = false;
+      button.addEventListener("click", () => {
+        form.email.value = button.dataset.email;
+        form.name.value = button.dataset.name;
+        if (button.dataset.role) form.role.value = button.dataset.role;
+        form.committee.value = button.dataset.committee;
+        form.scrollIntoView({ block: "center" });
+        form.role.focus();
+      });
+    });
+    document.querySelectorAll("form[data-confirm]").forEach((remove) => {
+      remove.addEventListener("submit", (e) => { if (!window.confirm(remove.dataset.confirm)) e.preventDefault(); });
+    });
+  })();
+</script>
+{% endblock %}

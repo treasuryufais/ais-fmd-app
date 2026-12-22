@@ -72,7 +72,7 @@ def test_a_member_cannot_change_the_plan(visit):
     assert visit("member").post("/events/plan/act", data={"type": "undo"}).status_code == 403
 
 
-@pytest.mark.parametrize("route, label", [("/planner", "Planner"), ("/settings", "Officer Access")])
+@pytest.mark.parametrize("route, label", [("/planner", "Planner"), ("/treasury", "Treasury")])
 def test_a_page_not_moved_yet_says_so(visit, route, label):
     page = visit("treasurer").get(route)
     assert page.status_code == 200
@@ -80,9 +80,11 @@ def test_a_page_not_moved_yet_says_so(visit, route, label):
 
 
 def test_the_profile_menu_holds_the_admin_pages_for_those_who_have_them(visit):
-    # Settings opens on the Audit Log while Officer Access, its first view, has not moved.
+    # Settings opens on Officer Access, its first view. The President has only the Audit Log there.
     treasurer = visit("treasurer").get("/transactions").text
-    assert 'href="/settings/audit"' in treasurer and 'href="/reconciliation"' in treasurer
+    assert 'href="/settings"' in treasurer and 'href="/reconciliation"' in treasurer
+    president = visit("president").get("/transactions").text
+    assert 'href="/settings/audit"' in president and 'href="/settings"' not in president
     member = visit("member").get("/transactions").text
     assert 'href="/reconciliation"' in member and 'href="/settings' not in member
 

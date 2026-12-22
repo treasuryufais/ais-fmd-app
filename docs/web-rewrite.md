@@ -125,7 +125,7 @@ Everything in `CLAUDE.md` applies. In particular:
 |---|---|
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
 | 1. Read-only pages | Done 2026-12-21: Home, Dues, the Transactions list, My Committee, Alerts & Data Quality, Reconciliation (reading), the Audit Log and Help (the runbook). Every part of those pages that writes is phase 2 |
-| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; all of Needs attention (booking rows that have no committee; the treasurer's verdict on a VP's flag; the AI check's run and its flags); Import & review (a statement from the file to the books); Roster (the membership list, who has not paid, confirming a near-miss name). The Dues page itself writes nothing: its price dates are set on Treasury and move with it. Next: Officer Access, then Treasury |
+| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; all of Needs attention (booking rows that have no committee; the treasurer's verdict on a VP's flag; the AI check's run and its flags); Import & review (a statement from the file to the books); Roster (the membership list, who has not paid, confirming a near-miss name). The Dues page itself writes nothing: its price dates are set on Treasury and move with it; Officer Access (who signs in with Google, and as what). Next: Treasury |
 | 3 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -140,6 +140,11 @@ PR if Mason wants it:
   rate. A UFID column with any empty cell is stored as "1123456.0", and an empty email as "nan". Reading the
   sheet with `dtype=str, keep_default_na=False` in the view fixes all three, as the new site does. Worth
   checking the live Fall 2026 roster for a "nan nan".
+- Granting, changing or removing access writes no audit entry, on either backend, though `upsert_profile`'s
+  docstring calls it "audited". Who was given Treasurer, by whom and when, is kept only as `created_by` on the
+  row, with no date and no history. An audit entry there would be a `staging` change.
+- In Streamlit the President cannot reach the Audit Log through Settings: the hub opens on Officer Access,
+  which refuses the President before it draws the heading that holds the switcher.
 - "Reset & reseed data" (`SqliteBackend.reset`) leaves eight tables alone, among them `members`, `events`,
   `profiles` and `labeled_examples`, so a sandbox roster or an officer added in the sandbox survives a reseed.
 - The Import page offers `.xls` files, but the reader for that format (`xlrd`) is in no requirements file, so an
@@ -191,7 +196,7 @@ a page saying it is still in the Streamlit app.
 | Treasury (`Treasury`) | Treasurer | `/treasury` | Not moved |
 | Alerts & Data Quality (`AlertsHub`: `Reports`, `DataQuality` for the treasurer), from the profile menu | Everyone but a VP | `/alerts`, `/alerts/report`, `/alerts/data-quality`, `/alerts/data-quality/rows` | Both views moved 2026-12-21. Compared with Streamlit on the sample data: Alerts as Treasurer (Fall 2026) and President (Spring 2025), the Board pack as Treasurer, and every Data Quality finding as Treasurer, word for word. Differences, all meant: see "Alerts & Data Quality" under the table. Not yet seen by Mason |
 | Reconciliation (`Reconciliation`), from the profile menu | Everyone but a VP | `/reconciliation` | Moved 2026-12-21: the four figures, the periods that do not reconcile, the table of all periods, and "Record a statement period" for the Treasurer and Admin. Compared with Streamlit on the sample data as Treasurer: the figures and the problem period word for word, the table's rows by eye; recording a period gives the same sentence the domain writes for Streamlit. Differences, all meant: see "Reconciliation" under the table. Not yet seen by Mason |
-| Settings (`SettingsHub`: `OfficerAccess`, `AuditLog`), from the profile menu | Treasurer | `/settings`, `/settings/audit` | Audit Log: moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer: the four counts, the caption and the first rows match. Differences, all meant: see "Audit Log" under the table. Officer Access: not moved (it writes; phase 2), so until then the Settings link opens the Audit Log. Not yet seen by Mason |
+| Settings (`SettingsHub`: `OfficerAccess`, `AuditLog`), from the profile menu | Treasurer | `/settings`, `/settings/audit` | Audit Log: moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer: the four counts, the caption and the first rows match. Differences, all meant: see "Audit Log" under the table. Officer Access: moved 2026-12-22. Compared with Streamlit as Treasurer and President on the sample data: the same heading, form and empty state; after two people were added here, Streamlit listed the same two with the same roles and committees. Differences: see "Officer Access" under the table. Not checked: a Google sign-in, which the sample site does not have. Not yet seen by Mason |
 | Sign-in, the profile menu, navigation (`auth.login_gate`, `shell.profile_menu`, `nav.py`) | Everyone | `/login`, `/logout`, `/auth/google`, `/profile/*` | Moved: Google and the treasury password, sign out, appearance, the sample site's person switcher and reseed. Google is tested with a stand-in for Google; a real sign-in waits for the host |
 | Reimbursements (`Reimbursements`) | Deferred in the MVP, not in the menu | | |
 
@@ -336,6 +341,31 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
 - The table has a Total row (periods, transactions, net discrepancy), and a period that is out of balance
   has its discrepancy and status marked.
 - With no statement balances, a reader who cannot record one is told the treasurer does that.
+
+### Officer Access: what differs from the Streamlit page
+
+- **A change reaches someone who is already signed in.** A Google sign-in lives in a cookie for 12 hours. Each
+  request now checks that person against the access list again (`who.listed_now`, at most once a minute per
+  person and per server process; at once on the process that made the change). Removed, they are sent to sign
+  in on their next page; given a different role or committee, that is what they have. The cookie can never give
+  more than the list does. The password sign-in is not on the list and is not checked. If the list cannot be
+  read, the cookie stands for that request. Streamlit kept whatever the person had until they reloaded.
+- **The officer mailboxes written into the app are shown** (`ais_fmd/config/officer_roster.json`), read-only,
+  under the list. They are access too, and they win over anything saved for the same address; the list says so
+  on such a row. Streamlit showed only the people added on the page.
+- **Only what the form offers can be saved.** VP, Treasurer or President; a committee that has a budget; a VP
+  must have one. A crafted post for "admin", "member" or a retired budget line is refused (422). The email must
+  look like one address (Streamlit asked only for an "@"); it is stored in lower case, as before.
+- **Each row has its own Remove**, which asks first, and a **Change** that copies the row into the form.
+  Streamlit had one "Email to remove" list under the table. Only an address on the list can be removed (409
+  otherwise). No email is ever put in an address.
+- **The President has nothing here**, as in Streamlit, and is refused (403) with Streamlit's words. On this site
+  the Settings link in the President's menu opens the Audit Log. In Streamlit the President landed on the
+  refusal and, because that page stops before drawing its heading, had no switcher to reach the Audit Log.
+- The Role column reads "VP", "Treasurer", "President" as the form does; Streamlit showed the stored word
+  ("officer").
+- The note about Google sign-in points at `web/DEPLOY.md` (Streamlit's pointed at `HANDOFF.md`), and on the open
+  sample site it says instead that nobody signs in there.
 
 ### Audit Log: what differs from the Streamlit page
 

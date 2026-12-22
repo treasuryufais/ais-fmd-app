@@ -22,7 +22,8 @@ ALLOWED = {
     "member": set(OPEN),
     # A VP: their own three pages, the Events hub, and the Assistant without Help.
     "vp": {"/committee", *VP_OWN, "/events", "/events/plan", "/events/plan/view", "/events/charges", "/assistant"},
-    "president": set(OPEN + OFFICER_UP + TREASURER_UP),
+    # Officer Access only changes things, so the read-only President has nothing to open there.
+    "president": set(OPEN + OFFICER_UP + TREASURER_UP) - {"/settings"},
     "treasurer": set(OPEN + OFFICER_UP + TREASURER_UP),
     "admin": set(OPEN + OFFICER_UP + TREASURER_UP),
 }

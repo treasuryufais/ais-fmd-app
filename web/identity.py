@@ -155,7 +155,13 @@ async def current(request: Request) -> Identity:
             raise NotServed
         identity = from_session(request.session.get(SESSION_SAMPLE)) or auth._default_identity()  # noqa: SLF001
     else:
-        identity = from_session(request.session.get(SESSION_IDENTITY))
+        held = request.session.get(SESSION_IDENTITY)
+        identity = from_session(held)
+        if identity is not None and held.get("via") == "google":
+            # The cookie says who they were when they signed in. The access list says who they are now.
+            identity = listed_now(identity)
+            if identity is None:
+                request.session.pop(SESSION_IDENTITY, None)
         if identity is None:
             raise SignInNeeded
     streamlit_standin.start_request()[auth.SESSION_KEY] = identity
@@ -208,6 +214,11 @@ def tab(key: str, route: str):
         if view not in nav.tabs_for(identity, entry):
             if not identity.can(view.role):
                 raise _role_refusal(identity, view.role)
+            if view.writers_only and identity.read_only:
+                raise Refused(
+                    "Read-only access.",
+                    f"You are signed in as {identity.role.label}. {view.label} only changes settings, so there is nothing here to view.",
+                )
             raise Refused(f"{view.label} is not part of a VP's pages.")
         return identity
 
@@ -323,9 +334,19 @@ def google_configured() -> bool:
     return bool(os.environ.get("GOOGLE_CLIENT_ID", "").strip()) and bool(os.environ.get("GOOGLE_CLIENT_SECRET", "").strip())
 
 
-def profile_lookup(email: str) -> dict | None:
-    """officer_roster.json first, then anyone added under Officer Access."""
+def _listed(email: str) -> dict | None:
+    """officer_roster.json first, then anyone added under Officer Access. Raises if the list cannot be read."""
     listed = auth._roster_profile(email)  # noqa: SLF001
+    if listed is not None:
+        return listed
+    import data
+
+    return data.backend().fetch_profile(email)
+
+
+def profile_lookup(email: str) -> dict | None:
+    """Who signs in as what: the same two lists, read at sign-in."""
+    listed = auth._roster_profile(email)  # noqa: SLF001  (an unreadable roster file is an error, not "not listed")
     if listed is not None:
         return listed
     import data
@@ -334,6 +355,40 @@ def profile_lookup(email: str) -> dict | None:
         return data.backend().fetch_profile(email)
     except Exception:  # noqa: BLE001 - no `profiles` table yet means "not listed", not a crash
         return None
+
+
+# A Google sign-in is kept in a cookie for SESSION_HOURS. Without this, someone removed
+# under Officer Access would stay in, with the role they had, until that cookie ran out.
+RECHECK_SECONDS = 60
+_checked: dict[str, tuple[float, Identity | None]] = {}
+
+
+def forget_access() -> None:
+    """Officer Access calls this after a change, so the change is felt on the next page."""
+    _checked.clear()
+
+
+def listed_now(identity: Identity) -> Identity | None:
+    """
+    A Google-signed-in person as the access list has them now: the same, a different
+    role or committee, or None once they are off the list.
+
+    Looked up at most once a minute per person and per server process. If the list
+    cannot be read, the cookie's identity stands for this request and nothing is
+    remembered: with the database away there is nothing to read or change either.
+    """
+    key = identity.email.strip().lower()
+    seen = _checked.get(key)
+    now = time.monotonic()
+    if seen is not None and now - seen[0] < RECHECK_SECONDS:
+        return seen[1]
+    try:
+        profile = _listed(identity.email)
+    except Exception:  # noqa: BLE001
+        return identity
+    fresh = auth._identity_for_google_user({"email": identity.email}, fetch_profile=lambda _email: profile)  # noqa: SLF001
+    _checked[key] = (now, fresh)
+    return fresh
 
 
 def identity_for_google(claims: dict) -> Identity | None:

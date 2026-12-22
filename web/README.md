@@ -65,6 +65,7 @@ The tests use sample data in a temporary file and never read `web/.env`. CI runs
 | `routes/help.py` | Assistant > Help: the runbook, with its live figures and one section per address |
 | `routes/audit.py` | Settings > Audit Log: who changed what, filtered, sorted and paged on the server |
 | `routes/reconciliation.py` | Reconciliation: the ledger against the statement balances, and recording a statement period |
+| `routes/access.py`, `access.py` | Settings > Officer Access: who signs in with Google and as what (add, change, remove), beside the officer mailboxes written into the app. `identity.listed_now` is what makes a change reach someone already signed in |
 | `routes/roster.py`, `membership.py` | Dues > Roster: read a membership sheet, save it as a semester's roster, the six lists that set it beside the dues payments, confirming a near-miss name, the two CSV downloads |
 | `routes/importer.py`, `upload.py` | Import & review: read a bank export, sort it by the rules, one optional Haiku run, review, save. The statement rides in the page, signed, between requests |
 | `routes/review.py`, `attention.py`, `disputes.py`, `aicheck.py` | Needs attention: the uncategorized rows with the categorizer's suggestions and booking them; the VPs' flags and the treasurer's verdict on each; the AI check's run and its flags |

@@ -880,3 +880,25 @@ table.likely td.act { text-align: right; white-space: nowrap; }
   .tabs.wraps { gap: 0 16px; }
   table.likely td.act { text-align: left; }
 }
+
+/* Settings > Officer Access */
+.accessform { display: grid; grid-template-columns: 2fr 1.4fr 1.2fr 1.4fr; gap: 14px 16px; align-items: start; }
+.accessform .field small { display: block; margin-top: 4px; color: var(--ink-soft); font-size: 13px; }
+.accessend { grid-column: 1 / -1; display: flex; gap: 12px 24px; align-items: flex-start; flex-wrap: wrap; }
+.rolehelp { list-style: none; margin: 0; padding: 0; color: var(--ink-soft); font-size: 13px; display: grid; gap: 2px; }
+.rolehelp b { color: var(--ink); font-weight: 600; margin-right: 4px; }
+table.people th .caption { display: block; font-weight: 400; }
+table.people td.act { text-align: right; white-space: nowrap; }
+table.people td.act form { display: inline; }
+table.people td.act .btn + form { margin-left: 6px; }
+.builtin { margin-top: 28px; }
+.builtin > .caption { max-width: 760px; margin: 0 0 10px; }
+@media (max-width: 900px) {
+  .accessform { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .accessform { grid-template-columns: minmax(0, 1fr); }
+  table.people td.act { display: flex; gap: 8px; align-items: center; }
+  table.people td.act .btn { width: auto; }
+  table.people td.act .btn + form { margin-left: 0; }
+}

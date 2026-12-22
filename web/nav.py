@@ -36,6 +36,8 @@ class Tab:
     built: bool = False
     # Streamlit gives a VP `Assistant.py` directly, not the hub, so no Help tab.
     for_vp: bool = True
+    # A view that only changes things (`auth.refuse_read_only`): the read-only President has nothing to open.
+    writers_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -97,7 +99,7 @@ PAGES: tuple[Page, ...] = (
           Tab("Reconciliation", "/reconciliation", "Reconciliation.py", built=True),
           section=PROFILE),
     _page("settings", "Settings", "settings", Role.TREASURER, "SettingsHub.py",
-          Tab("Officer Access", "/settings", "OfficerAccess.py", Role.TREASURER),
+          Tab("Officer Access", "/settings", "OfficerAccess.py", Role.TREASURER, built=True, writers_only=True),
           Tab("Audit Log", "/settings/audit", "AuditLog.py", Role.TREASURER, built=True),
           section=PROFILE),
 )
@@ -138,6 +140,7 @@ def tabs_for(identity: Identity, page: Page) -> list[Tab]:
     return [
         tab for tab in page.tabs
         if identity.can(tab.role) and (tab.for_vp or not identity.committee_scoped)
+        and not (tab.writers_only and identity.read_only)
     ]
 
 

@@ -152,3 +152,5 @@ No account existed, so none of this has run. In order of how likely it is to nee
 - With no `WEB_SESSION_SECRET` or no `TREASURY_PASSWORD`, sign-in says "not configured" and lets nobody in.
 - Ten wrong passwords from one address lock that address out for 15 minutes.
 - The sign-in cookie is signed, HTTPS-only on the host, and expires after 12 hours.
+- Someone who signed in with Google is checked against the access list again on each request (at most once a
+  minute), so removing them under Settings > Officer Access signs them out within a minute, not in 12 hours.

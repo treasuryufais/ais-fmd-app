@@ -58,8 +58,10 @@ def session_cookie(contents: dict) -> str:
 @pytest.fixture(autouse=True)
 def _clean_slate():
     who._failures.clear()
+    who.forget_access()
     yield
     who._failures.clear()
+    who.forget_access()
 
 
 @pytest.fixture
@@ -88,12 +90,27 @@ def gated(monkeypatch, client):
     return client
 
 
+ROLE_WORDS = {Role.MEMBER: "member", Role.OFFICER: "officer", Role.PRESIDENT: "president", Role.TREASURER: "treasurer"}
+
+
 @pytest.fixture
-def signed_in(gated):
-    """`signed_in("vp")` returns a browser signed in through the gate as that person."""
+def signed_in(gated, monkeypatch):
+    """
+    `signed_in("vp")` returns a browser signed in through the gate as that person.
+
+    A Google sign-in is checked against the access list on every request, so the
+    four people are on it here, as they would have to be to have signed in.
+    """
+    listed = {
+        person.email: {"role": ROLE_WORDS[person.role], "committee_id": person.committee_id}
+        for name, person in PEOPLE.items() if name != "admin"
+    }
+    monkeypatch.setattr(who, "_listed", lambda email: listed.get(email.strip().lower()))
 
     def as_person(name: str) -> TestClient:
-        gated.cookies.set("fmd_session", session_cookie({who.SESSION_IDENTITY: who.to_session(PEOPLE[name], "google")}))
+        # The Admin is whoever typed the treasury password; everyone else came through Google.
+        via = "password" if name == "admin" else "google"
+        gated.cookies.set("fmd_session", session_cookie({who.SESSION_IDENTITY: who.to_session(PEOPLE[name], via)}))
         return gated
 
     return as_person
