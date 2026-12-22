@@ -302,15 +302,17 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
 
   /* Onest everywhere except icon glyphs and code. */
   .stApp, .stApp p, .stApp span, .stApp div, .stApp label, .stApp button,
-  .stApp input, .stApp textarea, .stApp h1, .stApp h2, .stApp h3, .stApp h4 {{
+  .stApp input, .stApp textarea, .stApp h1, .stApp h2, .stApp h3, .stApp h4,
+  /* Dialogs and popovers are drawn outside .stApp and fell back to Streamlit's font. */
+  :is([role="dialog"], [data-testid="stPopoverBody"]) :is(p, span, div, label, button, input, textarea, h1, h2, h3, h4) {{
     font-family: {FONT};
   }}
-  .stApp code, .stApp pre {{ font-family: revert; }}
+  .stApp code, .stApp pre, [role="dialog"] :is(code, pre, code *), [data-testid="stPopoverBody"] :is(code, pre, code *) {{ font-family: monospace; }}
   /* Icon glyphs keep their own font: the nav icons (stIconMaterial), the
      alert icons (stAlertDynamicIcon -- st.info's lock showed as the word
      "lock") and our own spans by class. */
   .stApp [data-testid="stIconMaterial"], .stApp [data-testid$="DynamicIcon"],
-  .stApp .material-symbols-rounded {{
+  .stApp .material-symbols-rounded, :is([role="dialog"], [data-testid="stPopoverBody"]) :is([data-testid="stIconMaterial"], [data-testid$="DynamicIcon"]) {{
     font-family: 'Material Symbols Rounded';
   }}
 
@@ -388,13 +390,63 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
   .ais-env-note {{ color: {t.INK_SOFT}; font-size: .85rem; line-height: 1.4; margin-bottom: 1rem; }}
   .ais-env-note b {{ font-weight: 600; }}
 
+  /* THE READING LADDER (2026-12-22). Every page reads in the same four steps, so
+     the eye always knows what is next. Size, weight and colour move together:
+
+       1  the figure or the job   30px / 600 / ink     metrics, .ais-lead b, .ais-rv strong
+       2  the section's name      20px / 600 / ink     card titles, #### headings
+       3  what you read or click  15-16px / 400-500 / ink
+       4  what explains it        13px / 400 / soft    captions, labels, help
+
+     The page title names where you are and no longer outweighs the page. Bold is
+     for steps 1 and 2; a caption is never bold. */
+  .stApp [data-testid="stMarkdownContainer"] :is(h3, h4) {{
+    font-size: 1.25rem; font-weight: 600; letter-spacing: -.015em; line-height: 1.25; color: {t.INK};
+    padding: 0; margin: .75rem 0 .25rem;
+  }}
+  .stApp [data-testid="stMarkdownContainer"] :is(h5, h6) {{
+    font-size: 1rem; font-weight: 600; line-height: 1.3; color: {t.INK}; padding: 0; margin: .5rem 0 .25rem;
+  }}
+  :is(.stApp, [role="dialog"]) [data-testid="stCaptionContainer"] p {{
+    font-size: 13px; line-height: 1.5; color: {t.INK_SOFT}; opacity: 1; max-width: 80ch; text-wrap: pretty;
+  }}
+  [data-testid="stCaptionContainer"] {{ opacity: 1; }}
+  :is(.stApp, [role="dialog"]) [data-testid="stCaptionContainer"] strong {{ font-weight: 500; color: {t.INK}; }}
+  [role="dialog"] h2 {{ font-size: 1.25rem; font-weight: 600; letter-spacing: -.015em; }}
+
+  /* A card that asks for something: the job, large, then one line of context. */
+  .ais-lead {{ display: flex; flex-direction: column; gap: 4px; margin-bottom: 1rem; }}
+  .ais-lead b {{ font-size: 30px; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; color: {t.INK}; text-wrap: balance; }}
+  .ais-lead span {{ font-size: 15px; color: {t.INK_SOFT}; line-height: 1.4; }}
+
+  /* One charge under review: amount, who, then when and what in grey. */
+  .ais-rv {{ display: flex; flex-direction: column; margin-bottom: 1rem; }}
+  .ais-rv strong {{ font-size: 36px; font-weight: 600; letter-spacing: -.035em; line-height: 1.1; color: {t.INK}; font-variant-numeric: tabular-nums; }}
+  .ais-rv b {{ font-size: 20px; font-weight: 600; letter-spacing: -.015em; line-height: 1.3; color: {t.INK}; margin-top: 4px; }}
+  .ais-rv span {{ font-size: 14px; color: {t.INK_SOFT}; line-height: 1.5; margin-top: 2px; }}
+  .st-key-charge_match {{ background: {t.SUBTLE}; border: 1px solid {t.GRID}; border-radius: 16px; padding: 16px; }}
+  .ais-rv-match {{ display: flex; flex-direction: column; gap: 2px; margin-bottom: 1rem; }}
+  .ais-rv-match small {{ font-size: 13px; color: {t.INK_SOFT}; }}
+  .ais-rv-match b {{ font-size: 18px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; color: {t.INK}; text-wrap: balance; }}
+  .ais-rv-match span {{ font-size: 14px; line-height: 1.5; color: {t.INK_SOFT}; }}
+  .st-key-event_charges [data-testid="stCheckbox"] label > span + div {{ box-shadow: 0 0 0 1.5px {t.INK_MUTE}; }}
+  .st-key-event_charges [data-testid="stCheckbox"] label:has(input:checked) > span + div {{ box-shadow: none; }}
+  /* On a phone the two month arrows would each take a row of their own; the month list is enough. */
+  @media (max-width: 640px) {{ [data-testid="stColumn"]:has(.st-key-charges_prev), [data-testid="stColumn"]:has(.st-key-charges_next) {{ display: none; }} }}
+  .ais-rv-lead {{ font-size: 13px; color: {t.INK_SOFT}; margin-bottom: 4px; }}
+  .ais-rv-list {{ list-style: none; margin: 0 0 1rem; padding: 0; font-size: 15px; color: {t.INK}; }}
+  .ais-rv-list li {{ display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; margin: 0; border-bottom: 1px solid {t.GRID}; }}
+  .ais-rv-list b {{ font-weight: 500; font-variant-numeric: tabular-nums; }}
+  .ais-rv-count {{ font-size: 13px; color: {t.INK_SOFT}; font-variant-numeric: tabular-nums; margin-bottom: 1rem; }}
+  .ais-rv-last {{ font-size: 13px; color: {t.POSITIVE}; margin-bottom: 1rem; }}
+
   /* Page header */
   /* Title, subtitle and (inside a hub) the view switcher share one rhythm: the
      subtitle wraps at a readable measure and always leaves room before the pills. */
   .ais-head {{ margin-bottom: .2rem; padding-bottom: .55rem; animation: ais-rise .56s {EASE} both; }}
   .ais-head h1 {{
-    font-size: 2.5rem; font-weight: 600; letter-spacing: -.035em; line-height: 1.05;
-    margin: 0 0 .35rem; padding: 0; color: {t.INK};
+    font-size: 1.75rem; font-weight: 600; letter-spacing: -.03em; line-height: 1.15;
+    margin: 0 0 .25rem; padding: 0; color: {t.INK};
   }}
   a.ais-todo-link {{
     color: {t.INK}; font-weight: 500; text-decoration: none;
@@ -406,11 +458,11 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
   a.ais-todo-link:hover {{ text-decoration: underline; }}
   .ais-section {{ margin: 2.4rem 0 .2rem; scroll-margin-top: 80px; }}
   .ais-section h2 {{
-    font-size: 1.6rem; font-weight: 600; letter-spacing: -.025em; line-height: 1.1;
+    font-size: 1.5rem; font-weight: 600; letter-spacing: -.025em; line-height: 1.1;
     margin: 0 0 .3rem; padding: 0; color: {t.INK};
   }}
   .ais-section p {{ color: {t.INK_SOFT}; font-size: .95rem; margin: 0; }}
-  .ais-head p {{ color: {t.INK_SOFT}; font-size: 1rem; line-height: 1.5; margin: 0; max-width: 70ch; text-wrap: pretty; }}
+  .ais-head p {{ color: {t.INK_SOFT}; font-size: .95rem; line-height: 1.5; margin: 0; max-width: 70ch; text-wrap: pretty; }}
   .ais-head-gap {{ height: 1rem; }}
   .ais-rule {{ height: 0; background: none; margin: 1.2rem 0; border: 0; }}
 
@@ -445,7 +497,7 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
 
   .ais-card-head {{
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    min-height: 36px; font-size: 16.5px; font-weight: 600; letter-spacing: -.01em; color: {t.INK};
+    min-height: 36px; font-size: 20px; font-weight: 600; letter-spacing: -.015em; line-height: 1.25; color: {t.INK};
   }}
   .ais-legend {{ display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; font-weight: 400; color: {t.INK_SOFT}; }}
   .ais-legend span {{ display: inline-flex; align-items: center; gap: 6px; }}
@@ -460,9 +512,9 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
   [class*="st-key-hero-"] [data-testid="stMetric"] {{
     background: transparent; box-shadow: none; padding: 0; animation: none;
   }}
-  [data-testid="stMetricLabel"] p {{ font-size: 14.5px; font-weight: 500; color: {t.INK_SOFT}; }}
+  [data-testid="stMetricLabel"] p {{ font-size: 13.5px; font-weight: 400; color: {t.INK_SOFT}; }}
   [data-testid="stMetricValue"] {{
-    font-size: 28px; font-weight: 600; letter-spacing: -.035em; color: {t.INK};
+    font-size: 30px; font-weight: 600; letter-spacing: -.035em; line-height: 1.2; color: {t.INK};
     font-variant-numeric: tabular-nums;
   }}
   [data-testid="stMetricDelta"] {{

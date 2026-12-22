@@ -43,7 +43,9 @@ import pandas as pd
 from .. import settings
 from ..config.categories import current_committee_id
 from ..domain import flags as flags_domain
-from .backend import LINK_REFUSED, Backend, TransactionChange, UpdateResult, UploadReceipt, normalize_email
+from .backend import (
+    LINK_REFUSED, Backend, TransactionChange, UpdateResult, UploadReceipt, normalize_email, reject_refusal,
+)
 
 PAGE_SIZE = 1000
 
@@ -1444,6 +1446,10 @@ class SupabaseBackend(Backend):
                     old = self._one("events", "title", event_id=int(link["event_id"]))
                     before = old.get("title") if old else None
                 self._write_confirmed_link(int(transaction_id), int(event_id), actor)
+                try:
+                    self._clear_rejection(int(transaction_id), 0, actor)   # it has an event now
+                except Exception:  # noqa: BLE001 - the link is saved and wins over a stale "needs no event"
+                    pass
                 self._audit(
                     transaction_id=int(transaction_id), action="event_link", actor=actor, field="event",
                     old_value=before, new_value=f"{event['title']} ({event['event_date']})",
@@ -1521,7 +1527,7 @@ class SupabaseBackend(Backend):
             rows: list[dict] = []
             for link in links:
                 tid, eid = int(link["transaction_id"]), int(link["event_id"])
-                if tid in linked or eid not in known_events or (tid, eid) in rejected:
+                if tid in linked or eid not in known_events or (tid, eid) in rejected or (tid, 0) in rejected:
                     result.unchanged += 1
                     continue
                 confidence = link.get("confidence")
@@ -1653,6 +1659,76 @@ class SupabaseBackend(Backend):
         except Exception as exc:  # noqa: BLE001
             result.error = f"{type(exc).__name__}: {exc}"
         return result
+
+    def reject_event_match(
+        self, transaction_id: int, event_id: int, actor: str,
+        allowed_committee_ids: tuple[int, ...] | None = None, reason: str = "",
+    ) -> UpdateResult:
+        """
+        As sqlite_backend.py. The rejection is written before the link goes, so a
+        failure halfway never leaves a charge with neither.
+        """
+        result = UpdateResult()
+        tid, eid = int(transaction_id), int(event_id)
+        try:
+            charge = self._one("transactions", "budget_category", transactionid=tid)
+            link = self._one("event_links", "event_id,status", transaction_id=tid)
+            event = self._one("events", "title", event_id=eid) if eid else None
+            problem = reject_refusal(
+                None if charge is None else current_committee_id(charge.get("budget_category")),
+                link.get("status") if link else None, allowed_committee_ids,
+                exists=charge is not None and (eid == 0 or event is not None), filing=eid == 0,
+            )
+            if problem:
+                result.error = problem
+                return result
+            old = self._one("events", "title", event_id=int(link["event_id"])) if link else None
+            self._admin.table("event_link_rejections").upsert(
+                {
+                    "transaction_id": tid, "event_id": eid, "rejected_by": actor,
+                    "reason": (reason or "").strip() or None,
+                    "rejected_at": _now(), "cleared_at": None, "cleared_by": None,
+                },
+                on_conflict="transaction_id,event_id",
+            ).execute()
+            if link and (eid == 0 or int(link["event_id"]) == eid):
+                self._admin.table("event_links").delete().eq("transaction_id", tid).execute()
+            self._audit(
+                transaction_id=tid, action="event_link", actor=actor, field="event",
+                old_value=old.get("title") if old else None,
+                new_value=f"no event needed: {reason.strip()}" if eid == 0 else f"not for {event['title']}",
+            )
+            result.updated = 1
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
+    def clear_event_rejection(
+        self, transaction_id: int, event_id: int, actor: str,
+        allowed_committee_ids: tuple[int, ...] | None = None,
+    ) -> UpdateResult:
+        result = UpdateResult()
+        tid, eid = int(transaction_id), int(event_id)
+        try:
+            charge = self._one("transactions", "budget_category", transactionid=tid)
+            problem = reject_refusal(
+                None if charge is None else current_committee_id(charge.get("budget_category")),
+                None, allowed_committee_ids, exists=charge is not None, filing=eid == 0,
+            )
+            if problem:
+                result.error = problem
+                return result
+            self._clear_rejection(tid, eid, actor)
+            self._audit(transaction_id=tid, action="event_link", actor=actor, field="event", new_value="back in review")
+            result.updated = 1
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
+    def _clear_rejection(self, transaction_id: int, event_id: int, actor: str) -> None:
+        self._admin.table("event_link_rejections").update(
+            {"cleared_at": _now(), "cleared_by": actor}
+        ).eq("transaction_id", int(transaction_id)).eq("event_id", int(event_id)).is_("cleared_at", "null").execute()
 
     def load_link_rejections(self) -> pd.DataFrame:
         return pd.DataFrame(self._paged(

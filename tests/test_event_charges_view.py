@@ -227,8 +227,10 @@ def test_the_president_sees_everything_and_has_no_controls(charges_db):
 def test_confirm_all_inferred_asks_first_and_only_touches_this_committees_charges(charges_db):
     app = run_as(auth.Role.OFFICER, MEMBERSHIP)
     ask = button(app, "charges_bulk_ask")
-    assert ask is not None and "Confirm 1 strong & probable match" in ask.label and "$1,111" in ask.label and "Membership" in ask.label
+    assert ask is not None and ask.label == "Confirm 1 likely"
     ask.click().run()
+    asked = everything(app)
+    assert "Confirm 1 link worth" in asked and "1,111" in asked and "Membership 1" in asked, "it says what it will touch"
     assert _link(charges_db, "a") == ("m-1", "inferred"), "asking changes nothing"
     button(app, "charges_bulk_yes").click().run()
     assert _link(charges_db, "a") == ("m-1", "confirmed")
@@ -238,7 +240,7 @@ def test_confirm_all_inferred_asks_first_and_only_touches_this_committees_charge
 def test_the_summary_counts_confirmed_charges(charges_db):
     app = run_as(auth.Role.OFFICER, MEMBERSHIP)
     text = everything(app).replace("*", "")
-    assert "1 of 3" in text and "charges confirmed in September" in text
+    assert "2 charges to review" in text and "1 of 3 done in September" in text
 
 
 def test_the_events_panel_shows_inferred_links_apart_and_confirms_them(charges_db):
@@ -271,12 +273,47 @@ def test_the_charge_opens_in_a_dialog_and_stays_shut_after_dismissal(charges_db)
     app.session_state["charges_panel_closed"] = a
     app.run()
     assert button(app, f"charges_confirm_{a}") is None
-    # Clicking the event card for the selected charge reopens it with that event pre-picked.
-    m2 = _event(charges_db, "m-2")
-    app.session_state["charges_pick"] = f"event:{m2}"
-    app.run()
-    assert button(app, f"charges_confirm_{a}") is not None
-    assert app.selectbox(key=f"charges_link_{a}").value == m2
+
+
+def test_an_event_opens_its_possible_charges_and_saves_several_at_once(charges_db):
+    a, c, m1 = _ids(charges_db)["a"], _ids(charges_db)["c"], _event(charges_db, "m-1")
+    with sqlite3.connect(charges_db) as db:   # bought the day before: possible, but nothing else says so
+        db.execute("UPDATE transactions SET transaction_date = '2026-09-09', details = 'PURCHASE AUTHORIZED ON 09/09 ZZSHOPC' "
+                   "WHERE transactionid = ?", (c,))
+    app = run_as(auth.Role.OFFICER, MEMBERSHIP, charges_pick=f"event:{m1}")
+    assert_clean(app, "event panel")
+    tick = lambda i: app.checkbox(key=f"charges_event_tick_{m1}_{i}")
+    assert tick(a).value and "2,222.22" in everything(app), "the guess is ticked; the confirmed charge is listed"
+    tick(c).check().run()
+    go = button(app, f"charges_event_go_{m1}")
+    assert go.label == "Confirm 2 charges"
+    go.click().run()
+    assert_clean(app, "event panel after saving")
+    assert _link(charges_db, "a") == ("m-1", "confirmed") and _link(charges_db, "c") == ("m-1", "confirmed")
+    assert "No open charges look like they belong" in everything(app)
+    button(app, "charges_event_next").click().run()
+    assert app.session_state["charges_event"] == _event(charges_db, "m-2"), "a VP steps over other committees' events"
+
+
+def test_an_event_panel_hides_other_committees_money_and_is_view_only_for_the_president(charges_db):
+    c1, m1 = _event(charges_db, "c-1"), _event(charges_db, "m-1")
+    vp = run_as(auth.Role.OFFICER, MEMBERSHIP, charges_pick=f"event:{c1}")
+    assert "9,876.54" not in everything(vp) and button(vp, f"charges_event_go_{c1}") is None
+    president = run_as(auth.Role.PRESIDENT, charges_pick=f"event:{m1}")
+    assert_clean(president, "event panel as President")
+    assert button(president, f"charges_event_go_{m1}") is None and all(c.disabled for c in president.checkbox)
+
+
+def test_likely_events_are_one_click_each(charges_db):
+    a, c1 = _ids(charges_db)["a"], _event(charges_db, "c-1")
+    with sqlite3.connect(charges_db) as db:   # the day of another committee's event: too thin to suggest, worth offering
+        db.execute("DELETE FROM event_links WHERE transaction_id = ?", (a,))
+        db.execute("UPDATE transactions SET transaction_date = '2026-09-11', details = 'PURCHASE AUTHORIZED ON 09/11 ZZSHOPA' "
+                   "WHERE transactionid = ?", (a,))
+    app = run_as(auth.Role.TREASURER, charges_selected=a)
+    assert_clean(app, "likely events")
+    button(app, f"charges_alt_{a}_{c1}").click().run()
+    assert _link(charges_db, "a") == ("c-1", "confirmed")
 
 
 def test_the_confirm_trigger_confirms_one_link_and_a_weak_guess_is_never_in_bulk(charges_db):
@@ -303,5 +340,71 @@ def test_the_president_is_view_only_and_the_confirm_trigger_does_nothing(charges
 
 def test_the_dollar_strip_and_status_words_are_on_the_page(charges_db):
     text = everything(run_as(auth.Role.TREASURER, charges_filter="All"))
-    assert "Not yet confirmed" in text and "Suggestions" in text and "Probable" in text
+    assert "Not yet confirmed" in text and "Not on an event" in text and "Probable" in text
     assert "% sure" not in text
+
+
+# --- Reviewing one after another, and charges that need no event (2026-12-22) ------------
+
+def _rejections(path, tag):
+    with sqlite3.connect(path) as db:
+        return db.execute("SELECT event_id, reason FROM event_link_rejections WHERE transaction_id = ? AND cleared_at IS NULL",
+                          (_ids(path)[tag],)).fetchall()
+
+
+def test_answering_a_charge_brings_up_the_next_one_until_none_are_left(charges_db):
+    a, c = _ids(charges_db)["a"], _ids(charges_db)["c"]
+    app = run_as(auth.Role.OFFICER, MEMBERSHIP)
+    button(app, "charges_review_go").click().run()
+    assert button(app, f"charges_confirm_{a}") is not None, "the clearest match comes first"
+    button(app, f"charges_confirm_{a}").click().run()
+    assert_clean(app, "after the first answer")
+    assert app.session_state["charges_selected"] == c and button(app, "charges_back") is not None
+    app.pills(key=f"charges_mode_{c}").set_value("Impromptu social").run()
+    app.text_input(key=f"charges_file_note_{c}").set_value("Pizza after the workshop").run()
+    button(app, f"charges_file_go_{c}").click().run()
+    assert_clean(app, "after the last answer")
+    assert _rejections(charges_db, "c") == [(0, "Impromptu social: Pizza after the workshop")]
+    assert button(app, "charges_finish") is not None and "Every charge in September is settled" in everything(app)
+
+
+def test_filing_never_touches_the_category_and_can_be_taken_back(charges_db):
+    c = _ids(charges_db)["c"]
+    app = run_as(auth.Role.TREASURER, charges_selected=c)
+    app.pills(key=f"charges_mode_{c}").set_value("Payback").run()
+    button(app, f"charges_file_go_{c}").click().run()
+    with sqlite3.connect(charges_db) as db:
+        assert db.execute("SELECT budget_category, amount FROM transactions WHERE transactionid = ?", (c,)).fetchone() \
+            == (MEMBERSHIP, -float(MINE_C))
+    app = run_as(auth.Role.TREASURER, charges_selected=c, charges_filter="All")
+    assert "Payback" in everything(app)
+    button(app, f"charges_unfile_{c}").click().run()
+    assert _rejections(charges_db, "c") == []
+
+
+def test_other_needs_a_note(charges_db):
+    c = _ids(charges_db)["c"]
+    app = run_as(auth.Role.TREASURER, charges_selected=c)
+    app.pills(key=f"charges_mode_{c}").set_value("Other").run()
+    button(app, f"charges_file_go_{c}").click().run()
+    assert _rejections(charges_db, "c") == [] and "Add a short note" in everything(app)
+
+
+def test_not_this_event_turns_a_guess_down_and_keeps_the_charge_open(charges_db):
+    a = _ids(charges_db)["a"]
+    app = run_as(auth.Role.TREASURER, charges_selected=a)
+    button(app, f"charges_notthis_{a}").click().run()
+    assert_clean(app, "guess turned down")
+    assert _link(charges_db, "a") is None and _rejections(charges_db, "a") == [(_event(charges_db, "m-1"), None)]
+    assert app.session_state["charges_selected"] == a
+    assert button(app, f"charges_notthis_{a}") is None or "Zzmembership Social" not in str(
+        [m.value for m in app.markdown if "ais-rv-match" in str(m.value)]), "the same event is not offered again"
+    with sqlite3.connect(charges_db) as db:
+        assert db.execute("SELECT COUNT(*) FROM transaction_flags").fetchone()[0] == 0
+
+
+def test_the_president_cannot_file_a_charge(charges_db):
+    c = _ids(charges_db)["c"]
+    app = run_as(auth.Role.PRESIDENT, charges_selected=c, charges_filter="All")
+    keys = [b.key or "" for b in app.button]
+    assert not any(k.startswith(("charges_file", "charges_notthis", "charges_review_go", "charges_unfile", "charges_skip")) for k in keys)

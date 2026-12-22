@@ -217,7 +217,7 @@ term_events["InferredPurchases"] = term_events["InferredPurchases"].fillna(0).as
 # purchases linked to it -- the event's cost belongs to its committee.
 term_events.loc[~term_events["committee_id"].map(is_mine), ["Spent", "Purchases", "Inferred", "InferredPurchases"]] = 0
 
-suggestions = events_domain.suggest_links(money, all_events, links, committees)
+suggestions = repo.open_suggestions(events_domain.suggest_links(money, all_events, links, committees))
 term_ids = set(term_events.loc[term_events["committee_id"].map(is_mine), "event_id"])
 term_suggestions = [s for s in suggestions if s.event_id in term_ids]
 
@@ -393,7 +393,8 @@ def _event_panel(event_id: int) -> None:
                 _changed("Unlinked.")
 
     nearby = _money_near(day)
-    here = [s for s in events_domain.suggest_links(nearby, all_events, links_now, committees) if s.event_id == event_id]
+    here = [s for s in repo.open_suggestions(events_domain.suggest_links(nearby, all_events, links_now, committees))
+            if s.event_id == event_id]
     if here:
         shell.heading("Suggested for this event", shell.pill(str(len(here)), "muted"))
         for s in sorted(here, key=lambda s: -s.score):

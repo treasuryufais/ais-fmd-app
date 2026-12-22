@@ -239,6 +239,33 @@ def test_a_dispute_removes_the_link_rejects_the_pair_and_opens_a_flag():
     assert list(backend.load_link_rejections()["transaction_id"]) == [101]
 
 
+def test_filing_a_charge_as_needing_no_event_drops_a_guess_and_linking_it_later_unfiles_it():
+    fake = seeded()
+    fake.tables["event_links"] = [{"transaction_id": 101, "event_id": 1, "status": "inferred"}]
+    backend = backend_with(fake)
+    assert backend.reject_event_match(101, 0, VP, (MARKETING,), "Payback").error, "not their charge"
+    assert backend.reject_event_match(101, 0, VP, (MEMBERSHIP,), "Payback: pizza").updated == 1
+    assert link_of(fake, 101) is None
+    assert fake.rows("transaction_audit")[-1]["new_value"] == "no event needed: Payback: pizza"
+    guess = [{"transaction_id": 101, "event_id": 2, "confidence": 0.9}]
+    assert backend.record_inferred_links(guess, "seed").updated == 0, "a filed charge is never guessed again"
+    assert backend.link_transactions_to_events([(101, 1)], TREASURER).updated == 1
+    assert backend.load_link_rejections().empty
+
+
+def test_a_confirmed_link_is_not_turned_down_by_a_vp_and_a_guess_is():
+    fake = seeded()
+    fake.tables["event_links"] = [{"transaction_id": 101, "event_id": 1, "status": "confirmed"}]
+    backend = backend_with(fake)
+    assert "confirmed" in backend.reject_event_match(101, 1, VP, (MEMBERSHIP,)).error
+    assert "confirmed" in backend.reject_event_match(101, 0, VP, (MEMBERSHIP,), "Payback").error
+    assert link_of(fake, 101) is not None
+    fake.tables["event_links"][0]["status"] = "inferred"
+    assert backend.reject_event_match(101, 1, VP, (MEMBERSHIP,)).updated == 1 and link_of(fake, 101) is None
+    assert backend.clear_event_rejection(101, 1, VP, (MEMBERSHIP,)).updated == 1
+    assert backend.load_link_rejections().empty
+
+
 def test_a_failed_flag_insert_keeps_the_link():
     fake = seeded()
     fake.tables["event_links"] = [{"transaction_id": 101, "event_id": 1, "status": "confirmed"}]
@@ -480,7 +507,7 @@ EVENT_METHODS = (
     "fetch_events", "sync_events", "set_event_attendance", "fetch_event_links",
     "link_transactions_to_events", "unlink_transaction_from_event", "load_link_rejections",
     "load_link_history", "resolve_event_dispute", "record_inferred_links", "confirm_event_links",
-    "dispute_event_link", "fetch_planned_events", "replace_planned_events", "save_planned_event",
+    "dispute_event_link", "reject_event_match", "clear_event_rejection", "fetch_planned_events", "replace_planned_events", "save_planned_event",
     "delete_planned_event", "fetch_event_plan_settings", "save_event_plan_settings",
     "fetch_game_schedule", "save_game_schedule", "fetch_event_ideas", "replace_event_ideas",
 )

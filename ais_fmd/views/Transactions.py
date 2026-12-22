@@ -137,7 +137,8 @@ confirmed_event = (
 )
 suggested_event = {
     s.transaction_id: s
-    for s in events_domain.suggest_links(view, all_events, event_links, repo.load_committees())
+    for s in repo.open_suggestions(
+        events_domain.suggest_links(view, all_events, event_links, repo.load_committees()))
 }
 
 

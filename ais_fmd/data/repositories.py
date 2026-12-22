@@ -689,6 +689,38 @@ def load_link_rejections() -> pd.DataFrame:
     return _link_rejections(data_version())
 
 
+def open_suggestions(suggestions: list) -> list:
+    """Event suggestions minus the ones somebody already turned down, and charges filed as needing no event."""
+    from ..domain import events as events_domain
+
+    try:
+        return events_domain.keep_open_suggestions(suggestions, load_link_rejections())
+    except Exception:  # noqa: BLE001 - a database from before the table: nothing was turned down
+        return suggestions
+
+
+@_blocked_when_read_only(_update_refusal)
+def reject_event_match(
+    transaction_id: int, event_id: int, actor: str,
+    allowed_committee_ids: tuple[int, ...] | None = None, reason: str = "",
+) -> UpdateResult:
+    """This charge isn't for that event (event_id 0: for no event at all, with a label and note in `reason`)."""
+    result = backend().reject_event_match(transaction_id, event_id, actor, allowed_committee_ids, reason)
+    if result.updated:
+        invalidate()
+    return result
+
+
+@_blocked_when_read_only(_update_refusal)
+def clear_event_rejection(
+    transaction_id: int, event_id: int, actor: str, allowed_committee_ids: tuple[int, ...] | None = None,
+) -> UpdateResult:
+    result = backend().clear_event_rejection(transaction_id, event_id, actor, allowed_committee_ids)
+    if result.updated:
+        invalidate()
+    return result
+
+
 def load_link_history(transaction_id: int) -> pd.DataFrame:
     """One charge's event-link audit rows, newest first. Not cached: read when a dialog opens."""
     return backend().load_link_history(int(transaction_id))
