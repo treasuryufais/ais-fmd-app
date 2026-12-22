@@ -126,7 +126,7 @@ Everything in `CLAUDE.md` applies. In particular:
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
 | 1. Read-only pages | Done 2026-12-21: Home, Dues, the Transactions list, My Committee, Alerts & Data Quality, Reconciliation (reading), the Audit Log and Help (the runbook). Every part of those pages that writes is phase 2 |
 | 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; all of Needs attention (booking rows that have no committee; the treasurer's verdict on a VP's flag; the AI check's run and its flags); Import & review (a statement from the file to the books); Roster (the membership list, who has not paid, confirming a near-miss name). The Dues page itself writes nothing: its price dates are set on Treasury and move with it; Officer Access (who signs in with Google, and as what); all of Treasury (Budgets, Terms, Export); a VP's My Transactions (their committee's ledger, its download, and flagging a charge as not theirs); a VP's My Plan (the category plan for this semester and next, filling it in from past spending, and the budget request); Planner (the scenario calculator, which writes nothing). **Every page in phases 1 and 2 is moved.** Left in phase 2: nothing. Next: phase 3, the Events hub |
-| 3. Events hub | Started 2026-12-22. Done: Calendar (the month and list views, an event's panel, linking purchases to events, syncing a schedule file). Left: Charges, then Plan, which is still the prototype |
+| 3. Events hub | Started 2026-12-22. Done: Calendar (the month and list views, an event's panel, linking purchases to events, syncing a schedule file) and Charges (the month's charge map, a charge's panel, confirm, link and move, "Not this event", unlink, undo). Left: Plan, which is still the prototype |
 | 4 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
@@ -134,6 +134,11 @@ Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging
 Noticed in shared code while porting, left alone because it also runs the live app. Each is a small `staging`
 PR if Mason wants it:
 
+- **An unlink reason past 200 characters is cut without saying so.** The Charges dialog's "Reason (optional)" box
+  allows 300 (`ais_fmd/views/EventCharges.py`); `unlink_transaction_from_event` keeps the first 200 in the audit
+  row. The new page stops at 200 and says so.
+- The Charges by-committee table shows $126 for $126.89 (the grid's `$%d` cuts the cents) under a strip that
+  rounds the same money to $127.
 - The board pack's summary says "1 item need attention" (`ais_fmd/domain/report.py`; should read "needs").
 - **The Roster upload on the live app stores what pandas guesses** (`ais_fmd/views/Roster.py` reads the sheet
   with default types; `ais_fmd/domain/roster.py` then turns each value into text). A blank row in a sheet with
@@ -220,7 +225,7 @@ a page saying it is still in the Streamlit app.
 | Home (`Home.py`; the old `Dashboard.py` merged into it) | Everyone but a VP, who lands on My Committee | `/`, `/home/detail` | Moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer and President: every figure, chart, the scope and semester pickers and the budgets table agree. Differences, all meant: see "Home" under the table. Not yet seen by Mason |
 | Dues (`DuesHub`: `Dues`, `Roster` for the treasurer) | Everyone but a VP | `/dues`, `/dues/roster` | Dues: moved 2026-12-21. Compared with Streamlit as Treasurer and President on the sample data, with and without a roster and dues prices: every figure, the 24 flagged payments, all four tables and the chart agree. Differences, all meant: see "Dues" under the table. Roster: moved 2026-12-22. Compared with Streamlit as Treasurer on the sample data with one made-up membership sheet: on the same stored roster the five figures, the four notices, the six tab labels and the likely match read the same word for word. The same sheet read by each site differs, and that is meant: see "Roster" under the table. Not yet seen by Mason |
 | Transactions (`TransactionsHub`: `ImportStatement` for the treasurer, `Transactions`, `ReviewQueue` for the treasurer) | Everyone but a VP | `/transactions/import`, `/transactions`, `/transactions/review` | All transactions: the list moved 2026-12-21, and saving (category changes and event confirmations, Treasurer and Admin) moved the same day in phase 2. Compared with Streamlit as Treasurer on the sample data: the same rows in the same order, the same counts for each filter and search tried; a saved change writes the same two audit entries. Differences, all meant: see "Transactions" under the table. Needs attention: the Uncategorized list and its save moved 2026-12-21. Compared with Streamlit as Treasurer on the sample data: the same three counts, the same figures, the same 12 rows in the same order with the same suggestions and reasons; a booked row writes the same audit entries and the same training label. Disputed by VPs moved the same day: with three flags made on the sample data (a disputed event link, a "not ours", and one whose charge had moved since), the list read the same as Streamlit's word for word, and each verdict wrote the same audit entries. AI check flags moved the same day: with one made-up run in the sample data, the figures and the three open flags read the same as Streamlit's, apart from the "nan" noted below. A real run could not be made (the model is off on sample data). Differences: see "Needs attention" under the table. Import & review moved 2026-12-22. Compared with Streamlit as Treasurer on the sample data, with one made-up export read by both: the same status bar, the same 22 rows under Needs you in the same order with the same wording, the same totals, and after one choice the same totals again. Saved from the new site (29 rows, 3 of them with a choice, one rule booking corrected): Streamlit then listed the statement the same way and, given the file again, found every row already in the books. Differences: see "Import & review" under the table. Not checked: a Haiku run (the model is off on sample data), and a real export from the bank |
-| Events (`EventsHub`: `Events` = Calendar, `EventPlan` = Plan, `EventCharges` = Charges; Plan and Charges for officers) | Everyone | `/events`, `/events/plan`, `/events/charges` | **Calendar: moved 2026-12-22.** Compared with Streamlit on the local sample database after syncing a made-up schedule workbook (18 events over three semesters) through the new page. As Treasurer: the two sync cards, the four tiles (13 events, 12 held; $0.00; average 38; 9 to match), October and December day for day, the nine suggested purchases with the same five ticked and the same reasons, and the Halloween Social's panel, all the same. Then, on the new site, one purchase linked, moved and unlinked from a panel and five linked from the table; Streamlit read the result back the same ($845.65 across 4 events, 4 left to match, the amounts on the chips), and again after a guess was confirmed ($948.91 across 5 events, $126.89 not yet confirmed). As Membership VP: the same tiles, month and three purchases to match on both, and the same wording. See "Events > Calendar: what differs". Not compared: Streamlit's List view cell by cell (it is drawn on a canvas), and the upload on Streamlit's side. Plan: the prototype only (made-up history, in memory, never saved). Charges: not moved |
+| Events (`EventsHub`: `Events` = Calendar, `EventPlan` = Plan, `EventCharges` = Charges; Plan and Charges for officers) | Everyone | `/events`, `/events/plan`, `/events/charges` | **Calendar: moved 2026-12-22.** Compared with Streamlit on the local sample database after syncing a made-up schedule workbook (18 events over three semesters) through the new page. As Treasurer: the two sync cards, the four tiles (13 events, 12 held; $0.00; average 38; 9 to match), October and December day for day, the nine suggested purchases with the same five ticked and the same reasons, and the Halloween Social's panel, all the same. Then, on the new site, one purchase linked, moved and unlinked from a panel and five linked from the table; Streamlit read the result back the same ($845.65 across 4 events, 4 left to match, the amounts on the chips), and again after a guess was confirmed ($948.91 across 5 events, $126.89 not yet confirmed). As Membership VP: the same tiles, month and three purchases to match on both, and the same wording. See "Events > Calendar: what differs". Not compared: Streamlit's List view cell by cell (it is drawn on a canvas), and the upload on Streamlit's side. **Charges: moved 2026-12-22.** Compared with Streamlit on the same local sample database. As Treasurer: December and October (Show: All) word for word, that is the summary line, the dollars-by-status strip, the count of each status, the by-committee table, every week's charges and events with their totals, the bulk-confirm button, and the open panel of a Probable link. Then, on the new site: a guess confirmed from its box, a charge linked from its panel, one linked by dragging it onto an event and taken back with Undo, and a link removed with a reason. As Membership VP: "Not this event" sent with a reason (after a too-short one was sent back). Streamlit, restarted, showed the VP the same month afterwards (2 of 5 confirmed, $214 confirmed, $240 in suggestions, the "Not this event: Halloween Social — sent to the treasurer today" note) and the same panel for that charge, history included. A VP's `?committee=7` is refused. Phone width: the list of events with their charges, no sideways scroll. See "Events > Charges: what differs". Not compared: dragging with a real mouse (the drop was sent by script), Streamlit's own confirm and undo buttons, the President's view on Streamlit. Plan: the prototype only (made-up history, in memory, never saved) |
 | Planner (`Planner`) | Treasurer and President | `/planner` | Moved 2026-12-22. Compared with Streamlit as Treasurer on the sample data: the baseline sentence and the opening figures, and three scenarios set on both (dues $40 with 150 members and other income down $9,000; the same with Membership at 150% and Consulting at 0%; each term's own opening figures), all to the cent. Differences: see "Planner" under the table |
 | Assistant (`AssistantHub`: `Assistant`, `Runbook` = Help; a VP gets Assistant without Help) | Everyone | `/assistant`, `/assistant/help` | Help: moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer: the live figures and all four sections word for word, apart from the two additions listed under "Help" below the table. Assistant: not moved (phase 4), so until then the Assistant link opens Help for everyone but a VP. Not yet seen by Mason |
 | My Committee (`Officer`) | Officers | `/committee`, `/committee/report` | Moved 2026-12-21. Compared with Streamlit on the sample data as the Membership, Operations and Marketing VPs, the President, and the Treasurer picking Operations in Fall 2024 (an overspent term): every word and figure on the page agrees, and "See the numbers" row for row. A VP naming another committee is refused on the page and on the report, before anything is read. Differences, all meant: see "My Committee" under the table. Not yet seen by Mason |
@@ -330,8 +335,8 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
 - "Move it to" is on the card from the start (Streamlit showed it once "move" was picked), and "Link to another
   event" is not greyed out until an event is picked: pressing it without one says to choose one.
 - A flag someone else closed in the meantime says so. Streamlit said the verdict had been applied.
-- "Open in Charges" is a link to Events > Charges with the month and the charge in the address. That page is not
-  moved yet, so for now it lands on the note that says so.
+- "Open in Charges" is a link to Events > Charges with the month and the charge in the address, where that
+  charge's panel opens.
 - Recently closed is a plain table of the last ten; it has no sort headings.
 
 ### Needs attention (AI check flags): what differs from the Streamlit page
@@ -467,8 +472,7 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
   function. It is gated and scoped exactly as the page is.
 - The spend bar, the Updates list and "See the numbers" are drawn by the template. The Streamlit versions
   (`ais_fmd/ui/committee_panels.py`, `ui/flags.py`) import Streamlit's components and cannot load here.
-- "N charges need you" leads to Events → Charges by a link. That view is not moved yet, so today the link
-  reaches the page that says so.
+- "N charges need you" leads to Events → Charges by a link.
 - Reimbursements, when there are any, get a Total row.
 - On a phone the tiles and the bar stack, and "See the numbers" becomes one card per term.
 
@@ -517,6 +521,45 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
   there (see "Noticed in shared code").
 - The "Link N purchase(s)" button counts as boxes are ticked. Without JavaScript it reads "Link the ticked
   purchases".
+
+### Events > Charges: what differs from the Streamlit page
+
+What it does for each role, on both sites:
+
+| | Sees | May change |
+|---|---|---|
+| Member | Not this view (Plan and Charges are for officers and up) | Nothing |
+| VP | Their own committee's charges; every event, with money only on their own committee's | Confirm a guessed link on their own charge; link a charge nobody has confirmed to their own committee's event; "Not this event" on a guessed or confirmed link, which removes it and sends the charge to the treasurer with a reason. Never moves or unlinks a confirmed link |
+| President | Every committee's charges and events ("View only") | Nothing |
+| Treasurer, Admin | Every committee's charges and events, and the by-committee table | Confirm, link, move and unlink anything. "Not this event" is not theirs: it is how a VP asks them |
+
+- Everything chosen is in the address: the month, the committee, Needs review / Confirmed / All, the open
+  charge, and the step it is on (`/events/charges?month=2026-10&show=all&charge=949&step=unlink`). A VP naming
+  another committee there is refused, on a visit and in the address a form says it was sent from.
+- A charge's panel is part of the page at its own address, so "Open in Charges" on other pages can link
+  straight to it. Opening and closing it draw the page again and put the reader back where they were; after a
+  change the map comes back with what happened said at the top and the focus on that charge.
+- The lines, the hover highlight and dragging need JavaScript. Without it the month is shown as the list a
+  phone gets (each event with its charges under it), and every charge and button still works, since they are
+  links and forms. Whatever a drag does, the panel's list of events does too, from the keyboard.
+- An event's card is a link to that event on the Calendar. Streamlit uses a click on a card to pick that event
+  for the charge that is open; here the open charge's panel holds the list, and a card picks an event only
+  when scripts are off.
+- The by-committee table is a real table with a Total row; a committee's name is a link that narrows the map
+  to it (Streamlit selects a row). Its dollars are rounded like the strip above it ($127); Streamlit's grid
+  cuts the cents off ($126 for $126.89).
+- The bulk confirm asks at its own address (`&bulk=1`), then "Yes, confirm them" sends the charges the
+  question listed. The server takes several at once only when every one is a strong or probable match in that
+  person's month; a weak guess is confirmed one at a time.
+- Before anything is written the request is checked against the month as that person sees it, built again
+  from the stored rows: a charge that is not in it, an event the page did not offer for that charge, a link in
+  the wrong state. The backend then checks a VP's lines again, as it does for Streamlit.
+- If the backend confirms some of several and refuses the rest, the page says how many of each.
+- The one "Undo last change" is kept in the signed session cookie for whoever made the change, as Streamlit
+  keeps it for the browser session. It covers what Streamlit's does: a link made from nothing or from a
+  suggestion, and the treasurer's move of a confirmed link.
+- A "Not this event" reason that is too short or too long comes back with what was typed. An unlink reason
+  is limited to the 200 characters the backend keeps (see "Noticed in shared code").
 
 ### Planner: what differs from the Streamlit page
 
