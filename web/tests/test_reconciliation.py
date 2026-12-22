@@ -61,14 +61,11 @@ def test_only_the_president_is_told_the_page_is_read_only(visit):
         assert notice not in visit(person).get(PAGE).text
 
 
-def test_recording_a_period_is_not_here_yet_and_only_those_who_could_are_told(visit):
-    told = "Recording a statement period has not moved to this site yet."
+def test_only_those_who_may_record_a_period_are_shown_the_form(visit):
     for person, expected in (("treasurer", True), ("admin", True), ("president", False), ("member", False)):
         page = visit(person).get(PAGE).text
-        assert (told in page) is expected
-        assert "<form" not in page.split('id="periods"')[1], "nothing on the page submits a period"
-    for person in ("treasurer", "member"):
-        assert visit(person).post(PAGE, data={"account": "Venmo", "opening_balance": "0"}).status_code == 405
+        assert ('<form method="post" action="/reconciliation#record"' in page) is expected
+        assert ("Record a statement period" in page) is expected
 
 
 # --- The figures -------------------------------------------------------------------------
@@ -191,3 +188,175 @@ def test_a_short_period_reads_as_short(visit, monkeypatch):
     page = visit("treasurer").get(PAGE).text
     assert '<span class="pill over">short</span>' in page and 'class="num bad" data-label="Discrepancy">-$40.00<' in page
     assert "$40.00 less than the bank reports" in _text(page)
+
+
+# --- Recording a statement period ---------------------------------------------------------
+
+GOOD = {"account": "Venmo", "period_start": "2031-03-01", "period_end": "2031-03-31", "opening_balance": "1,250.50", "closing_balance": "$1,250.50"}
+
+
+@pytest.fixture
+def recorded(monkeypatch):
+    """Stands in for the write: what would have been recorded, and by whom."""
+    from ais_fmd.data.backend import UpdateResult
+
+    calls = []
+
+    def record(balance, actor):
+        calls.append((balance, actor))
+        return UpdateResult(updated=1)
+
+    monkeypatch.setattr(reconciliation.repo, "record_statement_balance", record)
+    return calls
+
+
+@pytest.fixture
+def fresh_sample():
+    """For the tests that really write: the sample data is put back afterwards."""
+    yield
+    import data
+
+    data.reseed()
+
+
+@pytest.mark.parametrize("person, why", [
+    ("member", "Treasurer"),
+    ("president", "Read-only access."),
+    ("vp", ""),
+])
+def test_nobody_but_a_writer_can_record_a_period(visit, recorded, person, why):
+    refused = visit(person).post(PAGE, data=GOOD)
+    assert refused.status_code == 403 and why in refused.text
+    assert recorded == [], "the refusal comes before anything is written"
+
+
+def test_a_post_from_another_site_is_refused(visit, recorded):
+    browser = visit("treasurer")
+    for headers in ({"Origin": "https://elsewhere.example"}, {"Sec-Fetch-Site": "cross-site"}):
+        assert browser.post(PAGE, data=GOOD, headers=headers).status_code == 403
+    assert recorded == []
+    assert browser.post(PAGE, data=GOOD, headers={"Origin": "http://localhost", "Sec-Fetch-Site": "same-origin"}).status_code == 303
+    assert len(recorded) == 1
+
+
+def test_a_good_period_is_recorded_as_typed_under_the_writers_name(visit, recorded):
+    done = visit("treasurer").post(PAGE, data=GOOD)
+    assert done.status_code == 303 and done.headers["location"] == "/reconciliation#main"
+    assert recorded == [({
+        "account": "Venmo", "period_start": "2031-03-01", "period_end": "2031-03-31",
+        "opening_balance": 1250.5, "closing_balance": 1250.5, "source_file": None,
+    }, "treasurer@example.test")]
+
+
+def test_the_result_is_said_once_on_the_page_that_follows(visit, recorded):
+    browser = visit("treasurer")
+    browser.post(PAGE, data=GOOD)
+    after = browser.get(PAGE).text
+    said = "Venmo reconciles for Mar 01 – Mar 31, 2031: 0 transactions totalling $0.00 take $1,250.50 to $1,250.50."
+    assert f'<p class="notice good flash" role="status">{said}</p>' in html.unescape(after)
+    assert "flash" not in browser.get(PAGE).text, "a reload does not say it again"
+
+
+def test_a_period_that_does_not_balance_is_recorded_and_the_gap_is_said(visit, recorded):
+    browser = visit("admin")
+    assert browser.post(PAGE, data={**GOOD, "closing_balance": "1300.50"}).status_code == 303
+    assert len(recorded) == 1 and recorded[0][1] == "treasurer"
+    after = html.unescape(browser.get(PAGE).text)
+    assert '<p class="notice warn flash" role="status">Venmo does not reconcile. The ledger accounts for $50.00 less than the bank reports.' in after
+
+
+def test_a_message_waiting_is_not_spent_on_a_part_of_a_page(visit, recorded):
+    browser = visit("treasurer")
+    browser.post(PAGE, data=GOOD)
+    assert "flash" not in browser.get(PAGE, params={"status": "out"}, headers=HX).text
+    assert "Venmo reconciles for" in browser.get(PAGE).text
+
+
+@pytest.mark.parametrize("change, field, message", [
+    ({"account": "Chase"}, "account", "Choose one of the accounts listed."),
+    ({"period_start": ""}, "period_start", "Give the period's start as a date."),
+    ({"period_end": "31/03/2031"}, "period_end", "Give the period's end as a date."),
+    ({"period_end": "2031-03-01"}, "period_end", "Period end must be after the period start."),
+    ({"period_end": "2031-02-01"}, "period_end", "Period end must be after the period start."),
+    ({"opening_balance": ""}, "opening_balance", "Give the opening balance in dollars and cents, like 1,234.56."),
+    ({"opening_balance": "about 300"}, "opening_balance", "Give the opening balance"),
+    ({"closing_balance": "12.345"}, "closing_balance", "Give the closing balance"),
+    ({"closing_balance": "NaN"}, "closing_balance", "Give the closing balance"),
+    ({"closing_balance": "1e12"}, "closing_balance", "Give the closing balance"),
+    ({"closing_balance": "Infinity"}, "closing_balance", "Give the closing balance"),
+])
+def test_a_field_typed_wrong_records_nothing_and_says_which(visit, recorded, change, field, message):
+    typed = {**GOOD, **change}
+    page = visit("treasurer").post(PAGE, data=typed)
+    assert page.status_code == 422 and recorded == []
+    assert "Nothing was recorded." in page.text
+    assert f'id="err-{field}">{message}' in html.unescape(page.text)
+    assert page.text.count('class="fielderr"') == 1, "only the field that is wrong is marked"
+    # What was typed comes back, so one slip does not cost the other four fields.
+    for name in ("period_start", "period_end", "opening_balance", "closing_balance"):
+        assert f'name="{name}" value="{html.escape(typed[name])}"' in page.text
+
+
+def test_an_empty_form_marks_every_field_it_needs(visit, recorded):
+    page = visit("treasurer").post(PAGE, data={})
+    assert page.status_code == 422 and recorded == []
+    assert page.text.count('class="fielderr"') == 5
+
+
+def test_markup_typed_into_a_field_comes_back_as_text(visit, recorded):
+    page = visit("treasurer").post(PAGE, data={**GOOD, "opening_balance": '"><script>alert(1)</script>'})
+    assert page.status_code == 422 and "<script>alert(1)</script>" not in page.text
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page.text
+
+
+def test_a_failure_to_save_is_said_and_nothing_is_claimed(visit, monkeypatch):
+    from ais_fmd.data.backend import UpdateResult
+
+    monkeypatch.setattr(reconciliation.repo, "record_statement_balance", lambda balance, actor: UpdateResult(error="OperationalError: database is locked"))
+    browser = visit("treasurer")
+    page = browser.post(PAGE, data=GOOD)
+    assert page.status_code == 502
+    assert "Could not record the period" in page.text and "database is locked" in page.text
+    assert 'name="opening_balance" value="1,250.50"' in page.text
+    assert "flash" not in browser.get(PAGE).text
+
+
+@pytest.mark.parametrize("typed, value", [
+    ("300", "300"), ("300.5", "300.5"), ("$1,234.56", "1234.56"), (" -40.00 ", "-40.00"), ("0", "0"), ("1 000.25", "1000.25"),
+])
+def test_a_balance_is_read_as_it_is_written_on_a_statement(typed, value):
+    assert reconciliation._amount(typed) == Decimal(value)
+
+
+@pytest.mark.parametrize("typed", ["", "  ", "abc", "12.345", "1.2.3", "NaN", "inf", "-Infinity", "1e9", "100000000", "$", "--5"])
+def test_what_is_not_a_balance_is_not_taken_for_one(typed):
+    assert reconciliation._amount(typed) is None
+
+
+def test_recording_really_adds_the_period_and_the_same_dates_again_correct_it(visit, fresh_sample):
+    before = len(repo.reconcile_all())
+    browser = visit("treasurer")
+    assert browser.post(PAGE, data={**GOOD, "closing_balance": "1,300.50"}).status_code == 303
+    results = repo.reconcile_all()
+    mine = [r for r in results if r.account == "Venmo" and f"{r.period_start:%Y-%m-%d}" == "2031-03-01"]
+    assert len(results) == before + 1 and len(mine) == 1
+    assert not mine[0].balanced and mine[0].discrepancy == Decimal("-50.00")
+    page = browser.get(PAGE).text
+    assert f"Periods checked {before + 1} " in _text(page) and ("Venmo", "2031-03-01 → 2031-03-31") in _periods(page)
+
+    # The closing balance was typed wrong: the same account and dates again replace it.
+    assert browser.post(PAGE, data=GOOD).status_code == 303
+    results = repo.reconcile_all()
+    mine = [r for r in results if r.account == "Venmo" and f"{r.period_start:%Y-%m-%d}" == "2031-03-01"]
+    assert len(results) == before + 1 and len(mine) == 1 and mine[0].balanced
+
+
+def test_the_first_period_can_be_recorded_from_the_empty_page(visit, monkeypatch, recorded):
+    monkeypatch.setattr(reconciliation.repo, "load_statement_balances", lambda: pd.DataFrame())
+    browser = visit("treasurer")
+    empty = browser.get(PAGE).text
+    assert "No statement balances recorded" in empty and "Add a statement period below" in empty
+    assert '<form method="post" action="/reconciliation#record"' in empty
+    assert browser.post(PAGE, data=GOOD).status_code == 303 and len(recorded) == 1
+    wrong = browser.post(PAGE, data={**GOOD, "period_end": "x"})
+    assert wrong.status_code == 422 and "No statement balances recorded" in wrong.text and 'id="err-period_end"' in wrong.text

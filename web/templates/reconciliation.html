@@ -8,7 +8,7 @@
 {% block body %}
 {% if read_only %}<p class="notice"><span class="icon" aria-hidden="true">lock</span> You are signed in as President: this page is read-only for you.</p>{% endif %}
 {% if empty %}
-<div class="empty"><p><b>No statement balances recorded</b></p><p>{% if can_record %}Add a statement period to reconcile it against the ledger.{% else %}Once the treasurer records a statement period, it is checked against the ledger here.{% endif %}</p></div>
+<div class="empty"><p><b>No statement balances recorded</b></p><p>{% if can_record %}Add a statement period below to reconcile it against the ledger.{% else %}Once the treasurer records a statement period, it is checked against the ledger here.{% endif %}</p></div>
 {% else %}
 <div class="kpis">
   {% for label, value in metrics %}
@@ -87,5 +87,28 @@
   </div>
 </section>
 {% endif %}
-{% if can_record %}<p class="caption small">Recording a statement period has not moved to this site yet. Until it does, record it on the current site and it shows here.</p>{% endif %}
+{% if can_record %}
+{# Only those who may record see the form, and the route refuses everyone else whatever they send. #}
+<section class="card record" id="record">
+  <h2 class="sectionhead small">Record a statement period</h2>
+  <p class="caption small">Take these four numbers straight off the statement header. The ledger is then checked against them. The same account and dates again replace what was recorded for them.</p>
+  {% if errors.save %}<div class="notice error" role="alert"><p><b>Could not record the period</b></p><p>{{ errors.save }}</p></div>
+  {% elif errors %}<p class="notice error" role="alert">Nothing was recorded. Check the field{{ "" if errors | length == 1 else "s" }} marked below.</p>{% endif %}
+  <form method="post" action="/reconciliation#record" class="recordform" novalidate>
+    <label class="field{% if errors.account %} bad{% endif %}"><span>Account</span>
+      <select class="control" name="account" {% if errors.account %}aria-invalid="true" aria-describedby="err-account"{% endif %}>{% for a in record_accounts %}<option {% if a == form.account %}selected{% endif %}>{{ a }}</option>{% endfor %}</select>
+      {% if errors.account %}<small class="fielderr" id="err-account">{{ errors.account }}</small>{% endif %}
+    </label>
+    {% for name, label, kind in [("period_start", "Period start", "date"), ("period_end", "Period end", "date"), ("opening_balance", "Opening balance", "money"), ("closing_balance", "Closing balance", "money")] %}
+    <label class="field{% if errors[name] %} bad{% endif %}"><span>{{ label }}</span>
+      <input class="control" name="{{ name }}" value="{{ form[name] }}" required autocomplete="off"
+             {% if kind == "date" %}type="date"{% else %}type="text" inputmode="decimal" placeholder="0.00"{% endif %}
+             {% if errors[name] %}aria-invalid="true" aria-describedby="err-{{ name }}"{% endif %}>
+      {% if errors[name] %}<small class="fielderr" id="err-{{ name }}">{{ errors[name] }}</small>{% endif %}
+    </label>
+    {% endfor %}
+    <div class="recordgo"><button class="btn primary" type="submit">Record and reconcile</button></div>
+  </form>
+</section>
+{% endif %}
 {% endblock %}

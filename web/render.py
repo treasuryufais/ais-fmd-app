@@ -59,6 +59,27 @@ def _static(name: str) -> str:
     return f"/static/{name}?v={stamp}"
 
 
+FLASH = "flash"
+FLASH_KINDS = {"good", "warn", "error"}
+
+
+def flash(request: Request, kind: str, text: str) -> None:
+    """
+    Say something on the next page this person sees, once: what a change they just
+    made did. It rides in the signed session cookie across the redirect that follows
+    a post, so a reload of that page neither repeats the change nor the message.
+    """
+    request.session[FLASH] = {"kind": kind if kind in FLASH_KINDS else "good", "text": str(text)[:600]}
+
+
+def _taken_flash(request: Request) -> dict | None:
+    # A part of a page swapped in by HTMX has nowhere to show it; leave it for the next whole page.
+    if "session" not in request.scope or request.headers.get("HX-Request") == "true":
+        return None
+    said = request.session.pop(FLASH, None)
+    return said if isinstance(said, dict) and said.get("text") else None
+
+
 def _common(request: Request) -> dict:
     """Added to every template. Works with nobody signed in (the sign-in page)."""
     me = getattr(request.state, "identity", None)
@@ -74,6 +95,7 @@ def _common(request: Request) -> dict:
         "static": _static,
         "active": active,
         "path": request.url.path,
+        "flash": _taken_flash(request),
     }
     if me is None:
         return context

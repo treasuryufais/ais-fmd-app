@@ -24,6 +24,7 @@
     </nav>
     {% endif %}
     {% block rule %}<hr class="rule">{% endblock %}
+    {% if flash %}<p class="notice {{ flash.kind }} flash" role="status">{{ flash.text }}</p>{% endif %}
     {% block body %}{% endblock %}
   </main>
   {% block after %}{% endblock %}

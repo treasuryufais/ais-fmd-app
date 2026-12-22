@@ -125,9 +125,30 @@ Everything in `CLAUDE.md` applies. In particular:
 |---|---|
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
 | 1. Read-only pages | Done 2026-12-21: Home, Dues, the Transactions list, My Committee, Alerts & Data Quality, Reconciliation (reading), the Audit Log and Help (the runbook). Every part of those pages that writes is phase 2 |
-| 2 to 8 | Not started |
+| 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below. Next: the Transactions review and confirm flow |
+| 3 to 8 | Not started |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`: none so far.
+
+Noticed in shared code while porting, left alone because it also runs the live app. Each is a small `staging`
+PR if Mason wants it:
+
+- The board pack's summary says "1 item need attention" (`ais_fmd/domain/report.py`; should read "needs").
+- Recording a statement balance writes no audit entry in either backend: `record_statement_balance` takes the
+  actor and does not use it. The Audit Log page says no write path skips the log; this one does.
+
+### How a page writes (set in phase 2, the same on every page)
+
+- The route that writes takes two gates, in this order: the page's own gate (a VP asking for a page that is not
+  theirs is refused first), then `who.writer`, which lets the Treasurer and Admin through and refuses the
+  read-only President like anyone else. A form that is not shown to someone is still refused if they send it.
+- Every post must come from this site (`who.same_origin`, on the whole app since phase 0).
+- Nothing is written unless every field reads cleanly. Otherwise the page comes back (422) with what was typed
+  and what is wrong with each field.
+- After a write the route redirects (303), and what the change did is said once on the page that follows
+  (`render.flash`), so a reload repeats neither the change nor the message.
+- Tests for a write cover: each role that must be refused, with a check that nothing was written; a post from
+  another site; what is recorded and under whose name; each field typed wrong; and a failure to save.
 
 ## Parity table
 
@@ -146,7 +167,7 @@ a page saying it is still in the Streamlit app.
 | A VP's own navigation (`nav.py`: `MyTransactions`, `MyPlan`) | VPs only | `/committee/transactions`, `/committee/plan` | Not moved |
 | Treasury (`Treasury`) | Treasurer | `/treasury` | Not moved |
 | Alerts & Data Quality (`AlertsHub`: `Reports`, `DataQuality` for the treasurer), from the profile menu | Everyone but a VP | `/alerts`, `/alerts/report`, `/alerts/data-quality`, `/alerts/data-quality/rows` | Both views moved 2026-12-21. Compared with Streamlit on the sample data: Alerts as Treasurer (Fall 2026) and President (Spring 2025), the Board pack as Treasurer, and every Data Quality finding as Treasurer, word for word. Differences, all meant: see "Alerts & Data Quality" under the table. Not yet seen by Mason |
-| Reconciliation (`Reconciliation`), from the profile menu | Everyone but a VP | `/reconciliation` | Reading moved 2026-12-21: the four figures, the periods that do not reconcile, and the table of all periods. Compared with Streamlit on the sample data as Treasurer: the figures and the problem period word for word, the table's rows by eye. **Not moved: "Record a statement period" (it writes; phase 2).** Differences, all meant: see "Reconciliation" under the table. Not yet seen by Mason |
+| Reconciliation (`Reconciliation`), from the profile menu | Everyone but a VP | `/reconciliation` | Moved 2026-12-21: the four figures, the periods that do not reconcile, the table of all periods, and "Record a statement period" for the Treasurer and Admin. Compared with Streamlit on the sample data as Treasurer: the figures and the problem period word for word, the table's rows by eye; recording a period gives the same sentence the domain writes for Streamlit. Differences, all meant: see "Reconciliation" under the table. Not yet seen by Mason |
 | Settings (`SettingsHub`: `OfficerAccess`, `AuditLog`), from the profile menu | Treasurer | `/settings`, `/settings/audit` | Audit Log: moved 2026-12-21. Compared with Streamlit on the sample data as Treasurer: the four counts, the caption and the first rows match. Differences, all meant: see "Audit Log" under the table. Officer Access: not moved (it writes; phase 2), so until then the Settings link opens the Audit Log. Not yet seen by Mason |
 | Sign-in, the profile menu, navigation (`auth.login_gate`, `shell.profile_menu`, `nav.py`) | Everyone | `/login`, `/logout`, `/auth/google`, `/profile/*` | Moved: Google and the treasury password, sign out, appearance, the sample site's person switcher and reseed. Google is tested with a stand-in for Google; a real sign-in waits for the host |
 | Reimbursements (`Reimbursements`) | Deferred in the MVP, not in the menu | | |
@@ -194,8 +215,11 @@ and is not shown), the charts' hover text line by line, and real data (no `web/.
 
 ### Reconciliation: what differs from the Streamlit page
 
-- "Record a statement period" is not here yet. It writes, so it comes with phase 2; a treasurer is told so at
-  the foot of the page, and nobody else sees the line.
+- "Record a statement period" (moved 2026-12-21, phase 2) checks what was typed before it writes: a balance
+  can be typed as on the statement ("$1,234.56"), and a slip marks its field and keeps the other four.
+  Streamlit's number boxes started at 0.00, so an untouched box recorded a zero balance; here a blank is refused.
+- The form says that the same account and dates again replace what was recorded, which is how both backends
+  have always behaved.
 - The table of all periods can be narrowed by account and by status, and each heading sorts it on the server.
   All three choices live in the address: `/reconciliation?account=Venmo&status=out&sort=-discrepancy`.
 - The table has a Total row (periods, transactions, net discrepancy), and a period that is out of balance

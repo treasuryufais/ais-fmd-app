@@ -689,3 +689,17 @@ progress.neutral::-moz-progress-bar { background: var(--ink); }
    shadow, so the current tab's underline sits on it without spilling out of the box. */
 .tabs { overflow-x: auto; scrollbar-width: none; border-bottom: 0; box-shadow: inset 0 -1px 0 var(--grid); }
 .tabs a { white-space: nowrap; flex: none; margin-bottom: 0; }
+
+/* --- Forms that write ----------------------------------------------------------------- */
+.notice.flash { margin: 0 0 18px; }
+.record { margin-top: 24px; scroll-margin-top: 80px; }
+.recordform { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 16px; align-items: start; }
+.recordform .field:first-child { grid-row: span 2; }
+.recordform .recordgo { grid-column: 1 / -1; margin-top: 6px; }
+.field.bad .control { border-color: var(--accent); }
+.fielderr { color: var(--accent-dim); font-size: 13px; line-height: 1.35; }
+@media (max-width: 640px) {
+  .recordform { grid-template-columns: minmax(0, 1fr); }
+  .recordform .field:first-child { grid-row: auto; }
+  .recordform .recordgo .btn { width: 100%; }
+}
