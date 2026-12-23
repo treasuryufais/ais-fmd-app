@@ -904,10 +904,17 @@ def test_a_suggestion_turned_down_is_not_offered_again(visit, club, person):
     assert answer.status_code == 303 and answer.headers["location"] == f"{HERE}&charge={charge}", "the same charge stays open"
     panel = _panel(browser.get(answer.headers["location"]).text)
     assert f"<span>Not {HALLOWEEN}. It won't be offered for this charge again.</span>" in panel
-    assert f"<b>{HALLOWEEN}</b>" not in panel and "No event matched. What was it?" in panel
+    # The next-best event takes its place; the one turned down is gone from the panel.
+    assert f"<b>{HALLOWEEN}</b>" not in panel and f">Possible match</small><b>{PIZZA_NIGHT}</b>" in panel
     assert "It won't be offered" not in _panel(browser.get(f"{HERE}&charge={charge}").text), "said once"
     assert _turned_down() == [(charge, club[HALLOWEEN], "")] and _links() == {}
-    assert _model(person).charges[charge].event_id is None
+    assert _model(person).charges[charge].event_id == club[PIZZA_NIGHT]
+    # Turned down as well, nothing is left to offer, and the charge is still in the review.
+    assert _post(browser, "reject", charge=charge, **{"from": "panel"}).status_code == 303
+    panel = _panel(browser.get(f"{HERE}&charge={charge}").text)
+    assert "No event matched. What was it?" in panel and "rv-match" not in panel
+    mine = _model(person).charges[charge]
+    assert mine.state == cl.UNLINKED and mine.rejected_event_id is None and charge in cl.review_queue(_model(person))
 
 
 def test_a_vp_must_say_why_a_stored_link_is_wrong_and_the_treasurer_need_not(visit, club):
@@ -936,8 +943,8 @@ def _stored(charge: int) -> tuple:
     """What the books hold for a purchase: filing it must leave every one of these alone."""
     data.forget()
     money = repo.load_bundle().transactions
-    row = money[money["id"] == charge].iloc[0]
-    return tuple(str(row[column]) for column in ("budget_category", "purpose", "amount", "committee_id"))
+    row = money[money["transactionid"] == charge].iloc[0]
+    return tuple(str(row[column]) for column in ("budget_category", "purpose", "amount", "details"))
 
 
 @pytest.mark.parametrize("person", ACTORS)
@@ -1044,7 +1051,7 @@ def test_the_backend_refuses_a_vp_another_committees_charge_whatever_the_route_t
     browser = visit("vp")
     _refused(_post(browser, "reject", charge=theirs), 403, "That charge is not on your committee's budget lines.")
     _refused(_post(browser, "file", charge=theirs, label="General spending"), 403, "That charge is not on your committee's budget lines.")
-    _refused(_post(browser, "event", event=club[WORKSHOP], charge=[theirs]), 403, "Those charges weren't yours to link, so they were left alone.")
+    _refused(_post(browser, "event", event=club[WORKSHOP], charge=[theirs]), 403, "a VP can link only their c")
     assert _turned_down() == [] and _links() == {}
 
 
