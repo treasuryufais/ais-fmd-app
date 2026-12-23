@@ -44,7 +44,20 @@ jobs:
       # tells Vercel where the site is, and the build needs ais_fmd/ beside it.
       # No --prod: this is always a preview, built on Vercel's own machines.
       - name: Deploy a preview
+        id: deploy
         run: |
           url=$(vercel deploy --yes --meta githubCommitRef="$GITHUB_REF_NAME" --meta githubCommitSha="$GITHUB_SHA")
-          echo "Preview: $url" >> "$GITHUB_STEP_SUMMARY"
-          echo "Preview: $url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "This deploy: $url" >> "$GITHUB_STEP_SUMMARY"
+          echo "This deploy: $url"
+
+      # A preview's own address changes with every deploy. Point one steady name
+      # at the newest, so there is a single link to bookmark and a single address
+      # to list in the Google OAuth client. Still a preview: same data, same lock.
+      - name: Point the fixed address at it
+        run: |
+          vercel alias set "$DEPLOY_URL" "$PREVIEW_ALIAS" --scope "$VERCEL_ORG_ID"
+          echo "Always the latest: https://$PREVIEW_ALIAS" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+          PREVIEW_ALIAS: ais-fmd-staging.vercel.app

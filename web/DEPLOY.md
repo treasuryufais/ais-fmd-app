@@ -105,7 +105,16 @@ Repository > Settings > Secrets and variables > Actions.
 
 ### 4. The first deploy
 
-Actions > "web preview" > Run workflow, on branch `web`. The preview's address is in the run's summary.
+GitHub shows the "Run workflow" button only for workflows on the default branch, and this one lives on `web`,
+so start it from a terminal: `gh workflow run "web preview" --repo treasuryufais/ais-fmd-app --ref web`.
+After that, every push to `web` deploys by itself.
+
+Each deploy gets its own address, shown in the run's summary. The workflow also points one fixed address,
+`https://ais-fmd-staging.vercel.app`, at the newest deploy: bookmark that one. The name is set in
+`.github/workflows/web-preview.yml` (`PREVIEW_ALIAS`).
+
+If the build stops with "The pattern "app.py" defined in `functions` doesn't match any Serverless Functions",
+the project's Framework Preset is "Other": set it to FastAPI (Settings > Build and Deployment).
 
 Vercel treats the very first deployment of a new project as production, whatever is asked for. That is harmless
 here: production has no variables, so that first address shows "This site is not configured yet". Run the
@@ -117,9 +126,9 @@ the token or any value.
 ### 5. Google sign-in on the preview (can wait)
 
 Google only sends people back to addresses listed in the OAuth client, and a preview address changes with
-every deploy. So this waits for a stable address: either a domain you add in Vercel, or the production address
-at cutover. Then, in the FMD1 Google Cloud project's OAuth client, add the redirect URI
-`https://<that address>/auth/google/callback`, and add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` on Vercel.
+every deploy. The fixed address above is what makes it possible before cutover. In the FMD1 Google Cloud
+project's OAuth client, add the redirect URI `https://ais-fmd-staging.vercel.app/auth/google/callback`
+(and the production address's at cutover), and add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` on Vercel.
 Until then the preview signs in with the treasury password.
 
 ## When Claude needs you
