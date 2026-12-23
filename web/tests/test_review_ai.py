@@ -130,7 +130,7 @@ def test_an_open_flag_shows_the_verdict_the_reason_and_the_draft_as_text(visit, 
     card = _card(page, reviewed["question"])
     assert "Ask the VP (71%)" in card and "Larger than &lt;b&gt;usual&lt;/b&gt; here." in card and "<b>usual</b>" not in card
     assert '<pre class="draft">Hi, what was this &lt;i&gt;charge&lt;/i&gt; for?</pre>' in card
-    assert 'name="status" value="resolved"' in card and 'name="status" value="dismissed"' in card
+    assert re.search(r'name="answer-\d+" value="resolved"', card) and re.search(r'name="answer-\d+" value="dismissed"', card)
     other = _card(page, reviewed["other"])
     assert html.unescape(other).count("Looks like another committee's: Consulting (64%)") == 1
 
@@ -170,7 +170,7 @@ def test_a_deployment_without_the_reviews_table_says_so(visit, monkeypatch, neve
 def test_the_president_reads_the_flags_and_gets_no_buttons(visit, reviewed, never_run):
     page = visit("president").get(LIST).text
     main = page.split("<main", 1)[1]
-    assert f'id="check-{reviewed["question"]}"' in main and 'method="post"' not in main and 'name="status"' not in main
+    assert f'id="check-{reviewed["question"]}"' in main and 'method="post"' not in main and 'name="answer-' not in main and "The rest are fine as booked" not in main
 
 
 @pytest.mark.parametrize("person", ["member", "vp"])
@@ -185,14 +185,14 @@ def test_a_member_and_a_vp_are_refused(visit, person, never_run):
 def test_nobody_but_a_writer_can_start_a_run_or_close_a_flag(visit, reviewed, never_run, person):
     browser = visit(person)
     assert browser.post(f"{PAGE}/check").status_code == 403
-    assert browser.post(f"{PAGE}/checks/{reviewed['question']}", data={"status": "resolved"}).status_code == 403
+    assert browser.post(f"{PAGE}/checks", data={f"answer-{reviewed['question']}": "resolved"}).status_code == 403
 
 
 def test_a_run_or_a_close_from_another_site_is_refused(visit, reviewed, never_run):
     browser = visit("treasurer")
     for headers in ({"Origin": "https://elsewhere.example"}, {"Sec-Fetch-Site": "cross-site"}):
         assert browser.post(f"{PAGE}/check", headers=headers).status_code == 403
-        assert browser.post(f"{PAGE}/checks/{reviewed['question']}", data={"status": "resolved"}, headers=headers).status_code == 403
+        assert browser.post(f"{PAGE}/checks", data={f"answer-{reviewed['question']}": "resolved"}, headers=headers).status_code == 403
 
 
 def test_a_run_is_started_under_the_writers_name_and_its_table_follows(visit, monkeypatch):
@@ -242,9 +242,9 @@ def test_with_the_routes_gate_taken_away_the_data_layer_still_refuses_the_presid
         browser = visit("president")
         browser.post(f"{PAGE}/check")
         assert _flash(browser)[1].startswith("Nothing was sent.")
-        browser.post(f"{PAGE}/checks/{reviewed['question']}", data={"status": "resolved"})
+        browser.post(f"{PAGE}/checks", data={f"answer-{reviewed['question']}": "resolved"})
         kind, text = _flash(browser)
-        assert kind == "error" and text.startswith("Could not close it:") and "read-only" in text
+        assert kind == "error" and text.startswith("Could not close 1 of 1:") and "read-only" in text
     finally:
         site.app.dependency_overrides.clear()
     data.forget()
@@ -259,28 +259,49 @@ def test_closing_a_flag_passes_the_choice_and_the_name(visit, monkeypatch, statu
     closed = []
     monkeypatch.setattr(review.repo, "resolve_spend_review", lambda *a, **k: closed.append((a, k)) or UpdateResult(updated=1))
     browser = visit("treasurer")
-    done = browser.post(f"{PAGE}/checks/7", data={"status": status})
+    done = browser.post(f"{PAGE}/checks", data={f"answer-7": status})
     assert done.status_code == 303 and done.headers["location"] == LIST
-    assert closed == [((7, status, TREASURER), {})] and _flash(browser) == ("good", "Closed.")
+    assert closed == [((7, status, TREASURER), {})] and _flash(browser) == ("good", "Closed 1.")
 
 
-@pytest.mark.parametrize("status", ["", "open", "deleted", "resolved; drop"])
+@pytest.mark.parametrize("status", ["open", "deleted", "resolved; drop"])
 def test_a_flag_can_only_be_closed_one_of_the_two_ways(visit, monkeypatch, status, never_run):
-    assert visit("treasurer").post(f"{PAGE}/checks/7", data={"status": status}).status_code == 422
+    assert visit("treasurer").post(f"{PAGE}/checks", data={f"answer-7": status}).status_code == 422
 
 
-def test_a_flag_id_that_is_not_a_number_goes_nowhere(visit, never_run):
-    assert visit("treasurer").post(f"{PAGE}/checks/seven", data={"status": "resolved"}).status_code == 422
+def test_no_answer_or_a_field_that_names_no_flag_closes_nothing(visit, monkeypatch, never_run):
+    closed = []
+    monkeypatch.setattr(review.repo, "resolve_spend_review", lambda *a, **k: closed.append(a) or UpdateResult(updated=1))
+    browser = visit("treasurer")
+    for sent in ({}, {"answer-7": ""}, {"answer-seven": "resolved"}):
+        assert browser.post(f"{PAGE}/checks", data=sent).status_code == 303 and closed == []
+        assert _flash(browser) == ("warn", "Choose an answer on at least one flag first. Nothing was changed.")
+
+
+def test_the_flags_take_one_answer_each_and_one_bar_closes_them(visit, reviewed, never_run, monkeypatch):
+    page = visit("treasurer").get(LIST).text
+    main = page.split("<main", 1)[1]
+    card = _card(page, reviewed["question"])
+    assert re.findall(r'name="answer-\d+" value="(\w+)"', card) == ["dismissed", "resolved"]
+    assert "<span>Fine as booked</span>" in card and "<span>I handled it</span>" in card and "checked" not in card
+    assert main.count('<form id="decide"') == 1 and 'action="/transactions/review/checks"' in main
+    assert ">Apply answers</button>" in main and "The rest are fine as booked" in main and "batch.js" in page
+    closed = []
+    monkeypatch.setattr(review.repo, "resolve_spend_review", lambda *a, **k: closed.append(a) or UpdateResult(updated=1))
+    browser = visit("treasurer")
+    browser.post(f"{PAGE}/checks", data={f"answer-{reviewed['question']}": "dismissed", f"answer-{reviewed['other']}": "resolved"})
+    assert sorted(closed) == sorted([(reviewed["question"], "dismissed", TREASURER), (reviewed["other"], "resolved", TREASURER)])
+    assert _flash(browser) == ("good", "Closed 2.")
 
 
 def test_a_flag_already_closed_and_a_failure_are_each_said(visit, monkeypatch):
     browser = visit("treasurer")
     monkeypatch.setattr(review.repo, "resolve_spend_review", lambda *a, **k: UpdateResult(unchanged=1))
-    browser.post(f"{PAGE}/checks/7", data={"status": "resolved"})
+    browser.post(f"{PAGE}/checks", data={f"answer-7": "resolved"})
     assert _flash(browser) == ("warn", "That flag was already closed, so nothing was changed.")
     monkeypatch.setattr(review.repo, "resolve_spend_review", lambda *a, **k: UpdateResult(error="OperationalError: database is locked"))
-    browser.post(f"{PAGE}/checks/7", data={"status": "resolved"})
-    assert _flash(browser) == ("error", "Could not close it: OperationalError: database is locked")
+    browser.post(f"{PAGE}/checks", data={f"answer-7": "resolved"})
+    assert _flash(browser) == ("error", "Could not close 1 of 1: OperationalError: database is locked")
 
 
 def test_a_real_close_changes_the_flag_and_no_booking(visit, reviewed):
@@ -289,13 +310,13 @@ def test_a_real_close_changes_the_flag_and_no_booking(visit, reviewed):
     booked_before = data.shown_bookings({charge})
     audit_before = len(repo.load_audit(2000))
     browser = visit("treasurer")
-    browser.post(f"{PAGE}/checks/{reviewed['other']}", data={"status": "dismissed"})
-    assert _flash(browser) == ("good", "Closed.")
+    browser.post(f"{PAGE}/checks", data={f"answer-{reviewed['other']}": "dismissed"})
+    assert _flash(browser) == ("good", "Closed 1.")
     after = repo.load_spend_reviews().set_index("review_id")
     assert after.loc[reviewed["other"], "status"] == "dismissed" and after.loc[reviewed["other"], "resolved_by"] == TREASURER
     assert data.shown_bookings({charge}) == booked_before and len(repo.load_audit(2000)) == audit_before
     page = browser.get(LIST).text
     assert f'id="check-{reviewed["other"]}"' not in page and '<b class="n">2</b><b>AI check flags</b>' in page
     # Pressed again: nothing to close.
-    browser.post(f"{PAGE}/checks/{reviewed['other']}", data={"status": "resolved"})
+    browser.post(f"{PAGE}/checks", data={f"answer-{reviewed['other']}": "resolved"})
     assert _flash(browser)[0] == "warn" and repo.load_spend_reviews().set_index("review_id").loc[reviewed["other"], "status"] == "dismissed"

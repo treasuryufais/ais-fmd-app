@@ -1,15 +1,25 @@
-{# Needs attention > Disputed by VPs. One form per flag: a verdict is one flag's, never a batch. #}
-{% macro said(flag, field) %}{% if problem.flag == flag and problem.errors[field] %}<small class="fielderr" id="err-{{ field }}-{{ flag }}">{{ problem.errors[field] }}</small>{% endif %}{% endmacro %}
-{% macro typed(flag, field) %}{{ problem.typed[field] if problem.flag == flag else "" }}{% endmacro %}
+{# Needs attention > Disputed by VPs. Choose on every row, apply once: each row's controls belong to the
+   bar's form (form="decide"), and a row with no decision is left alone. #}
+{% macro wrong(flag, field) %}{{ (problem.get(flag) or {}).get("errors", {}).get(field, "") }}{% endmacro %}
+{% macro said(flag, field) %}{% if wrong(flag, field) %}<small class="fielderr" id="err-{{ field }}-{{ flag }}">{{ wrong(flag, field) }}</small>{% endif %}{% endmacro %}
+{% macro typed(flag, field) %}{{ (problem.get(flag) or {}).get("typed", {}).get(field, "") }}{% endmacro %}
+{% macro reply(flag) %}
+      <label class="field when-chosen{% if wrong(flag, 'reply') %} bad{% endif %}"><span>Reply to the VP (optional)</span>
+        <input class="control" type="text" form="decide" name="reply-{{ flag }}" maxlength="{{ max_reply }}" value="{{ typed(flag, 'reply') }}" autocomplete="off">
+        {{ said(flag, "reply") }}
+      </label>
+{% endmacro %}
 {% if not d.stored %}
 <p class="caption">Flags can't be stored on this deployment yet.</p>
 {% else %}
 {% if not d.open %}
 <p class="caption">No VP has an open flag. Nothing to review here.</p>
 {% endif %}
+{% if applied %}<p class="notice {{ applied.kind }}" role="status">{{ applied.text }}</p>{% endif %}
 
 {% if d.links %}
-<ul class="inbox">
+{% if can_book and d.links | length > 1 %}<p class="restrow"><button class="btn small" type="button" data-rest="leave" data-rest-in="links" hidden>Leave the rest unlinked</button></p>{% endif %}
+<ul class="inbox" id="links">
   {% for f in d.links %}
   <li class="card outline row flag" id="flag-{{ f.id }}">
     <p><b>Disputed event link</b></p>
@@ -17,28 +27,30 @@
     <p class="caption">It was linked to {{ f.pointed }}.</p>
     <blockquote>{{ f.reason }}</blockquote>
     <p class="caption">{{ f.flagged_by }} · {{ f.age }}</p>
-    {% if problem.flag == f.id and problem.errors.save %}<p class="notice error" role="alert"><b>Could not apply that decision.</b> {{ problem.errors.save }}</p>{% endif %}
+    {% if wrong(f.id, "save") %}<p class="notice error" role="alert"><b>Could not apply that decision.</b> {{ wrong(f.id, "save") }}</p>{% endif %}
     {% if can_book %}
-    <form method="post" action="/transactions/review/flags/{{ f.id }}#flag-{{ f.id }}" class="verdict" novalidate>
-      <label class="field{% if problem.flag == f.id and problem.errors.reply %} bad{% endif %}"><span>Reply to the VP (optional)</span>
-        <input class="control" type="text" name="reply" maxlength="{{ max_reply }}" value="{{ typed(f.id, 'reply') }}" autocomplete="off">
-        {{ said(f.id, "reply") }}
-      </label>
-      <label class="field{% if problem.flag == f.id and problem.errors.event %} bad{% endif %}"><span>Link to another event</span>
-        <select class="control" name="event" {% if not f.others %}disabled{% endif %}>
-          <option value="">{{ "Events of this committee within 30 days" if f.others else "No other event within 30 days" }}</option>
+    <div class="verdict">
+      <fieldset class="decision{% if wrong(f.id, 'verdict') %} bad{% endif %}">
+        <legend>Your decision</legend>
+        <div class="picks">
+          {% for key, label in link_verdicts.items() if (key != "restore" or f.can_restore) and (key != "relink" or f.others) %}
+          <label class="pick"><input type="radio" form="decide" name="verdict-{{ f.id }}" value="{{ key }}" {% if typed(f.id, 'verdict') == key %}checked{% endif %}{% if key == "relink" %} data-needs="event-{{ f.id }}"{% endif %}><span>{{ label }}</span></label>
+          {% endfor %}
+        </div>
+        {{ said(f.id, "verdict") }}
+      </fieldset>
+      {% if f.others %}
+      <label class="field when-detail{% if wrong(f.id, 'event') %} bad{% endif %}"><span>Which event</span>
+        <select class="control" form="decide" name="event-{{ f.id }}">
+          <option value="">Events of this committee within 30 days</option>
           {% for eid, label in f.others %}<option value="{{ eid }}" {% if typed(f.id, 'event') == eid|string %}selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>
         {{ said(f.id, "event") }}
       </label>
-      {{ said(f.id, "verdict") }}
-      <div class="verdictgo">
-        <button class="btn small" name="verdict" value="restore" {% if not f.can_restore %}disabled{% endif %}>Restore the link</button>
-        <button class="btn small" name="verdict" value="relink" {% if not f.others %}disabled{% endif %}>Link to another event</button>
-        <button class="btn small" name="verdict" value="leave">Leave it unlinked</button>
-        {% if f.has_charge and charges %}<a class="btn small" href="{{ charges }}?month={{ f.month }}&amp;charge={{ f.transaction_id }}">Open in Charges</a>{% endif %}
-      </div>
-    </form>
+      {% endif %}
+      {{ reply(f.id) }}
+      {% if f.has_charge and charges %}<p class="verdictgo"><a class="btn small" href="{{ charges }}?month={{ f.month }}&amp;charge={{ f.transaction_id }}">Open in Charges</a></p>{% endif %}
+    </div>
     {% endif %}
   </li>
   {% endfor %}
@@ -46,8 +58,9 @@
 {% endif %}
 
 {% if d.committee %}
-<p class="caption flagslede">A VP says these charges belong to a different committee. Nothing has changed yet. Decide each one: keep it where it is, or move it — and the booking changes right here, with the flag closed to match.</p>
-<ul class="inbox">
+<p class="caption flagslede">A VP says these charges belong to a different committee. Choose an answer for each, then apply them all together.</p>
+{% if can_book and d.committee | length > 1 %}<p class="restrow"><button class="btn small" type="button" data-rest="keep" data-rest-in="ours" hidden>Keep the rest where they are</button></p>{% endif %}
+<ul class="inbox" id="ours">
   {% for f in d.committee %}
   <li class="card outline row flag" id="flag-{{ f.id }}">
     <p class="rowtop"><span class="amt{% if f.money_in %} in{% endif %}">{{ f.amount }}</span> <span class="who">{{ f.merchant }}</span> <span class="when">{{ f.day }}</span></p>
@@ -58,36 +71,41 @@
     {% if f.moved_since %}
     <p class="notice warn">This charge has moved since it was flagged: it was in {{ f.was_in }} and is now in {{ f.current_name }}. It cannot be moved again from here; close the flag once you are satisfied.</p>
     {% endif %}
-    {% if problem.flag == f.id and problem.errors.save %}<p class="notice error" role="alert"><b>Could not apply that decision.</b> {{ problem.errors.save }}</p>{% endif %}
+    {% if wrong(f.id, "save") %}<p class="notice error" role="alert"><b>Could not apply that decision.</b> {{ wrong(f.id, "save") }}</p>{% endif %}
     {% if can_book %}
-    <form method="post" action="/transactions/review/flags/{{ f.id }}#flag-{{ f.id }}" class="verdict" novalidate>
+    <div class="verdict">
       {# No default: a verdict that moves money is chosen, not left selected. #}
-      <fieldset class="decision{% if problem.flag == f.id and problem.errors.verdict %} bad{% endif %}">
+      <fieldset class="decision{% if wrong(f.id, 'verdict') %} bad{% endif %}">
         <legend>Your decision</legend>
-        {% for key, label in f.verdicts %}
-        <label class="check"><input type="radio" name="verdict" value="{{ key }}" {% if typed(f.id, 'verdict') == key %}checked{% endif %}><span>{{ label }}</span></label>
-        {% endfor %}
+        <div class="picks">
+          {% for key, label in f.verdicts %}
+          <label class="pick"><input type="radio" form="decide" name="verdict-{{ f.id }}" value="{{ key }}" {% if typed(f.id, 'verdict') == key %}checked{% endif %}{% if key == "move" %} data-needs="destination-{{ f.id }}"{% endif %}><span>{{ label }}</span></label>
+          {% endfor %}
+        </div>
         {{ said(f.id, "verdict") }}
       </fieldset>
       {% if not f.moved_since %}
-      <label class="field moveto{% if problem.flag == f.id and problem.errors.destination %} bad{% endif %}"><span>Move it to</span>
-        <select class="control" name="destination">
+      <label class="field when-detail{% if wrong(f.id, 'destination') %} bad{% endif %}"><span>Move it to</span>
+        <select class="control" form="decide" name="destination-{{ f.id }}">
           <option value="">Choose a committee</option>
           {% for cid, label in f.destinations %}<option value="{{ cid }}" {% if typed(f.id, 'destination') == cid|string %}selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>
         {{ said(f.id, "destination") }}
       </label>
       {% endif %}
-      <label class="field{% if problem.flag == f.id and problem.errors.reply %} bad{% endif %}"><span>Reply to the VP (optional)</span>
-        <input class="control" type="text" name="reply" maxlength="{{ max_reply }}" value="{{ typed(f.id, 'reply') }}" autocomplete="off">
-        {{ said(f.id, "reply") }}
-      </label>
-      <div class="verdictgo"><button class="btn primary">Apply decision</button></div>
-    </form>
+      {{ reply(f.id) }}
+    </div>
     {% endif %}
   </li>
   {% endfor %}
 </ul>
+{% endif %}
+
+{% if can_book and d.open %}
+<form id="decide" class="savebar" method="post" action="/transactions/review/flags" data-batch data-noun="decision" novalidate>
+  <p id="chosen">Choose an answer on any row above.</p>
+  <span class="savebar-go"><button class="btn plain" type="reset">Clear</button> <button class="btn primary" id="apply">Apply decisions</button></span>
+</form>
 {% endif %}
 
 {% if d.closed %}

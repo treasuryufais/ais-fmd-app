@@ -113,7 +113,7 @@ def _page(request: Request, identity: Identity, *, view: str | None = None, prob
         )
     else:
         run = request.query_params.get("run", "")
-        context.update(a=aicheck.view(transactions, int(run) if run.isdigit() and len(run) < 12 else None))
+        context.update(a=aicheck.view(transactions, int(run) if run.isdigit() and len(run) < 12 else None), closings=aicheck.CLOSINGS)
     response = render.page(request, "review.html", context, status=code)
     if request.headers.get("HX-Request") == "true" and view == "uncategorized":
         response.headers["HX-Push-Url"] = context["address"]
