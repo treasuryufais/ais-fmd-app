@@ -197,7 +197,7 @@ def test_the_supabase_backend_implements_everything_the_vp_pages_call():
         "fetch_uploaded_files", "fetch_reimbursements", "fetch_flags", "create_flag",
         "resolve_flag", "fetch_profile",
         # My Plan (migration 014)
-        "fetch_plan_lines", "replace_plan_lines", "fetch_budget_requests", "save_budget_request",
+        "fetch_plan_lines", "replace_plan_lines",
     ):
         assert f"def {method}(" in source, f"SupabaseBackend does not implement {method}"
 

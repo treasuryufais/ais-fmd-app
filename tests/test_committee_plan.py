@@ -1,6 +1,6 @@
 """
 My Plan: a VP's basic budget planner -- one line per category, Planned against
-Spent -- and a budget request for next semester.
+Spent -- for this semester and next.
 
 Three layers, as with flags:
   * the rules and arithmetic (`domain/committee_plan.py`), pure;
@@ -221,24 +221,8 @@ def test_no_earlier_term_of_the_season_means_no_suggestion():
     assert history.empty and plan.suggestion(history) is None
 
 
-def test_the_slider_scales_the_typical_term_and_the_request_rounds_up():
+def test_the_slider_scales_the_typical_term():
     assert plan.scaled_estimate(950, 120) == 1140.0
-    assert plan.default_request(planned=1003, estimate=900) == 1010.0
-    assert plan.default_request(0, 0) == 0.0
-
-
-@pytest.mark.parametrize("amount, reason, problem", [
-    (0, "Two socials and a speaker", "above $0"),
-    (500, "more", "in a sentence"),
-    (500, "x" * 501, "under 500"),
-])
-def test_a_request_needs_an_amount_and_a_reason(amount, reason, problem):
-    value, text, why = plan.clean_request(amount, reason)
-    assert value is None and problem in why
-
-
-def test_a_good_request_is_cleaned():
-    assert plan.clean_request("850", "  Two socials and a speaker  ") == (850.0, "Two socials and a speaker", None)
 
 
 # --- The sandbox backend ------------------------------------------------------------
@@ -281,23 +265,9 @@ def test_the_backend_refuses_a_plan_for_another_committee(backend):
     assert backend.fetch_plan_lines((MARKETING,)).empty
 
 
-def test_one_request_per_committee_and_semester_and_sending_again_replaces_it(backend):
-    assert backend.save_budget_request(CONSULTING, "Spring 2027", 800, "Two socials", (CONSULTING,), VP).ok
-    assert backend.save_budget_request(CONSULTING, "Spring 2027", 950, "Two socials and a speaker", (CONSULTING,), VP).ok
-    saved = backend.fetch_budget_requests((CONSULTING,), "Spring 2027")
-    assert len(saved) == 1 and float(saved.iloc[0]["amount"]) == 950.0
-
-
-def test_the_backend_refuses_a_request_for_another_committee(backend):
-    result = backend.save_budget_request(MARKETING, "Spring 2027", 800, "Not mine to ask", (CONSULTING,), VP)
-    assert result.error
-    assert backend.fetch_budget_requests((MARKETING,)).empty
-
-
-def test_saving_a_plan_and_a_request_is_in_the_audit_log(backend):
+def test_saving_a_plan_is_in_the_audit_log(backend):
     backend.replace_plan_lines(CONSULTING, "Fall 2026", _clean(["Food & Drink", 250]), (CONSULTING,), VP)
-    backend.save_budget_request(CONSULTING, "Spring 2027", 800, "Two socials", (CONSULTING,), VP)
-    assert {"plan", "budget request"} <= set(backend.fetch_audit()["action"])
+    assert "plan" in set(backend.fetch_audit()["action"])
 
 
 # --- Who gets the page --------------------------------------------------------------
@@ -328,17 +298,15 @@ def test_every_vp_page_renders_and_only_ever_asks_for_its_own_plan(committee_id,
 
     for cid in VP_COMMITTEE_IDS:
         assert backend.replace_plan_lines(cid, "Spring 2027", _clean(["Misc.", 25]), (cid,), VP).ok
-        assert backend.save_budget_request(cid, "Spring 2027", 100 + cid, f"Request for {cid}", (cid,), VP).ok
 
     asked: list[tuple] = []
-    for name in ("load_plan_lines", "load_budget_requests"):
-        real = getattr(repo, name)
+    real = repo.load_plan_lines
 
-        def spy(committee_ids=None, semester=None, _real=real):
-            asked.append(committee_ids)
-            return _real(committee_ids, semester)
+    def spy(committee_ids=None, semester=None):
+        asked.append(committee_ids)
+        return real(committee_ids, semester)
 
-        monkeypatch.setattr(repo, name, spy)
+    monkeypatch.setattr(repo, "load_plan_lines", spy)
 
     shown = ""
     for view in ("this", "next"):  # both halves of the page
@@ -348,9 +316,7 @@ def test_every_vp_page_renders_and_only_ever_asks_for_its_own_plan(committee_id,
     assert asked, "the page never read a plan"
     assert all(scope == (committee_id,) for scope in asked), asked
 
-    others = [cid for cid in VP_COMMITTEE_IDS if cid != committee_id]
-    assert not [cid for cid in others if f"Request for {cid}" in shown]
-    assert f"Request for {committee_id}" in shown  # their own request is shown back to them
+    assert "budget request" not in shown.lower()
 
 
 def test_a_vp_with_no_committee_sees_nothing(backend):
@@ -359,32 +325,14 @@ def test_a_vp_with_no_committee_sees_nothing(backend):
     assert not app.dataframe and not app.number_input
 
 
-def test_the_request_form_sends_a_request(backend):
+def test_there_is_no_way_to_ask_for_a_budget(backend):
+    """The treasurer sets every budget and a VP keeps to it (Mason, 2026-12-23): no form, and nothing to save one with."""
+    from ais_fmd.data import repositories as repo
+
     app = run_as(VIEWS / "MyPlan.py", OFFICER, CONSULTING, plan_view="next")
-    app.number_input(key="plan_request_amount").set_value(850.0)
-    app.text_area(key="plan_request_reason").set_value("Two socials and a guest speaker")
-    app.button(key="plan_request_send").click().run()
-    assert_clean(app, "sending a budget request")
-    saved = SqliteBackend().fetch_budget_requests((CONSULTING,))
-    assert len(saved) == 1 and float(saved.iloc[0]["amount"]) == 850.0
-
-
-def test_a_short_reason_is_refused_on_the_page(backend):
-    app = run_as(VIEWS / "MyPlan.py", OFFICER, CONSULTING, plan_view="next")
-    app.text_area(key="plan_request_reason").set_value("more")
-    app.button(key="plan_request_send").click().run()
-    assert any("in a sentence" in str(w.value) for w in app.warning)
-    assert SqliteBackend().fetch_budget_requests((CONSULTING,)).empty
-
-
-def test_the_page_stays_on_the_semester_you_were_on_after_saving(backend):
-    """Tabs jumped back to "This semester" after every save; the switch doesn't."""
-    app = run_as(VIEWS / "MyPlan.py", OFFICER, CONSULTING, plan_view="next")
-    app.number_input(key="plan_request_amount").set_value(500.0)
-    app.text_area(key="plan_request_reason").set_value("Kickoff food and a case competition")
-    app.button(key="plan_request_send").click().run()
-    assert app.radio(key="plan_view").value == "next"
-    assert any("sent to the treasurer" in str(s.value) for s in app.success)
+    assert_clean(app, "My Plan (next)")
+    assert not app.text_area and not [b for b in app.button if "request" in str(b.key) or "treasurer" in b.label.lower()]
+    assert not hasattr(repo, "save_budget_request") and not hasattr(backend, "save_budget_request")
 
 
 @pytest.mark.parametrize("view, key, semester", [
@@ -401,6 +349,7 @@ def test_fill_in_from_past_spending_sets_amounts_and_keeps_the_rest(view, key, s
     basis.set_value(next(option for option in basis.options if "Spring 2026" in option)).run()
     app.button(key=f"{key}_use").click().run()
     assert_clean(app, "filling in from history")
+    assert app.radio(key="plan_view").value == view  # saving does not jump back to "This semester"
 
     saved = SqliteBackend().fetch_plan_lines((CONSULTING,), semester)
     assert "Road Trip" in set(saved["purpose"])  # the existing line is kept
@@ -451,7 +400,6 @@ def test_the_page_says_so_when_plans_cannot_be_saved_yet(backend, monkeypatch):
         raise RuntimeError("relation committee_plan_lines does not exist")
 
     monkeypatch.setattr(repo, "load_plan_lines", missing)
-    monkeypatch.setattr(repo, "load_budget_requests", missing)
     app = run_as(VIEWS / "MyPlan.py", OFFICER, CONSULTING)
     assert_clean(app, "My Plan without the tables")
     assert any("can't be saved" in str(i.value) for i in app.info)

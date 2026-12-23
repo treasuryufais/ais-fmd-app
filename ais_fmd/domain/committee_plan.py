@@ -1,16 +1,14 @@
 """
 A VP's budget plan: how much they mean to spend on each kind of spending this
-semester, and what they think next semester needs.
+semester or next.
 
 The plan is a basic budget sheet -- one line per category (the app's purposes:
 Food & Drink, Social Events, ...) with a planned amount. What has been spent in
 each category fills in from the ledger, so the VP sees Planned / Spent / Left
-without typing anything else. Two things are saved per committee and semester:
-
-  * plan lines -- a category and an amount. A plan is a VP's own estimate;
-    nothing here books, moves or reserves money.
-  * one budget request for an upcoming semester -- an amount and a reason. The
-    treasurer still sets every budget; a request is a message, like a flag.
+without typing anything else. What is saved per committee and semester is the plan
+lines: a category and an amount. A plan is a VP's own estimate; nothing here
+books, moves or reserves money, and nothing here asks for any. The treasurer sets
+every budget.
 
 This module holds the rules and the arithmetic only: no Streamlit, no database,
 so it is tested on its own and shared by every backend.
@@ -27,8 +25,6 @@ from ..config.categories import PURPOSES
 
 MAX_NOTE_LENGTH = 200
 MAX_AMOUNT = 100_000.0
-MIN_REASON_LENGTH = 10
-MAX_REASON_LENGTH = 500
 
 # Left unplanned, as a share of the budget, below which the plan is "tight".
 TIGHT_SHARE = 0.10
@@ -339,27 +335,3 @@ def suggestion(history: pd.DataFrame) -> dict | None:
 def scaled_estimate(typical: float, percent: float) -> float:
     """The typical term, scaled by the VP's slider (100 = same as usual)."""
     return round(max(typical, 0.0) * max(percent, 0.0) / 100.0, 2)
-
-
-def default_request(planned: float, estimate: float) -> float:
-    """What to pre-fill a budget request with: the larger of the two, rounded up to $10."""
-    largest = max(planned, estimate, 0.0)
-    return float(math.ceil(largest / 10.0) * 10) if largest else 0.0
-
-
-def clean_request(amount: object, reason: object) -> tuple[float | None, str | None, str | None]:
-    """(amount, reason, None) when the request can be sent, else (None, None, problem)."""
-    try:
-        value = float(amount)
-    except (TypeError, ValueError):
-        value = float("nan")
-    if math.isnan(value) or value <= 0:
-        return None, None, "Ask for an amount above $0."
-    if value > MAX_AMOUNT:
-        return None, None, "That amount looks too large."
-    text = "" if _blank(reason) else str(reason).strip()
-    if len(text) < MIN_REASON_LENGTH:
-        return None, None, "Say in a sentence what the money is for."
-    if len(text) > MAX_REASON_LENGTH:
-        return None, None, f"Keep the reason under {MAX_REASON_LENGTH} characters."
-    return round(value, 2), text, None

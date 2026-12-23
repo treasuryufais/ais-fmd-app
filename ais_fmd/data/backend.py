@@ -560,10 +560,10 @@ class Backend(ABC):
             )
         return result
 
-    # --- Committee plans and budget requests ----------------------------------
+    # --- Committee plans ------------------------------------------------------
     #
-    # A VP's own estimate of what they will spend, and what they would like next
-    # term. Neither books, moves or reserves money; the treasurer sets budgets.
+    # A VP's own estimate of what they will spend, this term and next. It does
+    # not book, move or reserve money; the treasurer sets budgets.
     # Reads raise where the backend cannot store plans, so pages hide the feature.
 
     def fetch_plan_lines(
@@ -657,24 +657,6 @@ class Backend(ABC):
     ) -> UpdateResult:
         """One buffer per committee and term; saving again replaces it."""
         return self._unsupported("Saving a budget buffer")
-
-    def fetch_budget_requests(
-        self, committee_ids: tuple[int, ...] | None = None, semester: str | None = None
-    ) -> pd.DataFrame:
-        """Budget requests, optionally only these committees' and one semester's."""
-        raise NotImplementedError(f"{self.name} does not store budget requests yet.")
-
-    def save_budget_request(
-        self,
-        committee_id: int,
-        semester: str,
-        amount: float,
-        reason: str,
-        allowed_committee_ids: tuple[int, ...],
-        actor: str,
-    ) -> UpdateResult:
-        """One request per committee and semester; sending again replaces it."""
-        return self._unsupported("Sending a budget request")
 
 
 def get_backend() -> Backend:
