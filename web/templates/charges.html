@@ -153,7 +153,6 @@
 {% if v.legend %}
 <ul class="cm-legend" aria-label="Line key">
   {% for l in v.legend %}<li><svg viewBox="0 0 34 8" aria-hidden="true"><path class="cm-key t-{{ l.tier }}" d="M1 4 H33" fill="none"/></svg><span>{{ l.text }}</span></li>{% endfor %}
-  {% if scope.can_act %}<li class="dragtip">Drag a charge onto an event to link it.</li>{% endif %}
 </ul>
 {% endif %}
 <div class="cm"{% if panel and panel.id %} data-dim{% endif %}>
@@ -198,7 +197,7 @@
 {% endif %}
 {% endif %}
 
-<p class="caption">{% if scope.can_act %}Click a charge to see its likely events, or an event to see its possible charges.{% else %}Click a charge to see why it was matched. You have view-only access, so there is nothing to change.{% endif %}</p>
+<p class="caption">{% if scope.can_act %}Click a charge to see its likely events, or an event to see its possible charges.<span class="dragtip"> Drag a charge onto an event to link it.</span>{% else %}Click a charge to see why it was matched. You have view-only access, so there is nothing to change.{% endif %}</p>
 
 {# --- One charge: which event was this for? ------------------------------------------------- #}
 {% if panel %}

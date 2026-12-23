@@ -1,4 +1,7 @@
-"""Events > Charges: the month's map, a charge's panel, and who may confirm, link, question or unlink."""
+"""
+Events > Charges: the month's map, the review that walks its charges one at a time, an event's
+possible charges, and who may confirm, link, turn down, file, question or unlink.
+"""
 
 from __future__ import annotations
 
@@ -202,8 +205,8 @@ def test_officers_and_up_open_the_map(visit, club, person):
 def test_a_member_is_refused(visit, club):
     browser = visit("member")
     assert browser.get(HERE).status_code == 403
-    for action in ("confirm", "link", "dispute", "unlink", "undo"):
-        assert _post(browser, action, charge=_charge(SALOON), event=club[HALLOWEEN], note="Not ours at all.").status_code == 403
+    for action in ("confirm", "link", "dispute", "unlink", "undo", "reject", "file", "unfile", "event"):
+        assert _post(browser, action, charge=_charge(SALOON), event=club[HALLOWEEN], note="Not ours at all.", label="Payback").status_code == 403
     assert _links() == {}
 
 
@@ -337,22 +340,36 @@ def test_how_sure_a_guess_is_decides_its_word(visit, club):
     text = html.unescape(visit("treasurer").get(HERE).text)
     shown = _boxes(text)
     assert (shown[_charge(SALOON)], shown[_charge(PIZZA)], shown[_charge(GROVE)]) == ("strong", "probable", "weak")
-    assert "Strong match 1 · Probable 1 · Weak guess 1" in text
+    # The key shows the lines that are on screen, and no others.
+    key = re.search(r'<ul class="cm-legend".*?</ul>', text, re.S).group(0)
+    assert "≈ Strong match" in key and "≈ Probable" in key and "? Weak guess" in key
+    assert "Confirmed" not in key and "Not on an event" not in key
     assert text.count('class="cm-q"') == 2                 # the weak guess's "?", on the map and in the list
 
 
-@pytest.mark.parametrize("person", ["vp", "treasurer"])
-def test_the_summary_counts_the_month(visit, club, person):
+@pytest.mark.parametrize("person", ["vp", "treasurer", "president"])
+def test_the_review_card_counts_the_month(visit, club, person):
     _settled(_charge(SALOON), club[HALLOWEEN])
     full = _model(person)
-    done = cl.progress(full)
+    done, open_ = cl.progress(full), [c for c in full.charges.values() if c.state in (cl.INFERRED, cl.SUGGESTED, cl.UNLINKED)]
     text = html.unescape(visit(person).get(HERE).text)
-    tail = "you" if person == "vp" else "a decision"
-    assert (f"<b>{done['confirmed']} of {cl.plural(done['total'], 'charge')}</b> confirmed in October · "
-            f"<b>{done['need_you'] + done['unlinked']}</b> need {tail}") in text
+    card = text[text.index('id="review"'):].split("</section>")[0]
+    assert f"{cl.plural(len(open_), 'charge')} to review</h2>" in card
+    assert f"<p>{done['done']} of {done['total']} done in October. ${sum(c.amount for c in open_):,.0f} still to match.</p>" in card
     picture = cl.money_picture(full)
-    assert f"Confirmed <b>${picture['confirmed'][0]:,.0f}</b> <small>(1 charge)</small>" in text
-    assert f"Not on an event <b>${picture['none'][0]:,.0f}</b>" in text
+    assert f"Confirmed <b>${picture['confirmed'][0]:,.0f}</b> <small>(1 charge)</small>" in card
+    assert f"Not on an event <b>${picture['none'][0]:,.0f}</b>" in card
+    assert "No event needed" not in card and "Not yet confirmed" not in card, "a part with nothing in it is left out"
+    # Whoever can answer is given the way in, at the clearest match first.
+    start = f'href="{HERE}&charge={cl.review_queue(full)[0]}" data-opens-panel>Start reviewing</a>'
+    assert (start in card) == (person != "president")
+
+
+def test_a_month_with_everything_settled_says_it_is_done(visit, club, monkeypatch):
+    monkeypatch.setattr(chargemap.cl, "review_queue", lambda model: [])
+    card = html.unescape(visit("treasurer").get(HERE).text)
+    card = card[card.index('id="review"'):].split("</section>")[0]
+    assert "October is done</h2>" in card and "Start reviewing" not in card
 
 
 def test_the_treasurer_gets_a_row_per_committee_that_narrows_the_map(visit, club):
@@ -387,15 +404,15 @@ def test_the_narrow_layout_lists_each_event_with_its_charges(visit, club):
 # --- One charge, opened --------------------------------------------------------------------
 
 
-def test_a_charges_panel_says_what_it_is_and_why(visit, club):
+def test_a_charges_panel_asks_one_question(visit, club):
     charge = _charge(SALOON)
     _guess(charge, club[HALLOWEEN], 0.9)
     panel = _panel(visit("treasurer").get(f"{HERE}&charge={charge}").text)
-    assert f"Salty Dog Saloon · ${_amount(SALOON):,.2f}" in panel
-    assert "≈ Strong match" in panel and "match score 0.90" in panel
-    assert f"on {HALLOWEEN} (Wed Oct 28)" in panel
-    assert f"<b>Why:</b> Paid the same day as {HALLOWEEN}, already in Membership." in panel
-    assert "Show bank text" in panel
+    assert "Which event was this for?</h2>" in panel
+    assert f"<strong>${_amount(SALOON):,.2f}</strong><b>Salty Dog Saloon</b><span>Wed Oct 28, " in panel
+    assert f'<small title="match score 0.90">Strong match</small><b>{HALLOWEEN}</b>' in panel
+    assert "<span>Wed Oct 28. Paid the same day as the event, already in Membership.</span>" in panel
+    assert "<summary>Details</summary>" in panel and "Bank text" in panel
 
 
 @pytest.mark.parametrize("person", OPENERS)
@@ -403,10 +420,12 @@ def test_what_the_panel_offers_for_a_guessed_link(visit, club, person):
     charge = _charge(PIZZA)
     _guess(charge, club[PIZZA_NIGHT])
     panel = _panel(visit(person).get(f"{HERE}&charge={charge}").text)
-    assert ('action="/events/charges/confirm"' in panel) == (person in ACTORS)
+    assert ('action="/events/charges/confirm"' in panel and "Yes, confirm</button>" in panel) == (person in ACTORS)
+    # A VP's no to a stored link needs a reason; the treasurer's is one click.
     assert ("Not this event</a>" in panel) == (person == "vp")
-    assert ("Unlink</a>" in panel) == (person in WRITERS)
-    assert ("Move to another event</button>" in panel) == (person in ACTORS)
+    assert ('action="/events/charges/reject"' in panel) == (person in WRITERS)
+    assert "Unlink</a>" not in panel, "unlinking is for a link somebody confirmed"
+    assert ("Link to this event</button>" in panel and 'action="/events/charges/file"' in panel) == (person in ACTORS)
     assert ("View only: the treasurer and the committee's VP confirm links." in panel) == (person == "president")
     if person == "president":
         assert "<form" not in panel
@@ -417,32 +436,44 @@ def test_what_the_panel_offers_for_a_confirmed_link(visit, club, person):
     charge = _charge(PIZZA)
     _settled(charge, club[PIZZA_NIGHT])
     panel = _panel(visit(person).get(f"{HERE}&charge={charge}").text)
-    assert 'action="/events/charges/confirm"' not in panel
+    assert f"<small>Confirmed for</small><b>{PIZZA_NIGHT}</b>" in panel
+    assert 'action="/events/charges/confirm"' not in panel and 'action="/events/charges/reject"' not in panel
     if person == "vp":
-        assert "Not this event</a>" in panel and 'action="/events/charges/link"' not in panel
-        assert 'Confirmed links can only be moved by the treasurer. If this one is wrong, choose "Not this event".' in panel
+        assert "Not this event</a>" in panel
+        assert 'action="/events/charges/link"' not in panel and 'action="/events/charges/file"' not in panel
+        assert 'Only the treasurer can move a confirmed link. If it\'s wrong, choose "Not this event".' in panel
     else:
-        assert "Unlink</a>" in panel and "Move to another event</button>" in panel and "Not this event</a>" not in panel
+        assert "Unlink</a>" in panel and "Link to this event</button>" in panel and "Not this event" not in panel
 
 
 @pytest.mark.parametrize("person", ACTORS)
-def test_a_suggestion_is_offered_as_a_link_and_an_unlinked_charge_gets_a_list(visit, club, person):
+def test_a_suggestion_gets_yes_and_no_and_an_unlinked_charge_gets_the_other_answers(visit, club, person):
     browser = visit(person)
     panel = _panel(browser.get(f"{HERE}&charge={_charge(SALOON)}").text)
-    assert f"may belong to {HALLOWEEN} (Wed Oct 28)" in panel and "Link to suggested event" in panel
+    assert f">Possible match</small><b>{HALLOWEEN}</b>" in panel
+    yes = re.search(r'<form method="post" action="/events/charges/link" class="inline">(.*?)</form>', panel, re.S).group(1)
+    assert f'name="event" value="{club[HALLOWEEN]}"' in yes and "Yes, confirm</button>" in yes
+    assert 'action="/events/charges/reject"' in panel, "anyone who may answer can turn a suggestion down"
     assert f'<option value="{club[HALLOWEEN]}"' not in panel          # the suggested event has its own button
     panel = _panel(browser.get(f"{HERE}&charge={_charge(GROVE)}").text)
-    assert "Link to event</button>" in panel and "Link to suggested event" not in panel
-    assert f'<option value="{club[PIZZA_NIGHT]}" >Tue Oct 27 · {PIZZA_NIGHT}</option>' in panel
+    assert "No event matched. What was it?" in panel and "rv-match" not in panel
+    # With nothing to go on, the kinds of spending are open, on the likeliest one.
+    assert '<details class="payfold rv-fold" name="rv-more" open>' in panel
+    assert '<input type="radio" name="label" value="General spending" required checked>' in panel
+    assert [kind for kind in cl.NO_EVENT_LABELS if f'name="label" value="{kind}"' in panel] == list(cl.NO_EVENT_LABELS)
+    assert f'<option value="{club[PIZZA_NIGHT]}">Tue Oct 27 · {PIZZA_NIGHT}</option>' in panel
     # A VP is offered their own committee's events only; nobody is offered one more than a month away.
     assert (f'<option value="{club[WORKSHOP]}"' in panel) == (person != "vp")
     assert f'<option value="{club[FAR_AWAY]}"' not in panel
     assert ("(your committee's)" in panel) == (person == "vp")
 
 
-def test_an_event_named_in_the_address_is_picked_in_the_panels_list(visit, club):
-    panel = _panel(visit("treasurer").get(f"{HERE}&charge={_charge(GROVE)}&to={club[HALLOWEEN]}").text)
-    assert f'<option value="{club[HALLOWEEN]}" selected>' in panel
+def test_a_suggestion_can_be_confirmed_from_its_box(visit, club):
+    charge = _charge(SALOON)
+    text = visit("vp").get(HERE).text
+    box = re.search(rf'<div class="cm-charge[^>]*data-charge="{charge}".*?</form>', text, re.S).group(0)
+    assert 'action="/events/charges/link"' in box and f'name="event" value="{club[HALLOWEEN]}"' in box
+    assert 'action="/events/charges/link" class="cm-okform"' not in _now(visit, "president").get(HERE).text
 
 
 def test_a_charge_outside_the_month_or_the_committee_opens_nothing(visit, club):
@@ -493,7 +524,7 @@ def test_the_panel_then_shows_who_confirmed_it(visit, club):
     browser = visit("treasurer")
     assert _post(browser, "confirm", charge=charge).status_code == 303
     panel = _panel(browser.get(f"{HERE}&charge={charge}").text)
-    assert f"<b>History:</b> Confirmed: {PIZZA_NIGHT} (2026-10-27) by {PEOPLE['treasurer'].email} on " in panel
+    assert f"<li>Confirmed: {PIZZA_NIGHT} (2026-10-27) by {PEOPLE['treasurer'].email} on " in panel
 
 
 @pytest.mark.parametrize("person", ["member", "president"])
@@ -571,24 +602,23 @@ def test_the_bulk_confirm_asks_first(visit, club, person):
     _guess(weak, club[PIZZA_NIGHT], 0.3)
     total = _amount(SALOON) + _amount(PIZZA)
     browser = visit(person)
-    where = "Membership" if person == "vp" else "All committees"
     text = html.unescape(browser.get(HERE).text)
-    assert f"Confirm 2 strong & probable matches · ${total:,.0f} · {where} · October" in text
+    assert f'title="Confirm every strong and probable match at once: ${total:,.0f}. It asks first.">Confirm 2 likely</a>' in text
     assert "Yes, confirm them" not in text
     asking = html.unescape(browser.get(HERE + "&bulk=1").text)
-    assert f"Confirm 2 links worth ${total:,.0f} in October?" in asking
-    assert "Weak guesses (1) are left for you to check one by one." in asking and "Yes, confirm them</button>" in asking
-    assert 'href="/events/charges?month=2026-10&show=all#bulk">Cancel</a>' in asking
-    sent = re.findall(r'name="charge" value="(\d+)"', asking[asking.index('id="bulk"'):].split("</section>")[0])
+    assert f"<b>Confirm 2 links worth ${total:,.0f} in October?</b> Membership 2 (${total:,.0f}). 1 weak guess left for you to check." in asking
+    assert "Confirmed links count as what each event cost." in asking and "Yes, confirm them</button>" in asking
+    assert 'href="/events/charges?month=2026-10&show=all#review">Cancel</a>' in asking
+    sent = re.findall(r'name="charge" value="(\d+)"', asking[asking.index('id="review"'):].split("</section>")[0])
     assert sorted(int(i) for i in sent) == sorted([strong, probable])
     answer = _post(browser, "confirm", charge=sent)
     assert f"Confirmed 2 links · ${total:,.0f}." in _said(browser, answer)
     assert _links()[weak] == (club[PIZZA_NIGHT], "inferred") and _links()[strong][1] == _links()[probable][1] == "confirmed"
 
 
-def test_with_nothing_to_bulk_confirm_the_button_says_so(visit, club):
+def test_with_nothing_to_bulk_confirm_there_is_no_button(visit, club):
     text = html.unescape(visit("treasurer").get(HERE + "&bulk=1").text)
-    assert "No strong or probable matches to confirm" in text and "Yes, confirm them" not in text
+    assert "likely</a>" not in text and "Yes, confirm them" not in text and "Start reviewing</a>" in text
 
 
 def test_a_vps_bulk_confirm_is_their_own_committees(visit, club):
@@ -596,7 +626,7 @@ def test_a_vps_bulk_confirm_is_their_own_committees(visit, club):
     _guess(ours, club[PIZZA_NIGHT])
     _guess(theirs, club[WORKSHOP])
     browser = visit("vp")
-    assert "Confirm 1 strong & probable match ·" in html.unescape(browser.get(HERE).text)
+    assert ">Confirm 1 likely</a>" in html.unescape(browser.get(HERE).text)
     _refused(_post(browser, "confirm", charge=[ours, theirs]), 403, "That charge is not yours to change.")
     assert _links() == {ours: (club[PIZZA_NIGHT], "inferred"), theirs: (club[WORKSHOP], "inferred")}
 
@@ -754,7 +784,7 @@ def test_a_vp_says_not_this_event(visit, club, state):
     answer = _post(browser, "dispute", charge=charge, note="  These were the Tuesday   meeting snacks. ")
     text = _said(browser, answer)
     assert "Sent to the treasurer with your reason." in text
-    assert f"Not this event: {PIZZA_NIGHT} — sent to the treasurer today" in text
+    assert f"Not {PIZZA_NIGHT}: sent to the treasurer today" in text
     assert _links() == {}
     rejected = repo.load_link_rejections()
     assert [(int(r.transaction_id), int(r.event_id), r.reason) for r in rejected.itertuples()] == [
@@ -764,7 +794,7 @@ def test_a_vp_says_not_this_event(visit, club, state):
     assert len(mine) == 1 and "These were the Tuesday meeting snacks." in mine.iloc[0]["note"]
     # The pair is not suggested again, and the panel says where it went.
     assert _model("vp").charges[charge].event_id != club[PIZZA_NIGHT]
-    assert f"Not this event: {PIZZA_NIGHT}</b> — sent to the treasurer today." in _panel(browser.get(f"{HERE}&charge={charge}").text)
+    assert f"Not {PIZZA_NIGHT}: sent to the treasurer today." in _panel(browser.get(f"{HERE}&charge={charge}").text)
 
 
 @pytest.mark.parametrize("note", ["", "no", "x" * 501])
@@ -863,5 +893,5 @@ def test_the_charge_and_month_in_a_link_from_another_page_open_its_panel(visit, 
     charge = _charge(PIZZA)
     _guess(charge, club[PIZZA_NIGHT])
     answer = visit("treasurer").get(f"{PAGE}?month=2026-10&charge={charge}")
-    assert answer.status_code == 200 and "Piesanos Stone Fired · $" in _panel(answer.text)
+    assert answer.status_code == 200 and "<b>Piesanos Stone Fired</b>" in _panel(answer.text)
     assert f'data-closed="{PAGE}?month=2026-10"' in answer.text
