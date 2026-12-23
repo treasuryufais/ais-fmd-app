@@ -1160,6 +1160,11 @@ Not done, and why:
   The first asking after a deploy, or after the host has let the site sleep, is still about a second for
   the pages that work the most out (Events, Charges, My Committee).
 
+  My Plan was then the slowest page a VP has (210 to 230 ms on the host, 50 to 60 here): two charts and the
+  past terms' history on every visit. It is kept by whose page it is, the view, the slider and the term
+  being copied from. A refused save, which comes back with what was typed, is never kept and never read
+  from what was kept.
+
   All transactions is still half a megabyte to send for a full term, most of it the two menus on every row.
 - What is remembered is remembered per running copy of the site. The host usually runs one; if it ran two, a
   save made on one would reach the other within five minutes (as it already did before this change).

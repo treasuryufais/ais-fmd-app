@@ -314,6 +314,35 @@ def test_dues_the_planner_and_transactions_keep_what_they_worked_out_until_the_d
     assert len(compared) == 3 and len(built) > after_one and len(scored) == 3
 
 
+def test_my_plan_keeps_what_it_worked_out_but_never_a_refused_save(visit, monkeypatch):
+    import data
+    import memo
+    from routes import my_plan
+
+    from .conftest import OWN_COMMITTEE
+
+    monkeypatch.setattr(memo, "KEEP_SECONDS", 120.0)
+    built = []
+    real_this, real_next = my_plan._this, my_plan._next
+    monkeypatch.setattr(my_plan, "_this", lambda who_, s, *a: built.append(("this", s.committee_id, a[0])) or real_this(who_, s, *a))
+    monkeypatch.setattr(my_plan, "_next", lambda who_, s, *a: built.append(("next", s.committee_id, a[0])) or real_next(who_, s, *a))
+    vp = visit("vp")
+    first = vp.get("/committee/plan?view=this").text
+    assert vp.get("/committee/plan?view=this").text == first and built == [("this", OWN_COMMITTEE, 100)]
+    # The other view and another setting of the slider are other pages.
+    vp.get("/committee/plan?view=next"), vp.get("/committee/plan?view=next"), vp.get("/committee/plan?view=next&scale=120")
+    assert built[1:] == [("next", OWN_COMMITTEE, 100), ("next", OWN_COMMITTEE, 120)]
+    # A save that is refused comes back with what was typed. That is worked out for that answer alone,
+    # and the next plain visit is given the kept page, not the refused one.
+    refused = vp.post("/committee/plan/fill", data={"view": "this", "basis": "Spring 1999"})
+    assert refused.status_code == 422 and len(built) == 4 and "Not saved" in refused.text
+    after = vp.get("/committee/plan?view=this").text
+    assert after == first and "Not saved" not in after and len(built) == 4
+    data.forget()                                             # a save
+    vp.get("/committee/plan?view=this")
+    assert len(built) == 5
+
+
 def test_a_table_this_database_lacks_is_asked_for_once_not_on_every_visit(visit, monkeypatch):
     """FMD Staging had no buffer table: every visit to Treasury asked for it twice and was refused twice."""
     import data

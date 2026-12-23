@@ -34,6 +34,7 @@ from starlette.exceptions import HTTPException as FormRefused
 import charts as draw
 import data
 import identity as who
+import memo
 import nav
 import render
 from ais_fmd.auth import Identity
@@ -392,7 +393,14 @@ def _page(request: Request, identity: Identity, committee: int | None, *, view: 
         "plotly_src": draw.PLOTLY_SRC, "b": None,
     }
     build = _next if view == "next" else _this
-    context["b"] = build(identity, s, scale, basis, failed)
+    if failed:
+        # A refused save is shown with what was typed, which is nobody else's and is never kept.
+        context["b"] = build(identity, s, scale, basis, failed)
+    else:
+        # Two charts and a term's history, the same until the data changes: kept by whose page it is and
+        # the three things in its address (`memo`). The role is in the key for the link to Events > Plan.
+        context["b"] = memo.kept(("my-plan.body", identity.role, identity.committee_id, s.committee_id, view, scale, basis),
+                                 lambda: build(identity, s, scale, basis, failed))
     return render.page(request, "my_plan.html", context, status=code)
 
 
