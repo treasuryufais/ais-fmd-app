@@ -313,13 +313,17 @@ def test_only_new_migrations_and_the_ones_live_already_recorded_are_here():
     assert all(n[:14] > newest_recorded for n in names - RECORDED_ON_LIVE), "a new migration must sort after the recorded ones"
 
 
-@pytest.mark.parametrize("args, merged", [
-    (["db", "push", "--remote", "--dry-run"], True),
-    (["db", "push", "--remote"], False),
-    (["db", "dump", "--remote", "-f", "x.sql"], False),
+@pytest.mark.parametrize("args, stdout, stderr", [
+    (["db", "push", "--remote", "--dry-run"], subprocess.PIPE, subprocess.STDOUT),   # read whole: the list is on stderr
+    (["db", "push", "--remote"], None, None),                                        # on the terminal: the CLI asks there
+    (["db", "dump", "--remote", "-f", "x.sql"], subprocess.PIPE, None),
+    (["migration", "list", "--remote"], subprocess.PIPE, None),
 ])
-def test_a_dry_runs_list_is_read_and_everything_else_stays_on_the_terminal(monkeypatch, args, merged):
-    """The CLI writes "Would push these migrations" to stderr. Unread, status said none would run."""
+def test_which_of_the_clis_streams_are_read(monkeypatch, args, stdout, stderr):
+    """
+    The dry run's list is on stderr: unread, status said none would run. The real push must keep the
+    terminal: piped, the CLI refuses to ask its own question and pushes nothing.
+    """
     seen = {}
 
     def fake_run(command, **kwargs):
@@ -329,9 +333,17 @@ def test_a_dry_runs_list_is_read_and_everything_else_stays_on_the_terminal(monke
     monkeypatch.setattr(sp.subprocess, "run", fake_run)
     monkeypatch.setattr(sp.shutil, "which", lambda name: "/usr/local/bin/supabase")
     sp.default_runner(args, {"SUPABASE_DB_PASSWORD": "x"})
-    assert seen["stdout"] is subprocess.PIPE
-    assert seen["stderr"] is (subprocess.STDOUT if merged else None)
+    assert seen["stdout"] is stdout
+    assert seen["stderr"] is stderr
     assert seen["command"] == ["/usr/local/bin/supabase", *args]
+    assert "--yes" not in seen["command"]
+
+
+def test_a_push_whose_output_was_not_captured_still_reads_as_done_or_failed():
+    """With the real push on the terminal there is no text to read back, only whether it worked."""
+    assert sp._ok(subprocess.CompletedProcess(["supabase"], 0, stdout=None), "The push") == ""
+    with pytest.raises(sp.PushRefused, match="The push failed"):
+        sp._ok(subprocess.CompletedProcess(["supabase"], 1, stdout=None), "The push")
 
 
 def test_claude_is_asked_before_a_push_and_denied_the_raw_cli():

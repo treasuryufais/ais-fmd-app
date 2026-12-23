@@ -190,17 +190,27 @@ def lint_sql(name: str, sql: str) -> list[Finding]:
 
 def default_runner(args: list[str], env: dict | None = None) -> subprocess.CompletedProcess:
     """
-    The Supabase CLI, from the repo root. Prompts still reach the terminal.
+    The Supabase CLI, from the repo root. Which of its streams are read here depends on the command,
+    and both exceptions were found on the first real run against live (2026-12-23):
 
-    A dry run is the exception: its "Would push these migrations" list is written to stderr, and that
-    list is the whole answer `pending` is after. Left on the terminal it was shown to the person and
-    never read here, so `status` printed the file and then said "0 migration(s) would run" (found on
-    the first real run against live, 2026-12-23). A dry run asks nothing, so both streams are captured.
+    - A dry run: both streams are captured. Its "Would push these migrations" list is written to
+      stderr, and that list is the whole answer `pending` is after. Left on the terminal it was shown
+      to the person and never read, so `status` printed the file and then said "0 migration(s) would
+      run". A dry run asks nothing, so nothing is hidden by capturing it.
+    - The real push: nothing is captured. The CLI asks its own "Apply N migration(s)?" before it
+      changes a hosted database, and refuses to ask ("stdout is not a terminal. Nothing was changed")
+      when its output is piped. It is left on the terminal so the person answers it there, after the
+      typed confirmation here. `--yes` is deliberately not passed: that question stays a person's.
+
+    Everything else: stdout is captured for the checks, and prompts on stderr still reach the terminal.
     """
     binary = shutil.which("supabase")
     command = [binary, *args] if binary else ["npx", "--yes", "supabase@latest", *args]
-    return subprocess.run(command, cwd=REPO_ROOT, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT if "--dry-run" in args else None, text=True,
+    dry_run = "--dry-run" in args
+    real_push = args[:2] == ["db", "push"] and not dry_run
+    return subprocess.run(command, cwd=REPO_ROOT,
+                          stdout=None if real_push else subprocess.PIPE,
+                          stderr=subprocess.STDOUT if dry_run else None, text=True,
                           env={**os.environ, **(env or {})})
 
 
