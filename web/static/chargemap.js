@@ -1,10 +1,10 @@
 // Events > Charges: the lines of the charge map, dragging a charge onto an event, and the
-// open charge's panel. The page works without any of this: every charge and button is a
+// panel of the open charge or the open event. The page works without any of this: every charge and button is a
 // link or a form, and with scripts off the month is shown as a list instead of a map.
 (() => {
   const NS = "http://www.w3.org/2000/svg";
   const map = document.querySelector(".cm");
-  const panel = document.getElementById("chargepanel");
+  const panel = document.querySelector("dialog[data-panel]");     // an open charge, or an open event
   const KEY = "fmd-charges-scroll";
   const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -34,9 +34,10 @@
     const close = (event) => {
       if (event) event.preventDefault();
       keep();
-      window.location.assign(panel.dataset.closed + "#charge-" + (new URLSearchParams(window.location.search).get("charge") || ""));
+      const charge = new URLSearchParams(window.location.search).get("charge");
+      window.location.assign(panel.dataset.closed + (charge ? "#charge-" + charge : ""));
     };
-    panel.querySelector("[data-closes]").addEventListener("click", close);
+    panel.querySelectorAll("[data-closes]").forEach((el) => el.addEventListener("click", close));
     panel.addEventListener("cancel", close);
     panel.addEventListener("click", (event) => { if (event.target === panel) close(event); });
   }

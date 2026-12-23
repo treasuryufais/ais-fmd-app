@@ -2,7 +2,7 @@
 {% block title %}Charges{% endblock %}
 {% block heading %}
 <h1>Charges</h1>
-<p class="lede">{% if scope.scoped and scope.title %}{{ scope.title }}'s charges next to the events they paid for. Confirm the links that are right; say "Not this event" on the ones that aren't.{% elif scope.scoped %}Charges next to the events they paid for.{% else %}Every charge next to the event it paid for: confirm or question the links, week by week.{% endif %}</p>
+<p class="lede">{% if scope.scoped and scope.title %}{{ scope.title }}'s charges next to the events they paid for. Say which event each one was for, or that it needed none.{% elif scope.scoped %}Charges next to the events they paid for.{% else %}Every charge next to the event it paid for. Say which event each one was for, or that it needed none.{% endif %}</p>
 {% if not scope.can_act %}<p class="viewonly"><span class="pill muted">View only</span></p>{% endif %}
 {% endblock %}
 
@@ -13,9 +13,10 @@
   <div class="cm-top"><a class="cm-open" href="{{ c.href }}" data-opens-panel draggable="false" aria-label="{{ c.aria }}"{% if c.selected %} aria-current="true"{% endif %}><b>{{ c.label }}</b></a><span class="cm-amt">{{ c.amount }}</span></div>
   <div class="cm-meta"><span>{{ c.day }}</span><span class="cm-chip" title="{{ c.category }}">{{ c.category }}</span></div>
   <div class="cm-meta"><span class="cm-state t-{{ c.tier }}">{{ c.word }}</span>
-    {% if c.confirmable %}
-    <form method="post" action="/events/charges/confirm" class="cm-okform">
+    {% if c.confirmable or c.accept is not none %}
+    <form method="post" action="/events/charges/{{ 'confirm' if c.confirmable else 'link' }}" class="cm-okform">
       <input type="hidden" name="back" value="{{ closed }}"><input type="hidden" name="charge" value="{{ c.id }}">
+      {% if not c.confirmable %}<input type="hidden" name="event" value="{{ c.accept }}">{% endif %}
       <button type="submit" class="cm-ok" aria-label="Confirm {{ c.label }}, {{ c.amount }}" title="Confirm this link">✓ Confirm</button>
     </form>
     {% endif %}
@@ -26,7 +27,7 @@
 
 {% macro card(e, list=false) %}
 <div class="cm-event cc c{{ e.color if e.color is not none else 0 }}" data-event="{{ e.id }}"{% if e.droppable and not list %} data-drop{% endif %} title="{{ e.tip }}">
-  <div class="cm-top"><b>{% if list %}{{ e.title }}{% else %}<a class="cm-open" href="{{ e.href }}" draggable="false" aria-label="{{ e.aria }}{% if e.picks %} Pick this event for the open charge.{% else %} Open it on the calendar.{% endif %}"{% if e.picks %} data-opens-panel{% endif %}>{{ e.title }}</a>{% endif %}</b></div>
+  <div class="cm-top"><b><a class="cm-open" href="{{ e.href }}" draggable="false" data-opens-panel aria-label="{{ e.aria }} See what it cost and which charges may belong to it.">{{ e.title }}</a></b></div>
   <div class="cm-meta"><span>{{ e.facts }}</span><span class="cm-chip">{{ e.committee }}</span></div>
   <div class="cm-totals">
     {%- if not e.money_visible %}<span class="mute">Money visible to {{ e.owner }} and the treasurer</span>
@@ -37,13 +38,20 @@
 </div>
 {% endmacro %}
 
+{# What every form in the open charge's panel carries. `from` says the answer was given there, so the next charge comes up. #}
+{% macro mine() %}<input type="hidden" name="back" value="{{ closed }}"><input type="hidden" name="charge" value="{{ panel.id }}"><input type="hidden" name="from" value="panel">{% endmacro %}
+
 {# A form that does one thing to the open charge. #}
-{% macro send(action, label, primary=false, event=none, icon="") %}
+{% macro send(action, label, primary=false, event=none) %}
 <form method="post" action="/events/charges/{{ action }}" class="inline">
-  <input type="hidden" name="back" value="{{ closed }}"><input type="hidden" name="charge" value="{{ panel.id }}">
-  {% if event is not none %}<input type="hidden" name="event" value="{{ event }}">{% endif %}
-  <button class="btn{% if primary %} primary{% endif %}" type="submit">{% if icon %}<span class="icon" aria-hidden="true">{{ icon }}</span>{% endif %}{{ label }}</button>
+  {{ mine() }}{% if event is not none %}<input type="hidden" name="event" value="{{ event }}">{% endif %}
+  <button class="btn{% if primary %} primary{% endif %}" type="submit">{{ label }}</button>
 </form>
+{% endmacro %}
+
+{# What was just done, said once at the top of a panel. #}
+{% macro said() %}
+{% if last %}<p class="rv-last" role="status"><span class="icon" aria-hidden="true">check</span><span>{{ last.text }}</span>{% if last.back %}<a href="{{ last.back }}" data-opens-panel>Go back</a>{% endif %}</p>{% endif %}
 {% endmacro %}
 
 {% block body %}
@@ -78,14 +86,35 @@
   <noscript><button class="btn" type="submit">Show</button></noscript>
 </form>
 
-{# --- The month in dollars ----------------------------------------------------------------- #}
-<p class="chargesum"><b>{{ v.confirmed }} of {{ v.total }}</b> confirmed in {{ v.month_word }}{% if v.reviewable %} · <b>{{ v.reviewable }}</b> need {{ "you" if scope.scoped else "a decision" }}{% endif %}</p>
-{% if v.strip %}
-<div class="cm-strip">
-  <div class="bar" role="img" aria-label="{{ v.strip.says }}">{% for p in v.strip.parts %}{% if p.drawn %}<span class="s-{{ p.key }}" style="width:{{ p.width }}%"></span>{% endif %}{% endfor %}</div>
-  <ul>{% for p in v.strip.parts %}<li><i class="s-{{ p.key }}"></i>{{ p.name }} <b>{{ p.amount }}</b> <small>({{ p.count }})</small></li>{% endfor %}</ul>
-</div>
-<p class="caption">{{ v.tiers }}{% if scope.can_act %}<span class="dragtip"> · Drag a charge onto an event to link it.</span>{% endif %}</p>
+{# --- What to do now, and the month in dollars ---------------------------------------------- #}
+{% if v.review %}
+<section class="card reviewcard" id="review" aria-labelledby="review-title">
+  <div class="reviewhead">
+    <div class="reviewsay"><h2 id="review-title">{{ v.review.headline }}</h2><p>{{ v.review.detail }}</p></div>
+    {% if scope.can_act and (v.review.start or (v.bulk and not v.bulk.asking)) %}
+    <div class="actrow">
+      {% if v.bulk and not v.bulk.asking %}<a class="btn" href="{{ v.bulk.href }}" title="{{ v.bulk.tip }}">{{ v.bulk.label }}</a>{% endif %}
+      {% if v.review.start %}<a class="btn primary" href="{{ v.review.start }}" data-opens-panel>Start reviewing</a>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% if v.bulk and v.bulk.asking %}
+  <div class="notice info">
+    <p><b>{{ v.bulk.question }}</b> {{ v.bulk.rest }}</p>
+    <form method="post" action="/events/charges/confirm" class="actrow">
+      <input type="hidden" name="back" value="{{ closed }}">{% for id in v.bulk.ids %}<input type="hidden" name="charge" value="{{ id }}">{% endfor %}
+      <button class="btn primary" type="submit">Yes, confirm them</button>
+      <a class="btn" href="{{ closed }}#review">Cancel</a>
+    </form>
+  </div>
+  {% endif %}
+  {% if v.strip %}
+  <div class="cm-strip">
+    <div class="bar" role="img" aria-label="{{ v.strip.says }}">{% for p in v.strip.parts %}{% if p.drawn %}<span class="s-{{ p.key }}" style="width:{{ p.width }}%"></span>{% endif %}{% endfor %}</div>
+    <ul>{% for p in v.strip.parts %}<li><i class="s-{{ p.key }}"></i>{{ p.name }} <b>{{ p.amount }}</b> <small>({{ p.count }})</small></li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+</section>
 {% endif %}
 
 {% if v.table %}
@@ -121,10 +150,13 @@
 {% if v.nothing %}
 <div class="empty"><p><b>Nothing in {{ v.month_word }}</b></p><p>No charges or events fall in this month.</p></div>
 {% else %}
+{% if v.legend %}
 <ul class="cm-legend" aria-label="Line key">
-  {% for l in v.legend %}<li>{% if l.tier == "none" %}<svg viewBox="0 0 34 8" aria-hidden="true"><text x="12" y="8" font-size="10" fill="currentColor">–</text></svg>{% else %}<svg viewBox="0 0 34 8" aria-hidden="true"><path class="cm-key t-{{ l.tier }}" d="M1 4 H33" fill="none"/></svg>{% endif %}<span>{{ l.text }}</span></li>{% endfor %}
+  {% for l in v.legend %}<li><svg viewBox="0 0 34 8" aria-hidden="true"><path class="cm-key t-{{ l.tier }}" d="M1 4 H33" fill="none"/></svg><span>{{ l.text }}</span></li>{% endfor %}
+  {% if scope.can_act %}<li class="dragtip">Drag a charge onto an event to link it.</li>{% endif %}
 </ul>
-<div class="cm"{% if panel and not panel.missing %} data-dim{% endif %}>
+{% endif %}
+<div class="cm"{% if panel and panel.id %} data-dim{% endif %}>
   <svg class="cm-lines" aria-hidden="true"></svg>
   <div class="cm-head"><span>Charges</span><span></span><span>Events</span></div>
   {% for w in v.weeks %}
@@ -166,46 +198,27 @@
 {% endif %}
 {% endif %}
 
-{# --- Confirm the strong and probable matches at once --------------------------------------- #}
-{% if v.bulk %}
-<section id="bulk" class="bulkbar" aria-label="Bulk confirm">
-  {% if v.bulk.asking %}
-  <div class="notice info">
-    <p>{{ v.bulk.question }}</p>
-    <form method="post" action="/events/charges/confirm" class="actrow">
-      <input type="hidden" name="back" value="{{ closed }}">{% for id in v.bulk.ids %}<input type="hidden" name="charge" value="{{ id }}">{% endfor %}
-      <button class="btn primary" type="submit">Yes, confirm them</button>
-      <a class="btn" href="{{ closed }}#bulk">Cancel</a>
-    </form>
-  </div>
-  {% elif v.bulk.ids %}
-  <a class="btn" href="{{ v.bulk.href }}"><span class="icon" aria-hidden="true">done_all</span>{{ v.bulk.label }}</a>
-  {% else %}
-  <span class="btn off" aria-disabled="true"><span class="icon" aria-hidden="true">done_all</span>{{ v.bulk.label }}</span>
-  {% endif %}
-</section>
-{% endif %}
+<p class="caption">{% if scope.can_act %}Click a charge to see its likely events, or an event to see its possible charges.{% else %}Click a charge to see why it was matched. You have view-only access, so there is nothing to change.{% endif %}</p>
 
-<p class="caption">Click a charge to see why it was matched and to confirm it, say "Not this event", or link it.{% if not scope.can_act %} You have view-only access, so there is nothing to change.{% endif %}</p>
-
-{# --- One charge, opened from the map ------------------------------------------------------- #}
+{# --- One charge: which event was this for? ------------------------------------------------- #}
 {% if panel %}
 <dialog id="chargepanel" class="eventpanel chargepanel" open data-panel data-closed="{{ closed }}" aria-labelledby="chargepanel-title">
-  <div class="eventpanel-head"><h2 id="chargepanel-title">{{ panel.title }}</h2><a class="btn small" href="{{ closed }}" data-closes>Close</a></div>
-  {% if panel.missing %}
+  <div class="eventpanel-head"><h2 id="chargepanel-title">{% if panel.finished %}All done{% else %}Which event was this for?{% endif %}</h2><a class="btn small" href="{{ closed }}" data-closes>Close</a></div>
+  {% if panel.finished %}
+  <p class="rv-done">{{ panel.text }}</p>
+  <p class="formend"><a class="btn primary" href="{{ closed }}" data-closes>Back to the map</a></p>
+  {% elif panel.missing %}
   <p class="caption">This charge isn't in the month you're looking at.</p>
   {% else %}
-  <p class="eventfacts"><span class="pill muted"{% if panel.score %} title="{{ panel.score }}"{% endif %}>{{ panel.state }}</span><span>{{ panel.facts }}</span></p>
-  {% if panel.rejected %}<p class="caption"><b>Not this event: {{ panel.rejected[0] }}</b> — sent to the treasurer {{ panel.rejected[1] }}.</p>{% endif %}
-  {% if panel.why %}<p class="caption"><b>Why:</b> {{ panel.why }}</p>{% endif %}
-  <details class="payfold"><summary>Show bank text</summary><pre class="banktext">{{ panel.details }}</pre></details>
-  {% if panel.history %}<p class="caption"><b>History:</b> {{ panel.history | join(" · ") }}</p>{% endif %}
+  {{ said() }}
+  <div class="rv"><strong>{{ panel.amount }}</strong><b>{{ panel.label }}</b><span>{{ panel.when }}</span></div>
+  {% if panel.rejected %}<p class="caption">{{ panel.rejected }}</p>{% endif %}
 
   {% if panel.step == "dispute" %}
   <p class="caption"><b>Not this event: {{ panel.event_name }}.</b> The link is removed and this charge goes to the treasurer's review queue with your reason. Its category and amount aren't changed.</p>
   {% if problem %}<p class="notice error" role="alert">{{ problem }}</p>{% endif %}
   <form method="post" action="/events/charges/dispute">
-    <input type="hidden" name="back" value="{{ closed }}"><input type="hidden" name="charge" value="{{ panel.id }}">
+    {{ mine() }}
     <label class="field"><span>Why isn't this charge for that event?</span>
       <textarea class="control" name="note" rows="3" maxlength="500" required minlength="5" placeholder="For example: this was the Tuesday meeting snacks, not the mixer."{% if problem %} aria-invalid="true"{% endif %} autofocus>{{ typed.note or "" }}</textarea>
     </label>
@@ -216,44 +229,130 @@
   <p class="caption">Unlink <b>{{ panel.label }}</b> from <b>{{ panel.event_title }}</b>? Its category and amount aren't changed.</p>
   {% if problem %}<p class="notice error" role="alert">{{ problem }}</p>{% endif %}
   <form method="post" action="/events/charges/unlink">
-    <input type="hidden" name="back" value="{{ closed }}"><input type="hidden" name="charge" value="{{ panel.id }}">
+    {{ mine() }}
     <label class="field"><span>Reason (optional)</span>
       <input class="control" type="text" name="reason" maxlength="200" value="{{ typed.reason or '' }}"{% if problem %} aria-invalid="true"{% endif %} autofocus>
     </label>
     <p class="formend actrow"><button class="btn primary" type="submit"><span class="icon" aria-hidden="true">link_off</span>Unlink</button><a class="btn" href="{{ panel_href }}" data-opens-panel>Back</a></p>
   </form>
 
+  {% else %}
+  {# The best match, with yes and no. #}
+  {% if panel.match %}
+  <div class="rv-match">
+    <small{% if panel.match.score %} title="{{ panel.match.score }}"{% endif %}>{{ panel.match.lead }}</small><b>{{ panel.match.title }}</b><span>{{ panel.match.line }}</span>
+    {% if panel.match.confirm or panel.match.accept is not none or panel.match.unlink or panel.match.dispute or panel.match.reject %}
+    <div class="actrow">
+      {% if panel.match.confirm %}{{ send("confirm", "Yes, confirm", primary=true) }}{% endif %}
+      {% if panel.match.accept is not none %}{{ send("link", "Yes, confirm", primary=true, event=panel.match.accept) }}{% endif %}
+      {% if panel.match.unlink %}<a class="btn" href="{{ unlink_href }}" data-opens-panel>Unlink</a>{% endif %}
+      {% if panel.match.dispute %}<a class="btn" href="{{ dispute_href }}" data-opens-panel>Not this event</a>{% endif %}
+      {% if panel.match.reject %}{{ send("reject", "Not this event") }}{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% elif panel.filed %}
+  <div class="rv-match">
+    <small>No event needed</small><b>{{ panel.filed.label }}</b>{% if panel.filed.note %}<span>{{ panel.filed.note }}</span>{% endif %}
+    {% if panel.filed.unfile %}<div class="actrow">{{ send("unfile", "Put back in review") }}</div>{% endif %}
+  </div>
+  {% endif %}
+
+  {# The next-likeliest events, one click each. #}
+  {% if panel.likely %}
+  <p class="rv-lead">{{ panel.likely.lead }}</p>
+  <div class="rv-likely">
+    {% for e in panel.likely.events %}
+    <form method="post" action="/events/charges/link">{{ mine() }}<input type="hidden" name="event" value="{{ e.id }}">
+      <button class="btn rv-pick" type="submit"><b>{{ e.title }}</b><span>{{ e.day }}</span></button>
+    </form>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {# Every other answer: no event at all, or an event the rules did not think of. #}
+  {% if panel.more %}
+  {% set filing = typed.form == "file" %}
+  <p class="rv-lead">{{ panel.more.lead }}</p>
+  <details class="payfold rv-fold" name="rv-more"{% if panel.more.open or filing %} open{% endif %}>
+    <summary>No event needed</summary>
+    <form method="post" action="/events/charges/file">
+      {{ mine() }}
+      <fieldset class="rv-kinds"><legend>What kind of spending was it?</legend>
+        {% for l in panel.more.labels %}<label class="pick"><input type="radio" name="label" value="{{ l }}" required {% if l == (typed.label if filing else panel.more.label) %}checked{% endif %}><span>{{ l }}</span></label>{% endfor %}
+      </fieldset>
+      {% if filing and problem %}<p class="notice error" role="alert">{{ problem }}</p>{% endif %}
+      <label class="field"><span>Note <small>(optional, except for Other)</small></span>
+        <input class="control" type="text" name="note" maxlength="{{ panel.more.most }}" value="{{ typed.note if filing else panel.more.note }}" placeholder="For example: paper goods for the semester" autocomplete="off"{% if filing and problem %} aria-invalid="true" autofocus{% endif %}>
+      </label>
+      <p class="formend actrow"><button class="btn primary" type="submit">Save, no event needed</button></p>
+      <p class="caption">It stays in {{ panel.category }}. Only the label and note are saved.</p>
+    </form>
+  </details>
+  <details class="payfold rv-fold" name="rv-more">
+    <summary>Another event</summary>
+    <form method="post" action="/events/charges/link" class="moveform">
+      {{ mine() }}
+      <label class="field"><span>Event</span>
+        <select class="control" name="event" required>
+          <option value="">{% if panel.more.choices %}{{ panel.more.placeholder }}{% else %}No events within a month of this charge{% endif %}</option>
+          {% for c in panel.more.choices %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <button class="btn" type="submit" {% if not panel.more.choices %}disabled{% endif %}>Link to this event</button>
+    </form>
+  </details>
+  {% elif panel.locked %}
+  <p class="caption">Only the treasurer can move a confirmed link. If it's wrong, choose "Not this event".</p>
   {% elif not panel.can_act %}
   <p class="caption">View only: the treasurer and the committee's VP confirm links.</p>
+  {% endif %}
+  {% endif %}
 
-  {% else %}
-  <div class="actrow panelacts">
-    {% if panel.confirm %}{{ send("confirm", "Confirm", primary=true, icon="check") }}{% endif %}
-    {% if panel.accept is not none %}{{ send("link", "Link to suggested event", primary=true, event=panel.accept, icon="link") }}{% endif %}
-    {% if panel.dispute %}<a class="btn" href="{{ dispute_href }}" data-opens-panel><span class="icon" aria-hidden="true">flag</span>Not this event</a>{% endif %}
-    {% if panel.unlink %}<a class="btn" href="{{ unlink_href }}" data-opens-panel><span class="icon" aria-hidden="true">link_off</span>Unlink</a>{% endif %}
+  <div class="rv-foot">
+    <details class="rv-details"><summary>Details</summary>
+      <p class="caption small">Bank text</p><pre class="banktext">{{ panel.details }}</pre>
+      {% if panel.history %}<p class="caption small">History</p><ul class="rv-history">{% for h in panel.history %}<li>{{ h }}</li>{% endfor %}</ul>{% endif %}
+    </details>
+    {% if panel.left %}<span class="rv-count">{{ panel.left }}</span>{% if panel.skip %}<a class="btn small" href="{{ panel.skip }}" data-opens-panel>Skip</a>{% endif %}{% endif %}
   </div>
-  {% if panel.others %}
-  <p class="caption"><b>Other events nearby</b></p>
-  <ul class="nearby">
-    {% for o in panel.others %}<li><span title="{{ o.score }}">{{ o.name }}</span>{{ send("link", "Link here instead", event=o.id) }}</li>{% endfor %}
-  </ul>
   {% endif %}
-  {% if panel.move %}
-  <form method="post" action="/events/charges/link" class="moveform">
-    <input type="hidden" name="back" value="{{ closed }}"><input type="hidden" name="charge" value="{{ panel.id }}">
-    <label class="field"><span>{{ panel.move.label }}</span>
-      <select class="control" name="event" required>
-        <option value="">{% if panel.move.choices %}{{ panel.move.placeholder }}{% else %}No events within a month of this charge{% endif %}</option>
-        {% for c in panel.move.choices %}<option value="{{ c.id }}" {% if c.id == panel.move.picked %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
-      </select>
-    </label>
-    <button class="btn" type="submit" {% if not panel.move.choices %}disabled{% endif %}>{{ panel.move.label }}</button>
+</dialog>
+{% endif %}
+
+{# --- One event: what did it cost? ---------------------------------------------------------- #}
+{% if event %}
+<dialog id="eventcost" class="eventpanel chargepanel" open data-panel data-closed="{{ closed }}" aria-labelledby="eventcost-title">
+  <div class="eventpanel-head"><h2 id="eventcost-title">What did this event cost?</h2><a class="btn small" href="{{ closed }}" data-closes>Close</a></div>
+  {% if event.missing %}
+  <p class="caption">This event isn't in the month you're looking at.</p>
+  {% else %}
+  {{ said() }}
+  <div class="rv"><b>{{ event.title }}</b><span>{{ event.when }}</span></div>
+  {% if not event.visible %}
+  <p class="caption">Only this event's committee and the treasurer can see its charges.</p>
+  {% else %}
+  {% if event.settled %}
+  <p class="rv-lead">Confirmed, {{ event.total }}</p>
+  <ul class="rv-list">{% for c in event.settled %}<li><span>{{ c.label }}</span><b>{{ c.amount }}</b></li>{% endfor %}</ul>
+  {% endif %}
+  {% if event.offered %}
+  <p class="rv-lead" id="eventcost-possible">Possible charges</p>
+  <form method="post" action="/events/charges/event">
+    <input type="hidden" name="back" value="{{ closed }}"><input type="hidden" name="event" value="{{ event.id }}">
+    <ul class="rv-ticks" aria-labelledby="eventcost-possible">
+      {% for c in event.offered %}<li><label><input type="checkbox" name="charge" value="{{ c.id }}" {% if c.ticked %}checked{% endif %} {% if not event.may %}disabled{% endif %}><b>{{ c.amount }}</b><span>{{ c.label }}, {{ c.day }}</span></label></li>{% endfor %}
+    </ul>
+    {% if event.may %}<p class="formend actrow"><button class="btn primary" type="submit">Confirm the ticked charges</button></p>{% endif %}
   </form>
-  {% elif panel.locked %}
-  <p class="caption">Confirmed links can only be moved by the treasurer. If this one is wrong, choose "Not this event".</p>
+  {% else %}
+  <p class="caption">No open charges look like they belong to this event.</p>
   {% endif %}
   {% endif %}
+  <div class="rv-foot">
+    <a class="rv-out" href="{{ event.calendar }}">Open it on the calendar</a>
+    {% if event.next %}<a class="btn small" href="{{ event.next }}" data-opens-panel title="{{ event.next_name }}">Next event</a>{% endif %}
+  </div>
   {% endif %}
 </dialog>
 {% endif %}
