@@ -118,18 +118,17 @@ order and with every setting, are in `web/DEPLOY.md` under "Going to production"
       in its own PR: live needs Vercel's own `VERCEL_ENV=production` and `AIS_FMD_DATA=live` together, and a
       preview or a laptop holding a live URL is still refused.
 - [x] The production deploy exists (`.github/workflows/web-production.yml`), off until `VERCEL_PRODUCTION` is `on`.
-- [ ] A backup of live, and `budget_buffers` pushed to it (`supabase_push.py`, on Mason's yes for that push).
-      Backup taken 2026-12-23 (`2026-12-23-155324-manual`). The dry run names that one file. The push itself
-      is still to do.
+- [x] A backup of live, and `budget_buffers` pushed to it. Done 2026-12-23 by Mason; `confirm-safe` run.
 - [ ] The 2026-12-22 corrections made on FMD Staging are repeated on live, before staging is re-copied.
-- [ ] Production variables on the host, pointing at live. The Google OAuth redirect URI for the new address
-      added to the FMD1 project's OAuth client. The new VPs on live's officer list.
+- [ ] Production variables on the host, pointing at live. A Google OAuth client of its own for the
+      new address, in the FMD1 project. The new VPs on live's officer list.
 - [ ] `staging` renamed `streamlit-staging`, `web` renamed `staging`, PR #30 closed, the Streamlit staging app
       deleted. A PR from `staging` to `main`, merged by Mason, makes the first production deploy.
+- [ ] On production: the Spring 2027 term added and the events calendar synced. Live has neither.
 - [ ] The production site's figures compared with the Streamlit app's on the same live data, before a VP is
       sent the link.
 - [ ] FMD Staging re-copied from live and scrambled (names, payment details, amounts by a steady percentage).
-      The scrambling script is not written yet.
+      Written 2026-12-23 (`scripts/prod/scramble_staging.py`, part of `seed-staging`), not run on staging yet.
 - [ ] The full test suite passes, old and new.
 - [ ] Switch the link the officers use. Keep aisfmd.streamlit.app running for a few weeks.
 - [ ] Retire the Streamlit app and delete `app.py`, `ais_fmd/views`, `ais_fmd/ui` and `.streamlit/`.

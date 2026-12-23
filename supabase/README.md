@@ -55,11 +55,11 @@ use, needs Docker Desktop running.
 
 ## Staging
 
-FMD Staging (`fwvrnluxkechvhitsgyu`) is a copy of live that the
-aisfmd-staging app reads. The `staging` branch deploys there. Check a change on
+FMD Staging (`fwvrnluxkechvhitsgyu`) is the practice database the staging
+site reads. The `staging` branch deploys there. Check a change on
 staging first, then open a PR from `staging` to `main` to ship it.
 
-To refresh staging with a fresh copy of live (needs the live link above,
+To refresh staging with a fresh, scrambled copy of live (needs the live link above,
 Docker running, and `psql`):
 
 ```bash
@@ -79,8 +79,33 @@ easy case: to reload over an existing copy, reset staging's database first
 (dashboard → Database settings → reset) or the load stops at the first table
 that already exists.
 
-Staging holds the same member names and amounts as live. Restrict the staging
-app to E-board viewers.
+### What the scramble does
+
+Live's rows are changed on your computer before anything is sent, by
+`scripts/prod/scramble_staging.py`. There is no option to load the real ones.
+
+- **People** get one made-up name each, the same everywhere, so paid and unpaid
+  still add up. Emails, UFIDs and notes go.
+- **Amounts** move by up to about 14%, by the same factor for one merchant, so a
+  coffee tab stays a coffee tab. Dues keep their price and transfers still cancel.
+- **Bank text** is rebuilt: a card purchase keeps its merchant, everything else
+  becomes a plain phrase. Many older rows read "Food & Drink (money out)".
+- **Kept real:** committees, event names, budgets, dues prices, and Officer
+  Access (names, emails and roles of who can sign in, on the Treasurer's Settings page).
+- **Not copied:** sign-in accounts and sessions, statement balances, the merchant
+  memory, and the old `stagingtransactions` table.
+
+Committee totals stay near the real ones. The scramble hides who paid and what
+each charge was; it does not hide roughly what a committee spends.
+
+Every column has a written decision in `POLICY` in that file. A migration that
+adds a column needs a line there, or `seed-staging` refuses and says which column.
+
+Two ways real data can still get in afterwards: importing a real bank statement
+on the staging site, or typing a real name into a note. Use the re-copy to clear it.
+
+Until the first scrambled re-copy has been run, staging still holds real names
+and amounts. Restrict it to E-board viewers until then.
 
 ## Making a backend change
 

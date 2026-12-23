@@ -5,7 +5,7 @@ Push reviewed backend changes to the LIVE Supabase project, gated and backed up.
     python scripts/prod/supabase_push.py backup          # a verified backup, nothing else
     python scripts/prod/supabase_push.py push            # backup -> confirm -> push -> verify
     python scripts/prod/supabase_push.py confirm-safe    # after checking the live app: new backup becomes LATEST
-    python scripts/prod/supabase_push.py seed-staging    # copy live (schema + data) into FMD Staging
+    python scripts/prod/supabase_push.py seed-staging    # load a scrambled copy of live into FMD Staging
 
 Merging to `main` deploys the app to production, and this pushes
 schema to the production database. Both are live the moment they happen, so
@@ -46,14 +46,15 @@ the CLI through that environment variable: never printed, never on a command
 line, never stored. `supabase db dump` needs Docker running.
 
 STAGING. `seed-staging` fills the FMD Staging project (`STAGING_REF`) with a
-copy of live, so the aisfmd-staging app shows exactly what production shows.
-It dumps live with the same checked backup as a push (LATEST is not touched),
-then loads it into staging with `psql` in ONE transaction: if any statement
-fails, staging is left as it was. It asks for staging's connection string
-with the input hidden, refuses any string that names the live project, and
-hands the password to psql through PGPASSWORD, never on a command line. It
-needs `psql` (`brew install libpq`). Staging holds the same member data as
-live, so it gets the same care.
+SCRAMBLED copy of live: made-up people, amounts moved by up to about 14%, notes
+replaced, no sign-in accounts (scramble_staging.py says what happens to every
+column). It dumps live with the same checked backup as a push (LATEST is not
+touched), scrambles it on this computer, then loads the result into staging
+with `psql` in ONE transaction: if any statement fails, staging is left as it
+was. There is no way to load the real rows. It asks for staging's connection
+string with the input hidden, refuses any string that names the live project,
+and hands the password to psql through PGPASSWORD, never on a command line. It
+needs `psql` (`brew install libpq`).
 """
 
 from __future__ import annotations
@@ -64,6 +65,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -562,6 +564,16 @@ def cmd_confirm_safe(run: Runner, opts: Options, ask: Ask = input, say=print) ->
     return 0
 
 
+def _scrambler():
+    """scramble_staging.py, beside this file. Loaded only here: it needs pandas and the app, a push does not."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import scramble_staging
+
+    return scramble_staging
+
+
 def cmd_seed_staging(run: Runner, opts: Options, ask: Ask = input, say=print, *,
                      secret: Ask = getpass.getpass, psql: Psql = default_psql) -> int:
     if opts.from_backup is None:
@@ -605,23 +617,35 @@ def cmd_seed_staging(run: Runner, opts: Options, ask: Ask = input, say=print, *,
     if dropped:
         say(f"Skipping extension(s) staging doesn't offer and live's schema doesn't use: {', '.join(dropped)}.")
 
-    # The backup itself is never edited: an adjusted schema goes to a private temp file.
+    # Names and amounts are replaced here, before anything is sent, so staging never holds a real one.
+    # The key is used once and forgotten: nobody can work back from a made-up name, this script included.
+    scrambler = _scrambler()
+    try:
+        data_sql, copied = scrambler.scramble((folder / "data.sql").read_text(encoding="utf-8"), schema_sql,
+                                              secrets.token_bytes(32))
+    except scrambler.ScrambleRefused as refused:
+        raise PushRefused(f"The copy could not be scrambled, so nothing was loaded. {refused}") from refused
+    say(f"Names and amounts scrambled in {sum(copied.values())} rows across {len(copied)} tables. "
+        "Sign-in accounts and sessions are not copied.")
+
+    # The backup itself is never edited: what is loaded goes to private temp files.
     with tempfile.TemporaryDirectory() as scratch:
-        schema_file = Path(scratch) / "schema.sql"
+        schema_file, data_file = Path(scratch) / "schema.sql", Path(scratch) / "data.sql"
         schema_file.write_text(schema_sql, encoding="utf-8")
+        data_file.write_text(data_sql, encoding="utf-8")
         _psql_ok(psql([
             "--single-transaction", "--variable", "ON_ERROR_STOP=1", "--quiet",
             *[arg for statement in statements for arg in ("--command", statement)],
             "--file", str(schema_file),
             "--command", "SET session_replication_role = replica",
-            "--file", str(folder / "data.sql"),
+            "--file", str(data_file),
             "--dbname", url,
         ], env), "Loading the copy into staging (staging was left as it was)")
 
     counted = _psql_ok(psql(["--tuples-only", "--no-align", "--command",
                              "select count(*) from public.transactions", "--dbname", url], env),
                        "Counting staging's transactions").strip()
-    say(f"FMD Staging ({opts.staging_ref}) now holds a copy of live: {counted} transactions.")
+    say(f"FMD Staging ({opts.staging_ref}) now holds a scrambled copy of live: {counted} transactions.")
     return 0
 
 

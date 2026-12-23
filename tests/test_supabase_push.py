@@ -25,6 +25,9 @@ from pathlib import Path
 
 import pytest
 
+from .test_scramble_staging import SCHEMA as APP_SCHEMA
+from .test_scramble_staging import dump as app_dump
+
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "prod" / "supabase_push.py"
 spec = importlib.util.spec_from_file_location("supabase_push", SCRIPT)
 sp = importlib.util.module_from_spec(spec)
@@ -36,8 +39,9 @@ GOOD_DATA = 'COPY "public"."transactions" ("transactionid", "amount") FROM stdin
 
 
 class FakeCli:
-    def __init__(self, migrations: Path, *, data: str = GOOD_DATA, fail: set[str] = frozenset()):
-        self.migrations, self.data, self.fail = migrations, data, set(fail)
+    def __init__(self, migrations: Path, *, data: str = GOOD_DATA, schema: str = "-- dump\n",
+                 fail: set[str] = frozenset()):
+        self.migrations, self.data, self.schema, self.fail = migrations, data, schema, set(fail)
         self.applied: set[str] = set()
         self.calls: list[list[str]] = []
 
@@ -48,7 +52,8 @@ class FakeCli:
             return subprocess.CompletedProcess(args, 1, "", f"{verb} broke")
         if args[:2] == ["db", "dump"]:
             target = Path(args[args.index("-f") + 1])
-            target.write_text(self.data if "--data-only" in args else "-- dump\n", encoding="utf-8")
+            target.write_text(self.data if "--data-only" in args else "-- dump\n" if "--role-only" in args
+                              else self.schema, encoding="utf-8")
             return subprocess.CompletedProcess(args, 0, "Dumped\n", "")
         if args[:2] == ["db", "push"]:
             todo = [p.name for p in sorted(self.migrations.glob("*.sql")) if p.name not in self.applied]
@@ -368,13 +373,20 @@ STAGING = sp.STAGING_REF
 STAGING_URL = f"postgresql://postgres.{STAGING}:s3cret%21pw@aws-0-us-east-2.pooler.supabase.com:5432/postgres"
 
 
+def app_cli(repo):
+    """A CLI whose dump looks like the app's own, with made-up people in it."""
+    return FakeCli(repo / "supabase" / "migrations", data=app_dump(), schema=APP_SCHEMA)
+
+
 class FakePsql:
     def __init__(self, fail: bool = False):
-        self.fail = fail
+        self.fail, self.loaded = fail, ""
         self.calls: list[tuple[list[str], dict]] = []
 
     def __call__(self, args, env):
         self.calls.append((args, env))
+        if "--single-transaction" in args:   # read now: the files are gone when the command returns
+            self.loaded = "".join(Path(args[i + 1]).read_text() for i, a in enumerate(args) if a == "--file")
         if self.fail and "--single-transaction" in args:
             return subprocess.CompletedProcess(args, 3, "", "ERROR:  relation already exists")
         if "select name from pg_available_extensions" in args:
@@ -383,7 +395,7 @@ class FakePsql:
 
 
 def seed(repo, tmp_path, pasted, psql=None, cli=None):
-    cli = cli or FakeCli(repo / "supabase" / "migrations")
+    cli = cli or app_cli(repo)
     psql = psql or FakePsql()
     sp.cmd_seed_staging(cli, options(repo, tmp_path), say=quiet, secret=lambda _prompt: pasted, psql=psql)
     return cli, psql
@@ -403,6 +415,25 @@ def test_seed_staging_dumps_live_and_loads_it_in_one_transaction(repo, tmp_path)
     assert env == {"PGPASSWORD": "s3cret!pw"}  # unquoted, and only ever in the environment
     assert not any("s3cret" in a for call, _ in psql.calls for a in call)
     assert not cli.pushed()
+
+
+def test_staging_is_only_ever_sent_the_scrambled_rows(repo, tmp_path):
+    _, psql = seed(repo, tmp_path, STAGING_URL)
+    assert 'INSERT INTO "public"."transactions"' in psql.loaded
+    assert "quimby" not in psql.loaded.lower() and '"auth"."users"' not in psql.loaded
+    kept = next((tmp_path / "supabase-backups").glob("*-staging-seed/data.sql"))
+    assert "QUIMBY" in kept.read_text()                       # the backup itself stays the real copy
+    load_args, _ = psql.calls[1]
+    assert str(kept) not in load_args
+
+
+def test_a_dump_that_cannot_be_scrambled_loads_nothing(repo, tmp_path):
+    cli = app_cli(repo)
+    cli.schema = APP_SCHEMA.replace('"sponsor_name" "text"', '"sponsor_name" "text",\n    "phone" "text"')
+    psql = FakePsql()
+    with pytest.raises(sp.PushRefused, match="could not be scrambled, so nothing was loaded.*phone"):
+        seed(repo, tmp_path, STAGING_URL, psql=psql, cli=cli)
+    assert not any("--single-transaction" in args for args, _ in psql.calls)
 
 
 def test_seed_staging_leaves_latest_alone(repo, tmp_path):
@@ -487,7 +518,7 @@ def test_built_in_roles_are_not_custom():
 
 
 def _seed_with_roles(repo, tmp_path, roles_sql):
-    cli = FakeCli(repo / "supabase" / "migrations")
+    cli = app_cli(repo)
     real = cli.__call__
 
     def runner(args):
@@ -522,7 +553,7 @@ def test_a_role_that_can_log_in_stops_the_load(repo, tmp_path, attrs):
 
 
 def test_seed_staging_can_reuse_a_finished_backup_without_contacting_live(repo, tmp_path):
-    cli = FakeCli(repo / "supabase" / "migrations")
+    cli = app_cli(repo)
     first = sp.take_backup(cli, tmp_path / "supabase-backups", "staging-seed", repo_root=repo,
                            now=datetime(2026, 12, 6, 6, 5, tzinfo=timezone.utc))
     cli.calls.clear()
@@ -531,8 +562,7 @@ def test_seed_staging_can_reuse_a_finished_backup_without_contacting_live(repo, 
     sp.cmd_seed_staging(cli, options(repo, tmp_path, from_backup=first.name), say=quiet,
                         secret=lambda _p: STAGING_URL, psql=psql)
     assert cli.calls == []
-    load_args, _ = psql.calls[1]
-    assert str(first / "data.sql") in load_args
+    assert first.is_dir() and "CORNER COFFEE" in psql.loaded
 
 
 def test_an_unfinished_backup_is_not_loaded(repo, tmp_path):

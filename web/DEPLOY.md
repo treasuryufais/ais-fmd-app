@@ -128,7 +128,7 @@ the token or any value.
 Google only sends people back to addresses listed in the OAuth client, and a preview address changes with
 every deploy. The fixed address above is what makes it possible before cutover. In the FMD1 Google Cloud
 project's OAuth client, add the redirect URI `https://ais-fmd-staging.vercel.app/auth/google/callback`
-(and the production address's at cutover), and add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` on Vercel.
+(production has a client of its own, see "Going to production"), and add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` on Vercel.
 Until then the preview signs in with the treasury password.
 
 ## Going to production
@@ -174,29 +174,27 @@ Open Docker Desktop (the backup needs it). Then, from a checkout of `web`, which
 .venv/bin/python scripts/prod/supabase_push.py status
 ```
 
-Both ask for live's database password with the typing hidden. `status` lists one file,
-`20261222180000_budget_buffers.sql`: a new table for the hidden buffer, nothing dropped, no stored
-categorization touched. `push` runs it, on your yes for that push.
-
-Done 2026-12-23 as far as `status`: the backup `2026-12-23-155324-manual` is LATEST, and the dry run named that
-one file. Getting there took two fixes, both in the repository now. Live's migration history held twelve
-versions with no local file, so the CLI refused the dry run until they were fetched (`supabase/README.md`).
-And `status` printed the file and then said none would run, because the script did not read the stream the
-CLI lists them on.
+**Done 2026-12-23.** `push` added `budget_buffers`, Mason checked the live app, and `confirm-safe` made
+`2026-12-23-161823-after-budget_buffers` the known-good backup. Getting there took three fixes, all in the
+repository: live's migration history held twelve versions with no local file, the script did not read the stream
+the CLI lists pending files on, and it hid the CLI's own question from the terminal (`supabase/README.md`).
 
 What live has, read from that backup's `schema.sql` (table and column names only): every table and column the
-new site needs from migrations 001 to 019, except `budget_buffers`. It lacks `receipts`, `reimbursements` and
+new site needs from migrations 001 to 019, and now `budget_buffers`. It lacks `receipts`, `reimbursements` and
 `merchants.committee_counts`, as FMD Staging does; the site treats all three as optional.
 
 FMD Staging is missing the same table. It gets it when staging is re-copied from live in step E.
 
 ### B. The corrections made on staging on 2026-12-22
 
-They exist only in FMD Staging and are lost when it is re-copied, so they go to live first. In the live app:
+They exist only in FMD Staging and are lost when it is re-copied, so they go to live first. Do them on the new
+production site once it is up (after D): it runs the code that made them on staging.
 
 1. Import the same `Checking_12.csv` (Wells Fargo). On staging it added 131 rows, none repeating an older one.
 2. Unlock SP25. Set the two 2025-04-14 payments that have no category (-$600.00 and -$1,100.00) to Formal.
-   Delete the three rows staging deleted (-$1,100.00, -$600.00, -$6.45). Lock SP25 again.
+   Three rows were deleted on staging as duplicates (-$1,100.00, -$600.00, -$6.45; Mason, 2026-12-23). No page
+   can delete a transaction, so on live Mason deletes them in Supabase's table editor, after looking at the
+   three together with Claude. Lock SP25 again.
 3. The seven event links made by hand and flags 1 to 5, if you want them on live too.
 
 ### C. The production environment on Vercel
@@ -212,13 +210,16 @@ They exist only in FMD Staging and are lost when it is re-copied, so they go to 
    | `SUPABASE_SERVICE_KEY` | Live's secret key (Supabase > FMD Database > Project Settings > API Keys) | **Yes** |
    | `WEB_SESSION_SECRET` | A new one, made the same way as staging's. Not the same value | **Yes** |
    | `TREASURY_PASSWORD` | A new one for this site | **Yes** |
-   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | The same OAuth client as staging | Second: **yes** |
+   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From production's own OAuth client (step 3) | Second: **yes** |
    | `AIS_FMD_LLM_ENABLED` | `0` | No |
 
 2. **The address.** Settings > Domains > Add `aisfmd.vercel.app`, assigned to Production. If Vercel says the
    name is taken, pick another and use it in the next step.
-3. **Google sign-in.** In the FMD1 Google Cloud project's OAuth client, add the redirect URI
-   `https://aisfmd.vercel.app/auth/google/callback`.
+3. **Google sign-in.** In the FMD1 Google Cloud project, APIs & Services > Credentials, create a third OAuth
+   client: type "Web application", name `FMD new site (production)`, redirect URI
+   `https://aisfmd.vercel.app/auth/google/callback`. Copy its ID and secret into the two variables above before
+   closing the box, since Google may not show the secret again. Leave the two existing clients alone: one signs
+   people in to the live Streamlit app, the other to staging.
 4. **Who can sign in.** Production checks live's officer list (Settings > Officer Access), so the new VPs need
    to be on it with their `@ufais.org` address and committee.
 5. **The switch.** GitHub > Settings > Secrets and variables > Actions > Variables: add `VERCEL_PRODUCTION`
@@ -245,14 +246,22 @@ to merge.
    git fetch --prune origin && git branch -m web staging && git branch -u origin/staging staging
    ```
 
+**Two things live does not have yet**, seen in the backup of 2026-12-23. Add them on production before a VP gets
+the link:
+
+- **The Spring 2027 term.** Treasury > Terms > Add. Live has 9 terms, staging 10.
+- **The events calendar.** Live has no events and no charge links. Events > Calendar > sync the 2025-2026 and
+  2026-2027 schedule files, the ones used on staging. Without past events, Events > Plan has nothing to suggest from.
+
 Then tell Claude it is up. Claude opens the production address, signs in as you allow, and compares its
 figures with the Streamlit app's on the same live data before any VP is sent the link.
 
 ### E. After it is up
 
-- **Staging gets scrambled.** `seed-staging` re-copies live into FMD Staging, then a scrambling script replaces
-  people's names and payment details and shifts each amount by a small, steady percentage, so a coffee tab
-  stays a coffee tab. Committee names, event names and budgets stay real. The script is not written yet.
+- **Staging gets scrambled.** `seed-staging` does it: it dumps live, replaces names and amounts on your computer,
+  and loads only the result (`supabase/README.md`, "What the scramble does"). Reset FMD Staging's database first,
+  in the Supabase dashboard. Do this after B and after the events calendar is on production: the re-copy replaces
+  everything on staging, including the 205 events and 96 charge links that are only there today.
 - **Checking numbers against real data** is done by Claude on your say-so, read-only, or by opening production.
   Staging never holds a live key.
 - **Streamlit live** stays up for a few weeks as the fallback. Both sites read and write the same database, so
