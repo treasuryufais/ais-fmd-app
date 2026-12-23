@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends, Request
 import charts as draw
 import data
 import identity as who
+import memo
 import nav
 import render
 import tables
@@ -181,25 +182,33 @@ def dues(request: Request, identity: Identity = Depends(_gate)):
         return "/dues?" + urlencode(query)
 
     context = {"semesters": semesters, "semester": semester}
-    summary = dues_domain.summarize(bundle.transactions, bundle.terms, semester)
+    summary = memo.kept(("dues.summary", semester), lambda: dues_domain.summarize(bundle.transactions, bundle.terms, semester))
     if summary.payment_count == 0:
         return render.page(request, "dues.html", {**context, "no_dues": True})
 
-    comparison = dues_domain.compare_semesters(bundle.transactions, bundle.terms, semesters)
     can_open_roster = any(tab.route == ROSTER for tab in nav.tabs_for(identity, nav.BY_KEY["dues"]))
+
+    def body() -> dict:
+        comparison = dues_domain.compare_semesters(bundle.transactions, bundle.terms, semesters)
+        return dict(
+            h=_headline(bundle, semester, summary),
+            checks=_checks(bundle, semester, kept["checks"], link),
+            rates=[{"amount": float(amount), "payments": int(count)} for amount, count in sorted(summary.rates.items())],
+            rates_total=summary.payment_count,
+            payers=_payers(bundle, semester, kept["payers"], link),
+            terms=[
+                {"semester": row["Semester"], "collected": float(row["Collected"]), "payments": int(row["Payments"]),
+                 "payers": int(row["Unique payers"]), "average": float(row["Average"]), "current": row["Semester"] == semester}
+                for row in comparison.to_dict("records")
+            ],
+            terms_chart=None if comparison.empty else draw.draw(lambda t: _semester_figure(comparison, semester, t)),
+        )
+
+    # The page is the same for everyone who may open it, but for the link to the Roster. What it works
+    # out is kept by the three things that are in its address, until the data changes (`memo`).
     context.update(
-        h=_headline(bundle, semester, summary),
+        memo.kept(("dues.body", semester, kept["payers"], kept["checks"]), body),
         roster_href=f"{ROSTER}?{urlencode({'semester': semester})}" if can_open_roster else None,
-        checks=_checks(bundle, semester, kept["checks"], link),
-        rates=[{"amount": float(amount), "payments": int(count)} for amount, count in sorted(summary.rates.items())],
-        rates_total=summary.payment_count,
-        payers=_payers(bundle, semester, kept["payers"], link),
-        terms=[
-            {"semester": row["Semester"], "collected": float(row["Collected"]), "payments": int(row["Payments"]),
-             "payers": int(row["Unique payers"]), "average": float(row["Average"]), "current": row["Semester"] == semester}
-            for row in comparison.to_dict("records")
-        ],
-        terms_chart=None if comparison.empty else draw.draw(lambda t: _semester_figure(comparison, semester, t)),
         plotly_src=draw.PLOTLY_SRC,
     )
     return render.page(request, "dues.html", context)

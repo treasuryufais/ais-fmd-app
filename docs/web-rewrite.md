@@ -1128,8 +1128,18 @@ Not done, and why:
 - The first page after the host has let the site go to sleep still waits for Python to start, and for the
   transactions (four requests one after another, in the shared backend).
 - All transactions is half a megabyte of page for a full term, most of it the two menus on every row.
-- Dues, Treasury, the Planner and All transactions work their figures out afresh on every visit (250 to 550 ms
-  on the host). They are the next ones to keep.
+- **A second pass, for the four pages the first one left (2026-12-23).** Dues, Treasury, the Planner and All
+  transactions still took 250 to 550 ms on the host. Timed against FMD Staging from this machine, warm, before
+  and after:
+
+  | Page | Before | After | What it was |
+  |---|---|---|---|
+  | Treasury | 160 ms | 5 ms | Two refused requests a visit for `budget_buffers`, a table FMD Staging does not have. The shared loader remembers nothing when it raises, so the page asked every time. A table found missing is now remembered for five minutes or until the next save (`data.unless_absent`); a read that fails any other way is asked again at once. |
+  | Transactions (all) | 265 ms | 25 ms | Every charge scored against every event for the Event column. Kept by which charges were asked about (`data._suggested`). |
+  | Dues | 104 ms | 6 ms | The summary, the checks, the payers table and the chart, kept by semester and the two table orders in the address. The link to the Roster is per person and is never kept. |
+  | Planner | 70 ms | 17 ms | The term's own figures and the starting guess, kept by the base term. The projection is still worked out on every visit, since it follows the sliders. |
+
+  All transactions is still half a megabyte to send for a full term, most of it the two menus on every row.
 - What is remembered is remembered per running copy of the site. The host usually runs one; if it ran two, a
   save made on one would reach the other within five minutes (as it already did before this change).
 

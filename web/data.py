@@ -78,6 +78,40 @@ def reseed() -> dict:
     return summary
 
 
+# --- A table this database does not have --------------------------------------------------
+#
+# A feature whose migration has not been run here has no table. The shared loaders raise for
+# that and remember nothing, so a page that offers the feature "where it can be stored" asked
+# the database on every visit and was told no each time: two refused requests a visit to
+# Treasury on FMD Staging, 150 ms of nothing. A table does not appear by itself, so a missing
+# one is remembered for five minutes or until the next save. Only that answer is remembered:
+# a read that failed for any other reason is asked again at once.
+
+ABSENT_FOR = 300.0
+_absent: dict[str, float] = {}      # what was asked for -> when it was found missing
+
+
+def table_missing(error: BaseException) -> bool:
+    """The database said the table is not there (PostgREST, Postgres or SQLite), as against failing to answer."""
+    said = str(error).lower()
+    return getattr(error, "code", None) in ("PGRST205", "42P01") or "no such table" in said or "could not find the table" in said
+
+
+def unless_absent(name: str, load):
+    """`load()`, or None when it fails. A table found missing is not asked for again for ABSENT_FOR seconds."""
+    found = _absent.get(name)
+    if found is not None and time.monotonic() - found < ABSENT_FOR:
+        return None
+    try:
+        answer = load()
+    except Exception as error:  # noqa: BLE001 - the page carries on without the feature either way
+        if table_missing(error):
+            _absent[name] = time.monotonic()
+        return None
+    _absent.pop(name, None)
+    return answer
+
+
 def forget() -> None:
     """
     Drop everything read from the database, so the next page reads it again: this
@@ -86,6 +120,7 @@ def forget() -> None:
     global _cache, _ahead
     _cache = None
     _ahead = None
+    _absent.clear()
     from ais_fmd.data import repositories as repo
 
     repo.invalidate()
@@ -339,10 +374,20 @@ def suggested_events(ids: set[int]) -> dict[int, int]:
     """
     snap = snapshot()
     frame = snap.transactions[snap.transactions["transactionid"].astype(int).isin(ids)]
-    return {
-        int(s.transaction_id): int(s.event_id)
-        for s in _still_open(events_domain.suggest_links(frame, snap.events, snap.links, snap.committees))
-    }
+    return {int(s.transaction_id): int(s.event_id) for s in _still_open(_suggested(frame, snap))}
+
+
+def _suggested(frame: pd.DataFrame, snap: Snapshot) -> list:
+    """
+    The calendar's guesses for these charges. Scoring every charge against every event is most of
+    what a page of transactions costs, and the answer is the same until the data changes, so it is
+    kept by which charges were asked about (`memo`). Not to be changed by whoever asks.
+    """
+    import memo
+
+    asked = tuple(frame["transactionid"].astype(int))
+    return memo.kept(("transactions.suggestions", hash(asked), len(asked)),
+                     lambda: events_domain.suggest_links(frame, snap.events, snap.links, snap.committees))
 
 
 def _rows(frame: pd.DataFrame, snap: Snapshot) -> list[dict]:
@@ -357,10 +402,7 @@ def _rows(frame: pd.DataFrame, snap: Snapshot) -> list[dict]:
         if not snap.links.empty
         else {}
     )
-    suggested = {
-        s.transaction_id: s
-        for s in _still_open(events_domain.suggest_links(frame, snap.events, snap.links, snap.committees))
-    }
+    suggested = {s.transaction_id: s for s in _still_open(_suggested(frame, snap))}
 
     rows = []
     for r in frame.itertuples():

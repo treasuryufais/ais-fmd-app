@@ -124,10 +124,9 @@ def budgets(terms: pd.DataFrame, term: str, typed: dict[int, str] | None = None)
 
 def _buffers() -> pd.DataFrame | None:
     """Every buffer row, or None where this database has no table for them yet."""
-    try:
-        return repo.load_budget_buffers()
-    except Exception:  # noqa: BLE001
-        return None
+    import data
+
+    return data.unless_absent("budget_buffers", repo.load_budget_buffers)
 
 
 def buffer(term: str) -> dict:

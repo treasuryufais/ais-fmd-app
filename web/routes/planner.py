@@ -24,6 +24,7 @@ from fastapi import APIRouter, Depends, Request
 import charts as draw
 import data
 import identity as who
+import memo
 import render
 from ais_fmd.auth import Identity
 from ais_fmd.config.categories import BUDGETED_COMMITTEE_IDS, committee_name
@@ -119,12 +120,16 @@ def planner(request: Request, identity: Identity = Depends(_gate)):
     p = request.query_params
     usual = semesters[default_semester_index(bundle.transactions, bundle.terms)]
     base = p.get("base") if p.get("base") in semesters else usual
-    baseline = scenarios.build_baseline(bundle.transactions, bundle.budgets, bundle.terms, base)
+    # The term's own figures and the starting guess do not depend on the sliders, so they are kept
+    # by the term while the data is the same (`memo`); only the projection is worked out per visit.
+    baseline = memo.kept(("planner.baseline", base),
+                         lambda: scenarios.build_baseline(bundle.transactions, bundle.budgets, bundle.terms, base))
     context: dict = {"state": "plan", "semesters": semesters, "base": base, "plotly_src": draw.PLOTLY_SRC}
     if baseline.income == 0 and baseline.expenses == 0:
         return render.page(request, "planner.html", context | {"state": "quiet"})
 
-    suggestion = scenarios.suggest_from_history(bundle.transactions, bundle.budgets, bundle.terms, base)
+    suggestion = memo.kept(("planner.suggestion", base),
+                           lambda: scenarios.suggest_from_history(bundle.transactions, bundle.budgets, bundle.terms, base))
     start_rate = min(float(suggestion["dues_rate"]), MOST_RATE)
     start_members = min(int(suggestion["expected_members"]), MOST_MEMBERS)
 

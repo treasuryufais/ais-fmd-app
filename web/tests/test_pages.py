@@ -270,6 +270,91 @@ def test_my_committee_and_plan_keep_what_they_worked_out_one_committee_and_role_
     assert built == [OWN_COMMITTEE, OTHER_COMMITTEE], "another committee's history is its own"
 
 
+def test_dues_the_planner_and_transactions_keep_what_they_worked_out_until_the_data_changes(visit, monkeypatch):
+    import data
+    import memo
+    from routes import dues, planner
+
+    monkeypatch.setattr(memo, "KEEP_SECONDS", 120.0)
+    treasurer = visit("treasurer")
+
+    compared = []
+    real = dues.dues_domain.compare_semesters
+    monkeypatch.setattr(dues.dues_domain, "compare_semesters", lambda *a, **k: compared.append(1) or real(*a, **k))
+    first = treasurer.get("/dues").text
+    assert treasurer.get("/dues").text == first and len(compared) == 1
+    # The page a member opens is the same one, less the link to the Roster, which is never taken from what was kept.
+    member = visit("member").get("/dues").text
+    assert len(compared) == 1 and 'href="/dues/roster' in first and 'href="/dues/roster' not in member
+    # An order of the table is in the address, so it is worked out for itself.
+    order = re.search(r'href="(/dues\?[^"]*payers=[^"]+)"', first).group(1).replace("&amp;", "&")
+    visit("treasurer").get(order)
+    assert len(compared) == 2
+
+    built = []
+    real_base = planner.scenarios.build_baseline
+    monkeypatch.setattr(planner.scenarios, "build_baseline", lambda *a, **k: built.append(a[3]) or real_base(*a, **k))
+    plain = visit("treasurer").get("/planner").text
+    after_one = len(built)
+    # Moving a slider changes the projection and nothing it starts from.
+    moved = visit("treasurer").get("/planner", params={"members": "5"}).text
+    assert len(built) == after_one and moved != plain
+
+    scored = []
+    real_score = data.events_domain.suggest_links
+    monkeypatch.setattr(data.events_domain, "suggest_links", lambda frame, *a, **k: scored.append(len(frame)) or real_score(frame, *a, **k))
+    listed = visit("treasurer").get("/transactions").text
+    assert visit("treasurer").get("/transactions").text == listed and len(scored) == 1
+    # Other charges are another question.
+    visit("treasurer").get("/transactions", params={"q": "publix"})
+    assert len(scored) == 2 and scored[1] != scored[0]
+
+    data.forget()                                             # a save
+    visit("treasurer").get("/dues"), visit("treasurer").get("/planner"), visit("treasurer").get("/transactions")
+    assert len(compared) == 3 and len(built) > after_one and len(scored) == 3
+
+
+def test_a_table_this_database_lacks_is_asked_for_once_not_on_every_visit(visit, monkeypatch):
+    """FMD Staging had no buffer table: every visit to Treasury asked for it twice and was refused twice."""
+    import data
+    import treasury
+
+    class Missing(Exception):
+        code = "PGRST205"
+
+    asked = []
+
+    def refuse(kind, saying):
+        def load():
+            asked.append(kind.__name__)
+            raise kind(saying)
+        return load
+
+    monkeypatch.setattr(treasury.repo, "load_budget_buffers", refuse(Missing, "not in the schema cache"))
+    page = visit("treasurer")
+    assert page.get("/treasury").status_code == 200 and page.get("/treasury").status_code == 200
+    assert asked == ["Missing"], "found missing once, then left alone"
+    data.forget()                                             # a save: asked once more
+    page.get("/treasury")
+    assert asked == ["Missing", "Missing"]
+    monkeypatch.setattr(data.time, "monotonic", lambda: 10 ** 9)   # five minutes on
+    page.get("/treasury")
+    assert len(asked) == 3
+
+    # A read that failed some other way is not remembered: the table may well be there.
+    data.forget(), asked.clear()
+    monkeypatch.setattr(treasury.repo, "load_budget_buffers", refuse(TimeoutError, "the read timed out"))
+    assert not data.table_missing(TimeoutError("timed out"))
+    page.get("/treasury")
+    first = len(asked)
+    page.get("/treasury")
+    assert first >= 1 and len(asked) == 2 * first
+
+    # And one that answers is used, and clears what was remembered.
+    assert data.unless_absent("budget_buffers", lambda: "rows") == "rows" and "budget_buffers" not in data._absent
+    assert data.table_missing(Exception("no such table: budget_buffers"))
+
+
 def test_reseeding_the_sample_data_keeps_the_site_working(client):
     assert client.post("/profile/reseed", headers={"Referer": "http://localhost/transactions"}).headers["location"] == "/transactions"
     assert "<table" in client.get("/transactions").text
