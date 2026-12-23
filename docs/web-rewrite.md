@@ -352,7 +352,7 @@ It merged without a conflict, and the shared suite passed on the result. The new
 | Home: one Semester picker moves the whole page | The picker sits beside the greeting and sets every figure (`/?semester=…`). "This term in detail" has no pickers of its own, so the committee Scope picker and `GET /home/detail` are gone; a `scope` in an old address is ignored. The line under the greeting says "starts", "week N of M" or "finished", the progress bar shows only while the term runs, and a past term's balance says which day it is for |
 | Needs attention: choose an answer per charge, then one Apply button | Disputed by VPs and AI check flags are each one form with a bar that stays in view (`POST /transactions/review/flags`, `POST /transactions/review/checks`). See the two sections below |
 | My Committee: small kinds fold into one bar; "Money received" and "Across semesters" are gone | The same. More than seven kinds fold into "N smaller kinds", and "All N kinds of spending" opens the whole list as a table, because a phone has no hover to read the folded bar with. "Projected burn" went with "Across semesters" |
-| Plan: weeks start Sunday, suggestions behind a switch, itemized costs, basketball home games, Budget / Spent / Planned / Left | Its own PR, after this one |
+| Plan: weeks start Sunday, suggestions behind a switch, itemized costs, basketball home games, Budget / Spent / Planned / Left | Brought over in its own PR. See "Events > Plan: what staging's #74 changed" below |
 
 ### Home: what differs from the Streamlit page
 
@@ -762,9 +762,9 @@ What it does for each role, on both sites:
   (`/events/plan?semester=Fall+2027&committee=5&month=2027-09&open=p:12`). A VP naming another committee is
   refused, on a visit and in the address a form says it was sent from; the repository is told a VP's
   committee from who they are, so it refuses too if a route ever let one through.
-- **Every change is saved as it is made**, as on Streamlit. What is not saved is the same as there: figures
-  typed into a suggestion and a suggestion dragged to another day belong to whoever did it, for that visit
-  (the signed session cookie, at most eight at a time), until they add it.
+- **Every change is saved as it is made**, as on Streamlit. What is not saved is the same as there: a
+  suggestion dragged to another day belongs to whoever dragged it, for that visit (the signed session cookie,
+  at most eight at a time), until they add it.
 - The editor is part of the page at its own address. A day's number is a link that opens it for that day
   (Streamlit takes a click on an empty day); a chip is a link to its event. Without JavaScript the editor is
   drawn in the page and everything still works, since every chip, day and button is a link or a form.
@@ -782,12 +782,42 @@ What it does for each role, on both sites:
   that change touched; Streamlit puts the whole skipped list back as it was.
 - The groups of suggestions (Staples, Occasional, Tried once or twice) show how many each holds.
 - The game form says a game comes off by clearing its opponent (Streamlit deletes a row of its grid).
-- A figure shown to the cent and sent back untouched keeps its full value, as Streamlit's number box does: a
-  suggestion at $3.7916 a head shows 3.79 and still costs what its card said.
 - "Explain this" is drawn only where it can run (a model switched on and a key set), and answers in the
   card without drawing the page again.
 - On a narrow screen the calendar and the suggestions are two views with a switch; under 640px the month is
   an agenda of the days that have something, and the plan's rows are cards.
+
+### Events > Plan: what staging's #74 changed (2026-12-23)
+
+Staging's Plan page was reworked in #74, and this page follows it, in the Glass look:
+
+- **Budget, Spent, Planned, Left.** The top of the page is those four figures and one bar: what is spent is
+  solid, what is planned is striped, and a tick says "Plan up to here (80%)". Planned counts only events
+  still to come, because once an event's day passes its real charges are under Spent. One sentence under the
+  bar says what to do ("You can plan about $X more", or that the plan is past the mark or past the budget).
+  The share of the budget is under "Budget settings".
+- **Suggestions are off the calendar until asked for.** A "Show suggestions (N)" switch (`&suggest=1`) draws
+  them; the Suggestions view lists them either way. The "+" on a suggestion opens it filled in, so nothing is
+  added by one stray click. A card has Add, Edit and Skip, with "Each date" and "Past events" folded under
+  it. The form for typing people and costs into a suggestion (`POST /events/plan/tune`) is gone; the editor
+  does that job.
+- **A cost is a rough figure or a list of items.** "Itemize the cost" holds up to 40 lines (name, price each,
+  how many) that add themselves up, with "Add one per person (N)". With items, their total is the cost and
+  the rough figure is not read. Buttons under the field offer what the kind cost before ("Usual $213",
+  "Mar 2026 $175"). The list is stored with the event (`plan_costs`), survives a move, and comes back with
+  Undo. Without scripts the editor shows spare empty lines and the server does the sum.
+- **Club calendar events open.** One already on the club calendar opens filled in, takes a cost, and is saved
+  as a plan row tied to it (`suggestion_key = club:<id>`), so the calendar shows one chip for it. Opening or
+  saving it again is the same row, never a second. The club calendar's own event is not changed.
+- **Men's basketball at home** is listed under Game days from the shared schedule (`config/basketball_games.json`).
+  A game opens an event filled in for that day (`open=game:2027-01-20`), saved with that key, and the line
+  then opens the planned event. Football keeps the treasurer's form, in football semesters only.
+- **Weeks start on Sunday**, in the month, the semester and the week.
+- In January, May and August the term in hand is the semester first offered, as on staging.
+
+Each of these has a test per role in `web/tests/test_event_plan.py`: a VP, the treasurer and an admin add an
+itemized event, cost a club event and start one from a game; the President opens them read-only and a save is
+refused; a VP naming another committee is refused for a club event too.
 
 ### Events > Plan: the semester and the week (phase 6, 2026-12-22)
 
@@ -795,10 +825,10 @@ New on this site; the Streamlit page has the month only.
 
 - **Three spans, one calendar.** Month (as before), Semester and Week are links above the calendar and
   `span=` in the address: `/events/plan?semester=Fall+2027&committee=5&span=semester`, or
-  `&span=week&week=2027-09-20` (any day names its week; a week outside the semester is brought back inside
+  `&span=week&week=2027-09-19` (any day names its week; a week outside the semester is brought back inside
   it, as a month is). Changing the span keeps the reader near where they were: a month opens on the week it
   starts in, a week on its month.
-- **Semester:** every week of the term in one run, Monday to Sunday, each month named on its first day and
+- **Semester:** every week of the term in one run, Sunday to Saturday, each month named on its first day and
   shaded alternately. Chips show the title only, so the whole term fits; the costs are in the plan's table
   under it and on each chip's tooltip. There is no Previous or Next: it is all there.
 - **Week:** seven tall days with each event's cost, people, time and place. Previous, Next and Today step by
@@ -815,8 +845,8 @@ New on this site; the Streamlit page has the month only.
   treasurer open the same rows and either may change them, and the President reads them. What phase 6 adds is
   that the page says so, above the plan's table, and says who last changed an event on it and when ("Last
   changed by you on Tue Dec 22", or the other person's sign-in address). Nothing about a saved event is per
-  person. A suggestion someone has dragged or retyped but not added is still theirs alone until they add it,
-  as on Streamlit.
+  person. A suggestion someone has dragged but not added is still theirs alone until they add it, as on
+  Streamlit.
 - Two people editing at once: each change is one event's row, checked against the plan as it is stored at
   that moment, so the later change to the same event wins and a change to an event the other person has
   deleted is refused ("The plan has changed since you opened it"). There is no live update; the other

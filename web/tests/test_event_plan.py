@@ -15,7 +15,7 @@ import eventplan
 import identity as who
 from ais_fmd.auth import Identity, Role
 from ais_fmd.data import repositories as repo
-from ais_fmd.domain import event_explain, game_schedule
+from ais_fmd.domain import event_explain, game_schedule, plan_costs
 from ais_fmd.domain import event_recommender as recommender
 from ais_fmd.domain import events as events_domain
 
@@ -26,7 +26,7 @@ TODAY = date(2026, 12, 1)          # Fall 2026 is on; Spring 2027 is next, and F
 FALL, SPRING = "Fall 2027", "Spring 2027"
 OPENERS, EVERYONE = ["vp", "president", "treasurer", "admin"], ["member", "vp", "president", "treasurer", "admin"]
 EDITORS = ["vp", "treasurer", "admin"]
-WRITES = ["save", "delete", "move", "pick", "skip", "restore", "tune", "share", "undo", "games", "games/fetch", "explain"]
+WRITES = ["save", "delete", "move", "pick", "skip", "restore", "share", "undo", "games", "games/fetch", "explain"]
 TABLES = ("planned_events", "event_plan_settings", "game_schedule", "event_ideas", "event_link_rejections", "event_links", "events")
 
 
@@ -192,7 +192,7 @@ def _planned(title: str = "Trivia night", day: str = "2027-09-14", cost: float =
 def _typed(**changes) -> dict:
     """The editor's fields, filled in."""
     return {"title": "Trivia night", "day": "2027-09-14", "start": "19:00", "end": "21:00", "place": "The Social",
-            "people": "20", "head": "5", "fixed": "30", "note": "Bring a team."} | changes
+            "people": "20", "rough": "130", "note": "Bring a team."} | changes
 
 
 def _loosen(monkeypatch, committee: int) -> None:
@@ -215,7 +215,9 @@ def test_officers_and_up_open_the_plan(visit, history, person):
     answer = visit(person).get(_here(person))
     assert answer.status_code == 200
     text = _text(answer)
-    assert "We suggested Fall 2027 from" in text and "GBM #1" in text and "Suggestions · 7" in text
+    assert "budget for Fall 2027" in text and "GBM #1" in text and "Suggestions · 7" in text
+    for label in ("Budget (assumed)", "Spent", "Planned", "Left"):
+        assert f"{label}</dt>" in text
     assert 'aria-current="page">Plan</a>' in answer.text
 
 
@@ -238,9 +240,9 @@ def test_it_opens_on_the_next_semester_and_offers_the_ones_after(visit):
 
 def test_the_treasurer_picks_a_committee_and_a_vp_sees_their_own(visit, history):
     theirs = _text(visit("treasurer").get(_here()))
-    assert 'name="committee"' in theirs and "from Membership's past semesters" in theirs
+    assert 'name="committee"' in theirs and "Membership's budget for Fall 2027" in theirs
     own = _text(_now(visit, "vp").get(_here("vp")))
-    assert 'name="committee"' not in own and "Plan Membership's events" in own and "from your committee's past semesters" in own
+    assert 'name="committee"' not in own and "Plan Membership's events" in own and "Your budget for Fall 2027" in own
 
 
 def test_a_vp_asking_for_another_committee_is_refused(visit, history):
@@ -249,12 +251,11 @@ def test_a_vp_asking_for_another_committee_is_refused(visit, history):
     assert browser.get(PAGE, params={"semester": FALL, "committee": OWN_COMMITTEE}).status_code == 200
 
 
-@pytest.mark.parametrize("action", ["save", "delete", "move", "pick", "skip", "restore", "tune", "share", "undo", "explain"])
+@pytest.mark.parametrize("action", ["save", "delete", "move", "pick", "skip", "restore", "share", "undo", "explain"])
 def test_a_vp_sending_a_form_from_another_committees_page_is_refused(visit, history, action):
     theirs = _planned(committee=OTHER_COMMITTEE)
     back = _here("treasurer", committee=OTHER_COMMITTEE)
-    answer = _post(visit("vp"), action, back, key=GBM1, ref=f"p:{theirs}", id=f"p:{theirs}", date="2027-09-07", share="50",
-                   people="5", head="1", fixed="1", **{k: v for k, v in _typed().items() if k != "people" and k != "head" and k != "fixed"})
+    answer = _post(visit("vp"), action, back, key=GBM1, ref=f"p:{theirs}", id=f"p:{theirs}", date="2027-09-07", share="50", **_typed())
     _refused(answer, 403, "That is another committee's page.")
     assert _plan() == [] and len(_plan(committee=OTHER_COMMITTEE)) == 1 and _settings()["dismissed_keys"] == []
 
@@ -281,7 +282,7 @@ def test_the_president_sees_it_view_only(visit, history):
     assert "no longer in the plan" in _text(browser.get(_here("president", open="new")))
 
 
-@pytest.mark.parametrize("action", ["save", "delete", "move", "pick", "skip", "restore", "tune", "share", "undo", "games", "games/fetch"])
+@pytest.mark.parametrize("action", ["save", "delete", "move", "pick", "skip", "restore", "share", "undo", "games", "games/fetch"])
 def test_the_president_changes_nothing(visit, history, action):
     planned = _planned()
     answer = _post(visit("president"), action, _here("president"), key=GBM1, ref=f"p:{planned}", id=f"p:{planned}",
@@ -296,9 +297,13 @@ def test_only_the_treasurer_is_offered_the_game_form(visit, history):
     assert 'action="/events/plan/games"' not in _now(visit, "vp").get(_here("vp")).text
 
 
-def test_a_spring_has_no_football(visit, history):
-    text = visit("treasurer").get(_here(semester=SPRING)).text
-    assert "No football in this semester" in text and 'action="/events/plan/games"' not in text
+def test_a_spring_has_no_football_and_lists_basketball_at_home(visit, history):
+    text = _text(visit("treasurer").get(_here(semester=SPRING)))
+    assert 'action="/events/plan/games"' not in text and "Fetch with AI" not in text
+    games = game_schedule.basketball_home_games(date(2027, 1, 1), date(2027, 5, 31))
+    assert games and f"Men's basketball at home ({len(games)})" in text and f"Game days · {len(games)}" in text
+    assert f'open=game%3A{games[0]["date"].isoformat()}' in text and games[0]["opponent"] in text
+    assert "No games listed for this semester yet." in _text(visit("treasurer").get(_here(semester="Spring 2028")))
 
 
 def test_the_month_stays_inside_the_semester(visit, history):
@@ -324,9 +329,9 @@ def test_the_address_holds_the_tier_and_the_two_switches(visit, history):
 
 def test_a_budget_typed_in_is_planned_against_and_never_saved(visit, history):
     browser = visit("treasurer")
-    assert "against an assumed budget of $5,371." in _text(browser.get(_here()))
-    assert "against an assumed budget of $1,000." in _text(browser.get(_here(budget=1000.0)))
-    assert "against an assumed budget of $5,371." in _text(browser.get(_here()))
+    assert "Budget (assumed)</dt>" in _text(browser.get(_here())) and "<dd>$5,371</dd>" in _text(browser.get(_here()))
+    assert "<dd>$1,000</dd>" in _text(browser.get(_here(budget=1000.0)))
+    assert "<dd>$5,371</dd>" in _text(browser.get(_here()))
     assert _settings() == {"budget_share": 0.8, "dismissed_keys": []}
 
 
@@ -502,34 +507,75 @@ def test_adding_an_event_by_hand(visit, history, person):
     assert (row["title"], str(row["event_date"])[:10], row["source"], row["start_time"], row["end_time"], row["location"]) == (
         "Trivia night", "2027-09-14", "manual", "19:00", "21:00", "The Social")
     assert (float(row["estimated_cost"]), float(row["fixed_cost"]), float(row["per_head_cost"]), int(row["expected_attendance"])) == (
-        130.0, 30.0, 5.0, 20)
+        130.0, 130.0, 0.0, 20)
+    assert row["cost_items"] == [] and row["suggestion_key"] is None
     text = _said(browser, answer)
     assert "Added Trivia night." in text and 'title="Undo: added Trivia night"' in text
     assert "Undid: added Trivia night." in _said(browser, _post(browser, "undo", _here(person))) and _plan() == []
 
 
-def test_adding_a_suggestion_with_changes_keeps_the_figures_it_was_shown_with(visit, history):
-    """A cost per head such as $3.7916 is shown as 3.79; sent back untouched it still costs what the card said, as on Streamlit."""
+def test_adding_a_suggestion_with_changes(visit, history):
+    """The + on a suggestion opens it filled in; what is saved is what the form held, tied to the suggestion it came from."""
     browser = visit("vp")
     rec = _book("vp").by_wk[GBM1]
-    shown = f"{rec.per_head_cost:.2f}"
-    assert rec.per_head_cost != float(shown) and rec.fixed_cost == 0          # the history's figure is not a whole cent
+    editor = re.search(r"<dialog.*?</dialog>", _text(browser.get(_here("vp", open=f"s:{GBM1}"))), re.S).group(0)
+    assert f'name="rough" id="roughcost" min="0" max="50000" step="0.01" inputmode="decimal" value="{rec.estimated_cost:.2f}"' in editor
     text = _said(browser, _post(browser, "save", _here("vp"), ref=f"s:{GBM1}", **_typed(
-        title="Kickoff GBM", day="2027-09-02", people="60", head=shown, fixed="0.00")))
+        title="Kickoff GBM", day="2027-09-02", people="60", rough="245.5")))
     (row,) = _plan()
-    assert float(row["estimated_cost"]) == round(60 * rec.per_head_cost, 2)
+    assert (float(row["estimated_cost"]), float(row["fixed_cost"]), float(row["per_head_cost"])) == (245.5, 245.5, 0.0)
     assert (row["title"], str(row["event_date"])[:10], row["source"], row["suggestion_key"], row["kind"]) == (
         "Kickoff GBM", "2027-09-02", "suggested", rec.key, "GBM")
     assert "Added Kickoff GBM." in text and GBM1 not in _book("vp").by_wk
-    # A figure that was changed is taken as typed.
-    _said(browser, _post(browser, "save", _here("vp"), ref=f"s:{GBM2}", **_typed(title="GBM two", day="2027-09-21", people="60", head="4", fixed="10")))
-    assert float(_plan()[1]["estimated_cost"]) == 250.0
+
+
+def test_a_cost_can_be_a_list_of_items_that_adds_itself_up(visit, history):
+    browser = visit("vp")
+    rec = _book("vp").by_wk[GBM2]
+    answer = _post(browser, "save", _here("vp"), ref=f"s:{GBM2}", item_name=["Pizza", "", "Drinks"], item_each=["15", "", "2.50"],
+                   item_count=["10", "1", "20"], **_typed(title="GBM two", day="2027-09-21", rough="999"))
+    _said(browser, answer)
+    (row,) = _plan()
+    # With items, their total is the cost: the rough figure is not read, and the empty line is dropped.
+    assert float(row["estimated_cost"]) == 200.0 and float(row["fixed_cost"]) == 200.0
+    assert row["cost_items"] == [{"name": "Pizza", "each": 15.0, "count": 10}, {"name": "Drinks", "each": 2.5, "count": 20}]
+    assert row["suggestion_key"] == rec.key                  # the list rides with the key in storage and comes back apart
+    planned = int(row["planned_event_id"])
+    page = _text(browser.get(_here("vp", open=f"p:{planned}")))
+    editor = re.search(r"<dialog.*?</dialog>", page, re.S).group(0)
+    assert "Itemize the cost (2)" in editor and 'name="item_name" maxlength="60" placeholder="Pizza" value="Drinks"' in editor
+    assert "Total of your items" in editor and "$200.00" in editor and " readonly" in editor
+    assert "(2 items)" in page                               # the plan's table says the cost is itemized
+    # Moving it keeps the list; clearing the list goes back to the rough figure.
+    assert _post(browser, "move", _here("vp"), id=f"p:{planned}", date="2027-09-22").status_code == 303
+    assert len(_plan()[0]["cost_items"]) == 2 and _plan()[0]["suggestion_key"] == rec.key
+    _said(browser, _post(browser, "save", _here("vp"), ref=f"p:{planned}", item_name=["", ""], item_each=["", ""], item_count=["1", "1"],
+                         **_typed(title="GBM two", day="2027-09-22", rough="80")))
+    (row,) = _plan()
+    assert row["cost_items"] == [] and float(row["estimated_cost"]) == 80.0 and row["suggestion_key"] == rec.key
+    # Undo puts the list back.
+    assert "Undid: edited GBM two." in _said(browser, _post(browser, "undo", _here("vp")))
+    assert len(_plan()[0]["cost_items"]) == 2 and float(_plan()[0]["estimated_cost"]) == 200.0
+
+
+@pytest.mark.parametrize("names, eaches, counts, status", [
+    (["Pizza"], ["-1"], ["2"], 422), (["Pizza"], ["50001"], ["2"], 422), (["Pizza"], ["15"], ["two"], 422),
+    (["Pizza"], ["15"], ["5001"], 422), (["P" * 61], ["15"], ["1"], 422),
+    (["Pizza", "Soda"], ["15"], ["1", "1"], 400), (["Pizza"] * 60, ["1"] * 60, ["1"] * 60, 400),
+])
+def test_items_the_editor_cannot_read_save_nothing(visit, history, names, eaches, counts, status):
+    browser = visit("treasurer")
+    answer = _post(browser, "save", _here(), ref="new", item_name=names, item_each=eaches, item_count=counts, **_typed())
+    assert answer.status_code == status and _plan() == []
+    if status == 422:
+        editor = re.search(r"<dialog.*?</dialog>", _text(answer), re.S).group(0)
+        assert "Each item needs a name" in editor and f'value="{names[0]}"' in editor      # the line is still there to fix
 
 
 def test_editing_a_planned_event_and_undoing_it(visit, history):
     browser = visit("treasurer")
     planned = _planned()
-    answer = _post(browser, "save", _here(), ref=f"p:{planned}", **_typed(title="Trivia finals", day="2027-10-05", people="40", head="2.5", fixed="10"))
+    answer = _post(browser, "save", _here(), ref=f"p:{planned}", **_typed(title="Trivia finals", day="2027-10-05", people="40", rough="110"))
     assert answer.headers["location"].endswith(f"&month=2027-10#ev-p:{planned}")
     text = _said(browser, answer)
     (row,) = _plan()
@@ -547,9 +593,9 @@ def test_editing_a_planned_event_and_undoing_it(visit, history):
     ({"end": "25:00"}, "Times need to look like 18:30, or be left empty."),
     ({"people": "a few"}, "People expected has to be a whole number from 0 to 5,000."),
     ({"people": "5001"}, "People expected has to be a whole number from 0 to 5,000."),
-    ({"head": "-1"}, "$ per person has to be between $0 and $1,000."),
-    ({"head": "nan"}, "$ per person has to be between $0 and $1,000."),
-    ({"fixed": "50001"}, "Fixed $ has to be between $0 and $50,000."),
+    ({"rough": "-1"}, "Rough cost has to be between $0 and $50,000."),
+    ({"rough": "nan"}, "Rough cost has to be between $0 and $50,000."),
+    ({"rough": "50001"}, "Rough cost has to be between $0 and $50,000."),
     ({"day": ""}, "Pick a date for the event."),
     ({"day": "2028-03-01"}, "isn't in Fall 2027"),
     ({"title": "   "}, "Every event needs a name."),
@@ -682,56 +728,43 @@ def test_restoring_with_nothing_skipped_is_refused(visit, history):
     _refused(_post(visit("treasurer"), "restore", _here()), 409, "Nothing is skipped.")
 
 
-# --- Figures typed into a suggestion ---------------------------------------------------------
+# --- Suggestions: off the calendar until asked for, and opened before they are added -----------
 
 
-def test_figures_typed_into_a_suggestion_are_this_persons_until_added(visit, history):
+def test_suggestions_stay_off_the_calendar_until_asked_for(visit, history):
     browser = visit("treasurer")
-    rec = _book().by_wk[GBM1]
-    was = f"About ${rec.estimated_cost:,.2f}"
-    answer = _post(browser, "tune", _here(), key=GBM1, people=80, head=f"{rec.per_head_cost:.2f}", fixed="0.00")
-    assert answer.headers["location"].endswith(f"#sg-{GBM1}")
-    text = _said(browser, answer)
-    cost = round(80 * rec.per_head_cost, 2)
-    assert f"GBM #1: about ${cost:,.2f}. Not in your plan until you add it." in text and f"About ${cost:,.2f}" in text
-    assert _plan() == [] and _book().by_wk[GBM1].expected_attendance == 51          # stored nowhere but this visit
-    theirs = _text(_now(visit, "vp").get(_here("vp")))
-    assert f"About ${cost:,.2f}" not in theirs and was in theirs
-
-    browser = _now(visit, "treasurer")
-    assert _post(browser, "tune", _here(), key=GBM1, people=80, head="5", fixed="20").status_code == 303
-    _said(browser, _post(browser, "pick", _here(), key=GBM1))
-    (row,) = _plan()
-    assert (int(row["expected_attendance"]), float(row["per_head_cost"]), float(row["fixed_cost"]), float(row["estimated_cost"])) == (80, 5.0, 20.0, 420.0)
-    # Taking the add back brings the suggestion back as it was typed.
-    text = _said(browser, _post(browser, "undo", _here()))
-    assert "About $420.00" in text and _plan() == []
+    plain = _text(browser.get(_here()))
+    assert 'data-state="suggested"' not in plain and "Suggested, not planned yet" not in plain
+    assert re.search(r'role="switch" aria-checked="false" href="[^"]*suggest=1"[^>]*>\s*<i aria-hidden="true"></i>Show suggestions \(7\)', plain)
+    shown = _text(browser.get(_here(suggest=True, span="semester")))
+    assert shown.count('data-state="suggested"') >= 7 and "Suggested, not planned yet" in shown
+    assert re.search(r'role="switch" aria-checked="true" href="/events/plan\?semester=Fall\+2027&committee=5&span=semester"', shown)
+    # The + opens the suggestion filled in; it adds nothing by itself.
+    assert f'class="pc-pick" href="/events/plan?semester=Fall+2027&committee=5&span=semester&suggest=1&open=s%3A{GBM1}"' in shown
+    assert "pc-pickform" not in shown and _plan() == []
+    # A change made with them showing comes back with them showing.
+    answer = _post(browser, "pick", _here(suggest=True), key=GBM1)
+    assert "suggest=1" in answer.headers["location"] and len(_plan()) == 1
 
 
-def test_a_cost_typed_into_a_doubtful_suggestion_stays_out_of_the_totals_until_it_is_added(visit, history):
-    """As on Streamlit: the shared fit leaves a kind with a cost to check out of the totals whatever is typed in."""
-    browser, here = visit("treasurer"), _here(semester=SPRING)
-    formal = _wk("Semi-formal", semester=SPRING)
-    assert eventplan.no_cost(_book(semester=SPRING).by_wk[formal])
-    assert "1 suggestion with no cost yet is left out of these figures." in _text(browser.get(here))
-    text = _said(browser, _post(browser, "tune", here, key=formal, people=70, head="4", fixed="50"))
-    assert "Semi-formal: $330.00 noted. It still shows as no cost yet and stays out of the totals" in text
-    assert "1 suggestion with no cost yet is left out of these figures." in text
-    _said(browser, _post(browser, "pick", here, key=formal))
-    (row,) = _plan(SPRING)
-    assert (row["title"], float(row["estimated_cost"]), int(row["expected_attendance"])) == ("Semi-formal", 330.0, 70)
+def test_a_semester_with_nothing_to_suggest_has_no_switch_to_turn(visit):
+    text = _text(visit("treasurer").get(_here()))             # no history: nothing to learn from
+    assert 'class="switch off" aria-disabled="true"' in text and "Show suggestions (0)" in text and "suggest=1" not in text
 
 
-@pytest.mark.parametrize("fields, status", [
-    ({"key": GBM1, "people": "lots", "head": "1", "fixed": "1"}, 422), ({"key": GBM1, "people": "5", "head": "1001", "fixed": "1"}, 422),
-    ({"key": GBM1, "people": "5", "head": "1"}, 422), ({"key": [GBM1, GBM2], "people": "5", "head": "1", "fixed": "1"}, 400),
-    ({"people": "5", "head": "1", "fixed": "1"}, 400), ({"key": "0123456789", "people": "5", "head": "1", "fixed": "1"}, 409),
-])
-def test_figures_that_cannot_be_read_change_nothing(visit, history, fields, status):
-    browser = visit("treasurer")
-    was = f"About ${_book().by_wk[GBM1].estimated_cost:,.2f}"
-    assert _post(browser, "tune", _here(), **fields).status_code == status
-    assert was in _text(browser.get(_here()))
+def test_a_card_offers_add_edit_and_skip(visit, history):
+    browser = visit("vp")
+    text = _text(browser.get(_here("vp")))
+    assert "Each date</summary>" in text and "Past events</summary>" in text and "Dates, people and costs" not in text
+    assert f'open=s%3A{GBM1}" data-opens-panel aria-label="Edit GBM #1, ' in text and 'aria-label="Add GBM #1, ' in text
+    assert 'aria-label="Skip GBM #1, ' in text and 'action="/events/plan/tune"' not in text
+    theirs = _text(_now(visit, "president").get(_here("president")))
+    assert f'open=s%3A{GBM1}" data-opens-panel aria-label="View GBM #1, ' in theirs and 'aria-label="Add GBM #1' not in theirs
+
+
+def test_the_form_for_typing_figures_into_a_suggestion_is_gone(visit, history):
+    assert _post(visit("treasurer"), "tune", _here(), key=GBM1, people=80, head="5", fixed="20").status_code in (404, 405)
+    assert _book().by_wk[GBM1].expected_attendance == 51
 
 
 # --- The share of the budget -----------------------------------------------------------------
@@ -742,7 +775,7 @@ def test_the_share_of_the_budget_is_saved_with_what_was_skipped(visit, history, 
     browser, here = visit(person), _here(person)
     assert _post(browser, "skip", here, key=MIXER).status_code == 303
     text = _said(browser, _post(browser, "share", here, share=60))
-    assert "Planned events now aim for 60% of the budget." in text and "Target 60%" in text
+    assert "Planned events now aim for 60% of the budget." in text and "Plan up to here (60%)" in text
     assert _settings() == {"budget_share": 0.6, "dismissed_keys": [f"{OWN_COMMITTEE}|{FALL}|Mixer|1"]}
 
 
@@ -810,7 +843,7 @@ def test_the_treasurer_types_the_games_in(visit, history, person):
     assert answer.headers["location"].endswith("#games")
     text = _said(browser, answer)
     assert "Saved 2 games for Fall 2027." in text and "Game days · 2" in text
-    assert "Tailgate · vs Tennessee" in _text(browser.get(_here(month=(2027, 9))))
+    assert "Tailgate · vs Tennessee" in _text(browser.get(_here(month=(2027, 9), suggest=True)))
     assert sorted(_games()) == [("", "Georgia", "neutral", "manual"), ("2027-09-25", "Tennessee", "home", "manual")]
     # Clearing an opponent takes that game off.
     _said(browser, _post(browser, "games", _here(), date=["2027-09-25", ""], opponent=["", "Georgia"], venue=["home", "neutral"]))
@@ -911,16 +944,17 @@ def _where(text: str, ref: str) -> str:
 
 
 def _monday(day: date) -> date:
-    return day - timedelta(days=day.weekday())
+    return eventplan.week_start(day)
 
 
 @pytest.mark.parametrize("person", OPENERS)
 def test_everyone_who_opens_the_plan_gets_the_whole_semester(visit, history, person):
-    text = _text(visit(person).get(_here(person, span="semester")))
+    text = _text(visit(person).get(_here(person, span="semester", suggest=True)))
     assert ">Fall 2027 · Sun Aug 15 to Wed Dec 15</h2>" in text and 'aria-current="page">Semester</a>' in text
+    assert re.findall(r'<div class="pc-dow" aria-hidden="true">(\w+)</div>', text) == ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     cells = _cells(text)
-    # Whole weeks around the term: Mon Aug 9 to Sun Dec 19, with every day of the term a day of its own.
-    assert (len(cells), min(cells), max(cells)) == (19 * 7, "2027-08-09", "2027-12-19")
+    # Whole weeks, Sunday to Saturday, around the term: Sun Aug 15 to Sat Dec 18, with every day of the term a day of its own.
+    assert (len(cells), min(cells), max(cells)) == (18 * 7, "2027-08-15", "2027-12-18")
     inside = [day for day, (classes, _) in cells.items() if "out" not in classes]
     assert (min(inside), max(inside), len(inside)) == ("2027-08-15", "2027-12-15", 123)
     # Every suggestion of every month is on it at once, each on its own day.
@@ -940,7 +974,7 @@ def test_everyone_who_opens_the_plan_gets_the_whole_semester(visit, history, per
 def test_everyone_who_opens_the_plan_gets_a_week(visit, history, person):
     rec = _book(person).by_wk[GBM2]
     monday = _monday(rec.event_date)
-    text = _text(visit(person).get(_here(person, span="week", week=monday)))
+    text = _text(visit(person).get(_here(person, span="week", week=monday, suggest=True)))
     cells = _cells(text)
     assert list(cells) == [(monday + timedelta(days=n)).isoformat() for n in range(7)]
     assert 'aria-current="page">Week</a>' in text and _where(text, f"s:{GBM2}") == rec.event_date.isoformat()
@@ -952,12 +986,12 @@ def test_everyone_who_opens_the_plan_gets_a_week(visit, history, person):
 def test_the_week_stays_inside_the_semester(visit, history):
     browser = visit("treasurer")
     first = _text(browser.get(_here(span="week", week=date(2020, 1, 6))))
-    assert ">August 9 to 15, 2027</h2>" in first and 'aria-label="Previous week"' not in first
-    assert [day for day, (_, drop) in _cells(first).items() if drop] == ["2027-08-15"]      # the one day of it in the term
+    assert ">August 15 to 21, 2027</h2>" in first and 'aria-label="Previous week"' not in first
+    assert len([day for day, (_, drop) in _cells(first).items() if drop]) == 7              # the term starts on a Sunday
     last = _text(browser.get(_here(span="week", week=date(2031, 1, 6))))
-    assert ">December 13 to 19, 2027</h2>" in last and 'aria-label="Next week"' not in last
-    assert [day for day, (_, drop) in _cells(last).items() if drop] == ["2027-12-13", "2027-12-14", "2027-12-15"]
-    assert ">Aug 30 to Sep 5, 2027</h2>" in browser.get(_here(span="week", week=date(2027, 8, 30))).text
+    assert ">December 12 to 18, 2027</h2>" in last and 'aria-label="Next week"' not in last
+    assert [day for day, (_, drop) in _cells(last).items() if drop] == ["2027-12-12", "2027-12-13", "2027-12-14", "2027-12-15"]
+    assert ">Aug 29 to Sep 4, 2027</h2>" in browser.get(_here(span="week", week=date(2027, 8, 30))).text
     # With no week named, it opens on the week of the first thing on the plan.
     opening = _cells(_text(browser.get(_here(span="week"))))
     assert min(opening) == _monday(min(rec.event_date for rec in _book().recs)).isoformat()
@@ -966,7 +1000,7 @@ def test_the_week_stays_inside_the_semester(visit, history):
 def test_changing_the_span_keeps_the_reader_near_where_they_were(visit, history):
     browser = visit("treasurer")
     october = _text(browser.get(_here(month=(2027, 10))))
-    assert 'span=week&week=2027-09-27"' in october and 'span=semester"' in october        # the week October starts in
+    assert 'span=week&week=2027-09-26"' in october and 'span=semester"' in october        # the week October starts in
     week = _text(browser.get(_here(span="week", week=date(2027, 11, 8))))
     assert 'committee=5&month=2027-11"' in week and 'span=semester"' in week
     assert "span=" not in _here(month=(2027, 10)) and "month=" not in _here(span="semester", month=(2027, 10))
@@ -977,10 +1011,10 @@ def test_the_address_holds_the_span_and_the_week():
         return eventplan.read({k: str(v) for k, v in params.items()}, PEOPLE["treasurer"])
 
     assert read().span == "month" and read(span="semester").span == "semester" and read(span="year").span == "month"
-    assert read(span="week", week="2027-09-23").week == date(2027, 9, 20)       # any day names its week
+    assert read(span="week", week="2027-09-23").week == date(2027, 9, 19)       # any day names its week, which starts on Sunday
     assert read(span="week", week="soon").week is None and read(span="week", week="2027-13-40").week is None
-    asked = eventplan.Asked(semester=FALL, committee=5, span="week", week=date(2027, 9, 20), tier="rare")
-    assert asked.href() == "/events/plan?semester=Fall+2027&committee=5&span=week&week=2027-09-20&tier=rare"
+    asked = eventplan.Asked(semester=FALL, committee=5, span="week", week=date(2027, 9, 19), tier="rare")
+    assert asked.href() == "/events/plan?semester=Fall+2027&committee=5&span=week&week=2027-09-19&tier=rare"
     from urllib.parse import parse_qsl, urlsplit
 
     assert eventplan.read(dict(parse_qsl(urlsplit(asked.href()).query)), PEOPLE["treasurer"]) == asked
@@ -993,7 +1027,8 @@ def test_only_someone_who_edits_the_plan_gets_days_to_drop_on(visit, history):
         august = _cells(_text(browser.get(_here(person, month=(2027, 8)))))
         # Before the term starts nothing lands; the first days of September, shown beside August, take a drop.
         assert august["2027-08-10"][1] is False and august["2027-08-15"][1] and august["2027-08-31"][1]
-        assert august["2027-09-01"] == (["pc-day", "out", "near"], True) and august["2027-09-05"][1]
+        assert august["2027-09-01"] == (["pc-day", "out", "near"], True) and august["2027-09-04"][1]
+        assert "2027-09-05" not in august                     # a Sunday: the next week's
         december = _cells(_text(browser.get(_here(person, month=(2027, 12)))))
         assert december["2027-11-30"] == (["pc-day", "out", "near"], True) and december["2027-12-15"][1]
         assert december["2027-12-16"][1] is False and december["2028-01-01"] == (["pc-day", "out", "we"], False)
@@ -1010,7 +1045,7 @@ def test_only_someone_who_edits_the_plan_gets_days_to_drop_on(visit, history):
 def test_a_drag_across_months_in_the_semester_stays_in_the_semester(visit, history, person):
     browser = visit(person)
     planned = _planned()                                                  # Tue Sep 14
-    back = _here(person, span="semester")
+    back = _here(person, span="semester", suggest=True)
     answer = _post(browser, "move", back, id=f"p:{planned}", date="2027-11-18")
     assert answer.headers["location"] == f"{back}#ev-p:{planned}" and "month=" not in back
     text = _said(browser, answer)
@@ -1028,12 +1063,12 @@ def test_a_drag_across_months_in_the_semester_stays_in_the_semester(visit, histo
 
 def test_a_move_out_of_the_week_or_the_month_follows_the_event(visit, history):
     browser = visit("treasurer")
-    planned = _planned()                                                  # Tue Sep 14, in the week of Sep 13
-    week = _here(span="week", week=date(2027, 9, 13))
+    planned = _planned()                                                  # Tue Sep 14, in the week of Sun Sep 12
+    week = _here(span="week", week=date(2027, 9, 12))
     answer = _post(browser, "move", week, id=f"p:{planned}", date="2027-09-21")        # Alt+Down: a week on
-    assert answer.headers["location"].endswith(f"&span=week&week=2027-09-20#ev-p:{planned}")
+    assert answer.headers["location"].endswith(f"&span=week&week=2027-09-19#ev-p:{planned}")
     assert _where(_said(browser, answer), f"p:{planned}") == "2027-09-21"
-    assert _post(browser, "undo", week).headers["location"].endswith(f"&span=week&week=2027-09-13#ev-p:{planned}")
+    assert _post(browser, "undo", week).headers["location"].endswith(f"&span=week&week=2027-09-12#ev-p:{planned}")
     # Dropped on one of October's first days, shown beside September: the page turns to October.
     answer = _post(browser, "move", _here(month=(2027, 9)), id=f"p:{planned}", date="2027-10-02")
     assert answer.headers["location"].endswith(f"&month=2027-10#ev-p:{planned}")
@@ -1091,7 +1126,7 @@ def test_the_vp_and_the_treasurer_work_on_the_one_plan(visit, history):
 
 
 def test_on_a_phone_the_semester_is_one_list_with_a_heading_for_each_month(visit, history):
-    text = _text(visit("vp").get(_here("vp", span="semester")))
+    text = _text(visit("vp").get(_here("vp", span="semester", suggest=True)))
     agenda = text.split('<div class="pc-agenda">', 1)[1].split('<p class="caption small">', 1)[0]
     months = sorted({rec.event_date.replace(day=1) for rec in _book("vp").recs})
     assert re.findall(r'<h3 class="pc-agenda-month">(.*?)</h3>', agenda) == [f"{m:%B %Y}" for m in months]
@@ -1103,16 +1138,166 @@ def test_on_a_phone_the_semester_is_one_list_with_a_heading_for_each_month(visit
 # --- Small parts -----------------------------------------------------------------------------
 
 
-def test_a_figure_shown_to_the_cent_keeps_its_full_value():
-    assert eventplan.kept(3.79, 3.7916) == 3.7916 and eventplan.kept(3.8, 3.7916) == 3.8
-    assert eventplan.kept(0.0, 0.0) == 0.0 and eventplan.kept(None, 3.7916) is None
+def test_in_the_month_a_term_starts_it_is_still_the_one_being_planned():
+    terms = repo.load_bundle().terms
+    assert eventplan.semester_options(date(2026, 12, 1), terms)[1] == "Spring 2027"
+    assert eventplan.semester_options(date(2027, 1, 10), terms)[1] == "Spring 2027"      # January: the spring in hand
+    assert eventplan.semester_options(date(2027, 2, 1), terms)[1] == "Fall 2027"
+    assert eventplan.semester_options(date(2027, 8, 20), terms)[1] == "Fall 2027"       # August: the fall in hand
 
 
 def test_an_address_reads_back_as_it_was_written():
     asked = eventplan.Asked(semester=FALL, committee=5, month=(2027, 10), tier="rare", view="suggestions", open="p:12", step="delete",
-                            one_offs=True, free=True, budget=1250.5)
+                            suggest=True, one_offs=True, free=True, budget=1250.5)
     from urllib.parse import parse_qsl, urlsplit
 
     again = eventplan.read(dict(parse_qsl(urlsplit(asked.href()).query)), PEOPLE["treasurer"])
     assert again == asked
     assert eventplan.read({"committee": "3", "open": "p:1'--", "budget": "-4", "step": "delete"}, PEOPLE["treasurer"]) == eventplan.Asked()
+
+
+# --- Budget, Spent, Planned, Left ------------------------------------------------------------
+
+
+def test_the_top_says_what_is_spent_planned_and_left(visit, history):
+    browser = visit("treasurer")
+    _planned(cost=120.0)
+    text = _text(browser.get(_here()))
+    figures = dict(re.findall(r"<dt>(?:<i[^>]*></i>)?([^<]+)</dt>\s*<dd>([^<]+)</dd>", text))
+    assert figures == {"Budget (assumed)": "$5,371", "Spent": "$0", "Planned": "$120", "Left": "$5,251"}
+    assert "Of a $5,371 budget, assumed: $0 spent, $120 planned, $5,251 left." in text
+    book = _book()
+    room = eventplan.whole(book.fit.target - book.spent - book.ahead)
+    assert "Plan up to here (80%)" in text and f"You can plan about {room} more." in text
+    assert "No budget is set for Fall 2027 yet, so this is what Membership had in" in text
+    # Past the mark, and then past the budget.
+    _planned(title="Retreat", day="2027-10-02", cost=4500.0)
+    assert "past the 80% mark. It still fits the budget, with less kept for surprises." in _text(browser.get(_here()))
+    _planned(title="Gala", day="2027-11-06", cost=1500.0)
+    over = _text(browser.get(_here()))
+    assert "Over budget</dt>" in over and "This plan costs more than the budget. Move, trim or remove something." in over
+    assert f"over by {eventplan.whole(6120 - book.planning_budget)}." in over
+    assert "Your plan costs more than the budget." in _text(_now(visit, "vp").get(_here("vp")))
+    assert "The committee can plan" not in over
+
+
+def test_an_event_whose_day_has_passed_is_no_longer_planned_money(visit, history):
+    """Once the day passes, its real charges are under Spent, so its estimate is not counted a second time."""
+    _planned(title="Kickoff", day="2026-09-10", cost=500.0, semester="Fall 2026")
+    _planned(title="Study night", day="2026-12-05", cost=70.0, semester="Fall 2026")
+    book = _book(semester="Fall 2026")
+    assert (book.planned_cost, book.ahead) == (570.0, 70.0) and book.spent > 0 and book.budget > 0
+    text = _text(visit("treasurer").get(_here(semester="Fall 2026")))
+    figures = dict(re.findall(r"<dt>(?:<i[^>]*></i>)?([^<]+)</dt>\s*<dd>([^<]+)</dd>", text))
+    assert figures["Planned"] == "$70" and figures["Spent"] == eventplan.whole(book.spent) and "Budget" in figures
+    assert "Set by the treasurer for Fall 2026." in text
+
+
+# --- Club calendar events take costs ---------------------------------------------------------
+
+
+def _club(title: str = "Case competition", day: date = date(2027, 10, 12), committee: int = OTHER_COMMITTEE) -> int:
+    """An event already on the club calendar inside Fall 2027."""
+    stored = repo.sync_events([events_domain.Event(
+        event_date=day, title=title, start_time="17:30", location="Heavener Hall", attendance=40, committee_id=committee,
+        term_id="FA27", source="upload: schedule.xlsx").as_row()], "tests")
+    assert not stored.error
+    data.forget()
+    events = repo.load_events()
+    return int(events[events["title"] == title]["event_id"].iloc[0])
+
+
+@pytest.mark.parametrize("person", EDITORS)
+def test_a_club_calendar_event_opens_and_takes_costs(visit, history, person):
+    club = _club()
+    browser = visit(person)
+    here = _here(person, month=(2027, 10))
+    text = _text(browser.get(here))
+    assert f'data-id="c:{club}"' in text and f"open=c%3A{club}" in text and "Enter to add costs." in text
+    editor = re.search(r"<dialog.*?</dialog>", _text(browser.get(_here(person, open=f"c:{club}"))), re.S).group(0)
+    assert ">Add costs to this event</h2>" in editor and "Already on the club calendar." in editor
+    assert 'value="Case competition"' in editor and 'value="2027-10-12"' in editor and 'value="17:30"' in editor
+    assert 'value="Heavener Hall"' in editor and 'name="people" min="0" max="5000" step="1" inputmode="numeric" value="40"' in editor
+    answer = _post(browser, "save", here, ref=f"c:{club}", item_name=["Catering"], item_each=["12"], item_count=["40"],
+                   **_typed(title="Case competition", day="2027-10-12", start="17:30", end="", place="Heavener Hall", people="40", rough="0"))
+    after = _said(browser, answer)
+    (row,) = _plan()
+    assert (row["suggestion_key"], row["source"], float(row["estimated_cost"])) == (plan_costs.club_key(club), "manual", 480.0)
+    # One chip for it, not two; the plan says where it came from; the club calendar's own event is as it was.
+    assert f'data-id="c:{club}"' not in after and f'data-id="p:{int(row["planned_event_id"])}"' in after
+    assert "from the club calendar" in after
+    events = repo.load_events()
+    assert int(events[events["event_id"] == club]["committee_id"].iloc[0]) == OTHER_COMMITTEE
+    # Opening it again, or saving it again, is the planned event: never a second one.
+    again = re.search(r"<dialog.*?</dialog>", _text(browser.get(_here(person, open=f"c:{club}"))), re.S).group(0)
+    assert ">Edit event</h2>" in again and f'name="ref" value="p:{int(row["planned_event_id"])}"' in again
+    _said(browser, _post(browser, "save", here, ref=f"c:{club}", **_typed(title="Case competition", day="2027-10-12", rough="300")))
+    (row,) = _plan()
+    assert float(row["estimated_cost"]) == 300.0 and row["suggestion_key"] == plan_costs.club_key(club)
+
+
+def test_a_club_event_that_is_not_there_saves_nothing(visit, history):
+    browser = visit("treasurer")
+    assert "This event is no longer in the plan." in _text(browser.get(_here(open="c:999999")))
+    assert _post(browser, "save", _here(), ref="c:999999", **_typed()).status_code == 409 and _plan() == []
+    outside = _club(title="Spring banquet", day=date(2028, 3, 3))           # on the club calendar, in another semester
+    assert _post(browser, "save", _here(), ref=f"c:{outside}", **_typed()).status_code == 409 and _plan() == []
+
+
+def test_the_president_reads_a_club_event_and_changes_nothing(visit, history):
+    club = _club()
+    browser = visit("president")
+    assert "Enter to view." in _text(browser.get(_here("president", month=(2027, 10))))
+    editor = re.search(r"<dialog.*?</dialog>", _text(browser.get(_here("president", open=f"c:{club}"))), re.S).group(0)
+    assert ">Event</h2>" in editor and '<fieldset class="editfields" disabled>' in editor and "Add to plan" not in editor
+    _refused(_post(browser, "save", _here("president"), ref=f"c:{club}", **_typed()), 403, "Read-only access.")
+    assert _plan() == []
+
+
+# --- Men's basketball at home ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("person", EDITORS)
+def test_a_basketball_home_game_starts_an_event(visit, history, person):
+    game = game_schedule.basketball_home_games(date(2027, 1, 1), date(2027, 5, 31))[0]
+    ref = f"game:{game['date'].isoformat()}"
+    browser = visit(person)
+    here = _here(person, semester=SPRING)
+    editor = re.search(r"<dialog.*?</dialog>", _text(browser.get(_here(person, semester=SPRING, open=ref))), re.S).group(0)
+    assert ">Add an event</h2>" in editor and f'value="Basketball vs {game["opponent"]}"' in editor
+    assert f'value="{game["date"].isoformat()}"' in editor and "O'Connell Center" in html.unescape(editor)
+    answer = _post(browser, "save", here, ref=ref, **_typed(title=f"Basketball vs {game['opponent']}", day=game["date"].isoformat(),
+                                                           start="", end="", place="O'Connell Center", rough="60"))
+    after = _said(browser, answer)
+    (row,) = _plan(SPRING)
+    assert (row["suggestion_key"], row["source"], float(row["estimated_cost"])) == (ref, "manual", 60.0)
+    # The game's line now opens the planned event, and saving from the game again edits it.
+    assert f'open=p%3A{int(row["planned_event_id"])}" data-opens-panel title="In your plan. Open it to edit."' in after
+    _said(browser, _post(browser, "save", here, ref=ref, **_typed(title="Watch party", day=game["date"].isoformat(), rough="75")))
+    (row,) = _plan(SPRING)
+    assert (row["title"], float(row["estimated_cost"]), row["suggestion_key"]) == ("Watch party", 75.0, ref)
+
+
+def test_a_day_with_no_home_game_starts_nothing(visit, history):
+    browser = visit("treasurer")
+    assert "This event is no longer in the plan." in _text(browser.get(_here(semester=SPRING, open="game:2027-01-07")))
+    assert _post(browser, "save", _here(semester=SPRING), ref="game:2027-01-07", **_typed(day="2027-01-07")).status_code == 409
+    assert _plan(SPRING) == []
+
+
+def test_the_president_sees_the_games_and_cannot_start_an_event_from_one(visit, history):
+    game = game_schedule.basketball_home_games(date(2027, 1, 1), date(2027, 5, 31))[0]
+    browser = visit("president")
+    text = _text(browser.get(_here("president", semester=SPRING)))
+    assert "Men's basketball at home" in text and game["opponent"] in text and "open=game" not in text
+    assert "This event is no longer in the plan." in _text(browser.get(_here("president", semester=SPRING, open=f"game:{game['date'].isoformat()}")))
+
+
+def test_a_vp_cannot_cost_a_club_event_or_a_game_into_another_committees_plan(visit, history):
+    club = _club()
+    browser = visit("vp")
+    back = _here("treasurer", committee=OTHER_COMMITTEE)
+    _refused(_post(browser, "save", back, ref=f"c:{club}", **_typed()), 403, "That is another committee's page.")
+    _refused(browser.get(PAGE, params={"semester": FALL, "committee": OTHER_COMMITTEE, "open": f"c:{club}"}), 403,
+             "That is another committee's page.")
+    assert _plan() == [] and _plan(committee=OTHER_COMMITTEE) == []

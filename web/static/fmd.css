@@ -1431,22 +1431,27 @@ dialog.chargepanel { width: min(560px, 94vw); }
 
 /* --- Events > Plan ----------------------------------------------------------------------- */
 .planpick { grid-template-columns: minmax(0, 320px) minmax(0, 320px); margin-bottom: 20px; }
-.planfit h2 { font-size: 17px; }
-.planbar { position: relative; padding-top: 20px; margin-top: 10px; }
-.planbar-label { position: absolute; top: 0; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.planbar-track { display: flex; height: 30px; border-radius: 8px; overflow: hidden; background: var(--fill); }
-.planbar-track .seg { position: relative; display: flex; align-items: center; padding: 0 8px; min-width: 0; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; }
-.planbar-track .seg span { position: relative; z-index: 1; overflow: hidden; text-overflow: ellipsis; }
-.planbar-track .seg.planned { color: #fff; }
-.planbar-track .seg.planned, .planlegend .l-planned { background: var(--action); }
-.planbar-track .seg.room { background: transparent; color: var(--ink); }
-.planbar-track .seg.room i {
-  position: absolute; left: 0; top: 0; bottom: 0; background: var(--action-tint);
-  border-right: 2px dashed var(--action);
+.planfit h2 { margin: 0 0 12px; }
+/* Four figures, then one bar the length of the budget: spent is solid, planned is striped, left is empty. */
+.planfigs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 20px; margin: 0; }
+.planfigs .fig { min-width: 0; }
+.planfigs dt { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-soft); }
+.planfigs dd { margin: 2px 0 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.planfigs .fig.big dd { font-size: 28px; line-height: 1.1; }
+.planfigs .fig.warn dd { color: var(--warning); }
+.planfigs .sw { flex: none; width: 12px; height: 12px; border-radius: 3px; box-sizing: border-box; }
+.planfigs .sw.spent, .planbar-track .seg.spent { background: var(--ink); }
+.planfigs .sw.ahead, .planbar-track .seg.ahead {
+  background: repeating-linear-gradient(135deg, var(--action) 0 5px, color-mix(in srgb, var(--action) 55%, var(--card)) 5px 10px);
 }
-.planbar-track .seg.keep { background: var(--card); color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--grid); }
-.planbar-tick { position: absolute; top: 14px; height: 42px; border-left: 2px solid var(--ink); }
-.planbar-over { margin: 6px 0 0; color: var(--warning); font-weight: 700; font-size: 13.5px; }
+.planfigs .sw.left { background: var(--fill); box-shadow: inset 0 0 0 1px var(--ink-mute); }
+.planbar { position: relative; padding-top: 22px; margin-top: 14px; }
+.planbar-label { position: absolute; top: 0; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.planbar-track { display: flex; height: 16px; border-radius: 8px; overflow: hidden; background: var(--fill); box-shadow: inset 0 0 0 1px var(--grid); }
+.planbar-track .seg { display: block; flex: none; height: 100%; }
+.planlegend .l-planned { background: var(--action); }
+.planbar-tick { position: absolute; top: 17px; height: 26px; border-left: 2px solid var(--ink); }
+.plansay { margin: 12px 0 0; font-size: 15px; font-weight: 600; }
 .planfit .caption.small { margin: 10px 0 0; }
 .plannote { margin: 8px 0 0; font-size: 13.5px; color: var(--ink-soft); }
 .pc-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); margin-right: 5px; }
@@ -1462,6 +1467,8 @@ dialog.chargepanel { width: min(560px, 94vw); }
 .tipbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 36px; }
 .tipbar .caption { margin: 0; }
 .tipbar form { margin-left: auto; }
+#plantip { margin: 6px 0 0; }
+.switch.off { color: var(--ink-mute); cursor: default; }
 .planlegend { margin: 10px 0; gap: 14px; }
 .planlegend i { width: 22px; height: 10px; border-radius: 3px; box-sizing: border-box; background: var(--subtle); }
 
@@ -1507,18 +1514,18 @@ a.pc-num:hover { text-decoration: underline; }
 .pc-chip.is-suggested b, .pc-chip.is-suggested_over_budget b { font-style: italic; }
 .pc-chip.is-suggested_over_budget { border-style: dotted; border-color: var(--warning); }
 .pc-chip.is-suggested_over_budget .pc-meta { white-space: normal; }
-.pc-chip.is-club { color: var(--ink-soft); font-size: 11.5px; cursor: default; }
+.pc-chip.is-club { color: var(--ink-soft); font-size: 11.5px; }
 .pc-chip.is-club b { font-weight: 500; }
 .pc-chip.dragging { opacity: .35; }
 .pc-pick:focus-visible, .pc-add:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 /* The whole card is the link, so the card wears the ring and the name inside it does not wear a second. */
 .pc-chip:has(.pc-open:focus-visible) { outline: 2px solid var(--ring); outline-offset: -2px; }
 .pc-chip .pc-open:focus-visible { outline: none; }
-.pc-pickform { position: absolute; top: 2px; right: 2px; margin: 0; z-index: 1; }
 .pc-pick {
+  position: absolute; top: 2px; right: 2px; z-index: 1; box-sizing: border-box;
   width: 24px; height: 24px; border-radius: 12px; padding: 0; border: 1.5px solid var(--action);
   background: transparent; color: var(--action-ink); font: inherit; font-size: 16px; font-weight: 600;
-  line-height: 20px; cursor: pointer; border-color: var(--action);
+  line-height: 20px; text-align: center; text-decoration: none; cursor: pointer;
 }
 .pc-pick:hover, .pc-pick:focus-visible, .pc-chip:has(.pc-open:focus-visible) .pc-pick { background: var(--action); color: #fff; }
 .pc-agenda { display: none; margin-top: 8px; }
@@ -1554,8 +1561,7 @@ a.pc-num:hover { text-decoration: underline; }
 .span-semester .pc-grid .pc-chip .pc-meta { display: none; }
 .span-semester .pc-grid .pc-chip.is-suggested, .span-semester .pc-grid .pc-chip.is-suggested_over_budget { padding-right: 24px; }
 /* Drawn at 18px, pressed at 24px: the clear border is part of the button. */
-.span-semester .pc-grid .pc-pick { border: 3px solid transparent; background-clip: padding-box; box-shadow: inset 0 0 0 1.5px var(--action); font-size: 13px; line-height: 1; }
-.span-semester .pc-grid .pc-pickform { top: 0; right: 0; }
+.span-semester .pc-grid .pc-pick { top: 0; right: 0; border: 3px solid transparent; background-clip: padding-box; box-shadow: inset 0 0 0 1.5px var(--action); font-size: 13px; line-height: 1; }
 .span-semester .pc-day:not(.odd):not(.we):not(.out) { background: var(--glass-thin); }
 .span-week .pc-day { min-height: 300px; padding: 8px; gap: 6px; }
 .span-week .pc-day.empty, .span-week .pc-day.out { min-height: 300px; }
@@ -1589,6 +1595,11 @@ a.pc-num:hover { text-decoration: underline; }
 
 .switch[aria-checked="true"] i::after { transform: translateX(14px); }
 .idealist { list-style: none; padding: 0; display: grid; gap: 6px; }
+.gamehead { margin: 4px 16px 6px; font-size: 13.5px; font-weight: 600; }
+.gamelist { margin: 0 16px 8px; }
+.gamelist .btn { gap: 6px; }
+.gamelist .gameline { display: block; padding: 6px 2px; font-size: 14px; }
+.plangames > .caption.small { margin: 0 16px 12px; }
 .idealist .btn { width: 100%; justify-content: flex-start; height: auto; min-height: 36px; white-space: normal; text-align: left; }
 .planbulk { margin: 0 0 12px; }
 .planbulk > * { flex: 1 1 0; }
@@ -1616,11 +1627,10 @@ a.pc-num:hover { text-decoration: underline; }
 .sg-when { margin: 0; font-size: 13.5px; color: var(--ink-soft); }
 .sg-when b { color: var(--ink); }
 .sg-date > .caption.small { margin: 2px 0 8px; }
-.sg-tune { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end; }
-.sg-tune .field > span { font-size: 12.5px; line-height: 1.4; }
-.sg-tune .control { padding-left: 8px; padding-right: 4px; }
-.sg-tune .btn { grid-column: 1 / -1; justify-self: start; }
-.sg-about { margin: 8px 0 0; font-size: 13.5px; }
+.sg-card .actrow > a.btn { flex: 1 1 0; }
+.sg-date .actrow { margin-top: 6px; }
+.sg-date .actrow > form { flex: 1 1 0; }
+.sg-date .actrow .btn { width: 100%; }
 .sg-evidence { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--ink-soft); }
 
 dialog.planeditor { width: min(620px, 94vw); }
@@ -1628,8 +1638,27 @@ dialog.planeditor { width: min(620px, 94vw); }
 .editrow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .editrow.when { grid-template-columns: 2fr 1fr 1fr; }
 .planeditor textarea.control { height: auto; font: inherit; padding-top: 8px; padding-bottom: 8px; resize: vertical; }
-.edittotal { margin: 0; font-size: 14.5px; }
+.editrow.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.editfields > .caption.small { margin: -6px 0 0; }
+.pastcosts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; font-size: 13.5px; color: var(--ink-soft); }
+.costitems { border-top: 1px solid var(--grid); padding-top: 10px; }
+.costitems > summary { cursor: pointer; font-weight: 600; font-size: 14.5px; }
+.costitems > .caption.small { margin: 6px 0 10px; }
+.itemrows { display: grid; gap: 8px; }
+.itemhead, .itemrow { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(56px, auto) 32px; gap: 8px; align-items: center; }
+.itemhead { font-size: 12.5px; color: var(--ink-soft); }
+.itemhead span:nth-child(4), .itemsum { text-align: right; }
+.itemrow { border: 0; margin: 0; padding: 0; min-width: 0; }
+.itemrow label { display: block; min-width: 0; }
+.itemrow .lab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.itemrow .control { width: 100%; }
+.itemsum { font-size: 14px; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.itemdrop { width: 32px; height: 32px; padding: 0; justify-content: center; }
+.costitems .actrow { margin-top: 10px; }
+.edittotal { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; padding-top: 10px; border-top: 1px solid var(--grid); font-size: 14.5px; }
 .edittotal span { color: var(--ink-soft); }
+.edittotal b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.planeditor input[readonly] { color: var(--ink-mute); }
 .planeditor .notice .actrow { margin-top: 10px; }
 
 @media (max-width: 1100px) {
@@ -1641,8 +1670,15 @@ dialog.planeditor { width: min(620px, 94vw); }
   .planpick { grid-template-columns: minmax(0, 1fr); }
   .pc-grid { display: none; }
   .pc-agenda { display: block; }
-  .tipbar #plantip, .planlegend { display: none; }
-  .tipbar form { margin-left: 0; }
+  #plantip, .planlegend { display: none; }
+  .planfigs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .planfigs dd { font-size: 20px; }
+  .planfigs .fig.big dd { font-size: 24px; }
+  .itemhead { display: none; }
+  .itemrow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto 32px; align-items: end; padding-bottom: 10px; border-bottom: 1px dashed var(--grid); }
+  .itemrow > label:first-of-type { grid-column: 1 / -1; }
+  .itemrow .lab { position: static; width: auto; height: auto; clip: auto; display: block; font-size: 12.5px; color: var(--ink-soft); margin-bottom: 2px; }
+  .itemsum { align-self: center; padding-top: 16px; }
   .editrow, .editrow.when { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .editrow.when > :first-child { grid-column: 1 / -1; }
   .gamerow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

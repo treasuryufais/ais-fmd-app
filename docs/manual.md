@@ -95,12 +95,19 @@ the open charges that belong to it.
 
 - The site suggests events from what your committee held in past semesters: how often, what day,
   how many people, what it usually cost.
-- For each suggestion press **Add** or **Skip**. Open one to change the date, the headcount or the
-  cost. You can also add an event by hand on any day.
-- The bar at the top keeps score. **Budget** is what the treasurer set for that semester. If they have
-  not set one yet it says "assumed", and uses last year's figure for the same season. **Target** is the
-  share of the budget meant for planned events (80% unless changed); the rest is left free for charges
-  nobody planned. **Planned** is the total of what you have added.
+- For each suggestion press **Add** or **Skip**, or **Edit** to change the date, the headcount or the
+  cost before adding it. The calendar shows your plan only; turn on **Show suggestions** to see the
+  suggestions on their days too. You can also add an event by hand on any day.
+- **The cost** of an event is either one rough figure or a list. Open **Itemize the cost** and list
+  what you will buy (Pizza, 10 at $15); the list adds itself up and its total becomes the cost. The
+  buttons under Rough cost fill in what that kind of event cost before.
+- Events **already on the club calendar** show in grey. Open one to give it a cost; it then counts in
+  your plan. **Game days** lists the men's basketball home games; pick one to plan something around it.
+- The top of the page keeps score with four figures. **Budget** is what the treasurer set for that
+  semester. If they have not set one yet it says "assumed", and uses last year's figure for the same
+  season. **Spent** is what the bank has reported. **Planned** is the cost of your events still to
+  come. **Left** is the budget minus both. The mark on the bar, "Plan up to here (80%)", leaves a
+  fifth of the budget free for charges nobody planned.
 - It saves as you go. There is no Submit. **Undo last change** takes back the last thing you did.
 - There is **one plan per committee per semester**. You and the treasurer both see it and can both
   change it, and the page says who changed it last.
@@ -239,7 +246,7 @@ includes the hidden buffer and the real budgets on Treasury > Budgets, which no 
 
 - **Budget**: the amount the treasurer set for a committee for one semester.
 - **Spent**: what the bank has reported. Nothing is "spent" until a statement with it is imported.
-- **Planned**: your estimate for events you added on Events > Plan.
+- **Planned**: your estimate for events you added on Events > Plan that have not happened yet.
 - **Suggestion**: an event the site proposes from past semesters. It counts for nothing until you add it.
 - **Confirmed**: a link between a charge and an event that a person has agreed is right.
 - **Flag**: a VP saying "this charge isn't ours".

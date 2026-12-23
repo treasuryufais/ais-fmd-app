@@ -4,18 +4,21 @@ from what it did before.
 
   GET  /events/plan              ?semester=Spring 2027 &committee=<id> &month=2027-02
                                  &span=semester      the whole semester, week by week (no month)
-                                 &span=week &week=2027-02-08   one week, named by any day in it
+                                 &span=week &week=2027-02-07   one week (Sunday to Saturday), named by any day in it
+                                 &suggest=1          draw the suggestions on the calendar (off until asked for)
                                  &tier=reliable|occasional|rare &one_offs=1 &free=1
                                  &budget=<dollars>   a budget to plan against when none is set (never saved)
-                                 &open=p:<id>|s:<suggestion>|new|new:<date>|idea:<n> [&step=delete]   the editor
+                                 &open=p:<id>|s:<suggestion>|c:<club event>|new|new:<date>|game:<date>|idea:<n>
+                                       [&step=delete]   the editor
                                  &addall=1           "Add all that fit", asking first
-  POST /events/plan/save         the editor: a new event, a suggestion added with changes, or a planned event edited
+  POST /events/plan/save         the editor: a new event, a suggestion added with changes, a club calendar event
+                                 given costs, or a planned event edited. The cost is one rough figure, or a list
+                                 of items that adds itself up (`ais_fmd.domain.plan_costs`)
   POST /events/plan/delete       take a planned event off the plan
   POST /events/plan/move         a planned event, or a suggestion, to another day (a drag, or Alt+arrow)
   POST /events/plan/pick         add suggestions as they stand: one, a kind's dates, or all that fit
   POST /events/plan/skip         stop suggesting these
   POST /events/plan/restore      suggest the skipped ones again
-  POST /events/plan/tune         people and costs typed into a suggestion before adding it (kept for this visit)
   POST /events/plan/share        the share of the budget planned events should fill
   POST /events/plan/undo         take back the last change
   POST /events/plan/games        the treasurer types the semester's games in
@@ -39,7 +42,7 @@ refuses any other.
 from __future__ import annotations
 
 import dataclasses
-from datetime import date, timedelta
+from datetime import date
 from urllib.parse import urlsplit
 
 import pandas as pd
@@ -54,8 +57,7 @@ import identity as who
 import render
 from ais_fmd.auth import Identity
 from ais_fmd.data import repositories as repo
-from ais_fmd.domain import event_explain, event_ideas, game_schedule
-from ais_fmd.domain.money import format_currency
+from ais_fmd.domain import event_explain, event_ideas, game_schedule, plan_costs
 
 router = APIRouter()
 ROUTE = eventplan.ROUTE
@@ -63,6 +65,7 @@ _gate = who.tab("events", ROUTE)
 
 MOST_FIELDS = 400       # "Add all that fit" names every suggestion it was shown; the games form, every row
 MOST_GAMES = 40
+SPARE_ITEMS = 6         # the editor always sends a few empty cost lines along with the filled ones
 
 _BAD_FORM = who.Refused("That is not a form from this page.", "Nothing was changed.", status=400)
 _CHANGED = who.Refused(
@@ -153,7 +156,7 @@ def _back(book: eventplan.Book, *, focus: str = "", day: date | None = None, anc
         asked = dataclasses.replace(asked, view="calendar")     # on a narrow screen, the half that holds what changed
     if day is not None:
         # The month, or the week, that now holds what changed.
-        asked = dataclasses.replace(asked, month=(day.year, day.month), week=day - timedelta(days=day.weekday()))
+        asked = dataclasses.replace(asked, month=(day.year, day.month), week=eventplan.week_start(day))
     mark = f"#ev-{focus}" if focus else (f"#{anchor}" if anchor else "")
     return RedirectResponse(asked.href() + mark, status_code=303)
 
@@ -194,6 +197,28 @@ def _undo_note(kept: bool) -> str:
 # --- The editor ----------------------------------------------------------------------------------
 
 
+def _items(form: FormData) -> tuple[list[dict], list[dict], bool]:
+    """The cost lines as typed (to show again), the same lines read, and whether every one could be read."""
+    names, eaches, counts = form.getlist("item_name"), form.getlist("item_each"), form.getlist("item_count")
+    if not (len(names) == len(eaches) == len(counts)) or len(names) > plan_costs.MAX_ITEMS + SPARE_ITEMS:
+        raise _BAD_FORM
+    typed, read, fine = [], [], True
+    for name, each, count in zip(names, eaches, counts):
+        name, each, count = " ".join(str(name or "").split()), str(each or "").strip(), str(count or "").strip()
+        if not name and not each:
+            continue                    # an empty line: one of the spare rows, or one cleared to take it off
+        typed.append({"name": name, "each": each, "count": count})
+        price = eventplan._amount(each or "0", plan_costs.MAX_EACH)  # noqa: SLF001
+        many = eventplan._whole_number(count or "1")  # noqa: SLF001
+        if len(name) > plan_costs.MAX_NAME or price is None or many is None or many > plan_costs.MAX_COUNT:
+            fine = False
+            continue
+        read.append({"name": name, "each": price, "count": many})
+    if len(read) > plan_costs.MAX_ITEMS:
+        fine = False
+    return typed, plan_costs.clean_items(read), fine
+
+
 @router.post(ROUTE + "/save")
 async def save(request: Request, identity: Identity = Depends(_gate)):
     form = await _form(request)
@@ -203,13 +228,13 @@ async def save(request: Request, identity: Identity = Depends(_gate)):
     if not asked.open:
         raise _BAD_FORM
     book.asked = dataclasses.replace(book.asked, open=asked.open, step="")
-    mode, _, key = asked.open.partition(":")
-    row = book.row(int(key)) if mode == "p" else None
-    rec = book.by_wk.get(key) if mode == "s" else None
-    if (mode == "p" and row is None) or (mode == "s" and rec is None):
+    mode, row, rec, club, game = eventplan.target(book, asked.open)
+    if ((mode == "planned" and row is None) or (mode == "suggested" and rec is None) or (mode == "club" and club is None)
+            or (mode == "game" and game is None)):
         raise _CHANGED
 
-    typed = {k: str(form.get(k) or "") for k in ("title", "day", "start", "end", "place", "people", "head", "fixed", "note")}
+    typed = {k: str(form.get(k) or "") for k in ("title", "day", "start", "end", "place", "people", "rough", "note")}
+    typed["items"], items, items_ok = _items(form)
     problems: list[str] = []
     start, start_ok = eventplan.clock(typed["start"])
     end, end_ok = eventplan.clock(typed["end"])
@@ -218,13 +243,14 @@ async def save(request: Request, identity: Identity = Depends(_gate)):
     people = eventplan._whole_number(typed["people"] or "0")  # noqa: SLF001
     if people is None or people > eventplan.MOST_PEOPLE:
         problems.append(f"People expected has to be a whole number from 0 to {eventplan.MOST_PEOPLE:,}.")
-    exact = (eventplan.editor(book, book.asked) or {}).get("exact") or {"head": 0.0, "fixed": 0.0}
-    head = eventplan.kept(eventplan._amount(typed["head"] or "0", eventplan.MOST_PER_HEAD), exact["head"])  # noqa: SLF001
-    if head is None:
-        problems.append(f"$ per person has to be between $0 and ${eventplan.MOST_PER_HEAD:,.0f}.")
-    fixed = eventplan.kept(eventplan._amount(typed["fixed"] or "0", event_ideas.MAX_COST), exact["fixed"])  # noqa: SLF001
-    if fixed is None:
-        problems.append(f"Fixed $ has to be between $0 and ${event_ideas.MAX_COST:,.0f}.")
+    if not items_ok:
+        problems.append(f"Each item needs a name under {plan_costs.MAX_NAME} characters, a price from $0 to "
+                        f"${plan_costs.MAX_EACH:,.0f} and a whole number for how many (up to {plan_costs.MAX_COUNT:,}). "
+                        f"A list holds {plan_costs.MAX_ITEMS} items.")
+    # With items, their total is the cost and the rough figure is not read, as on the page.
+    rough = 0.0 if items else eventplan._amount(typed["rough"] or "0", event_ideas.MAX_COST)  # noqa: SLF001
+    if rough is None:
+        problems.append(f"Rough cost has to be between $0 and ${event_ideas.MAX_COST:,.0f}.")
     try:
         day = date.fromisoformat(typed["day"].strip())
     except ValueError:
@@ -235,11 +261,13 @@ async def save(request: Request, identity: Identity = Depends(_gate)):
     if len(typed["note"]) > event_ideas.MAX_NOTE * 2:
         problems.append(f"Keep the note under {event_ideas.MAX_NOTE} characters.")
     cleaned: list[dict] = []
+    total = 0.0
     if not problems:
-        total = round(fixed + head * people, 2)
+        total = plan_costs.estimate(items, rough)
+        kind = (row.get("kind") if row else (rec.kind if rec else None)) or event_ideas.event_kind(typed["title"])[0]
         frame = pd.DataFrame([{
             "title": typed["title"], "event_date": day, "estimated_cost": total, "expected_attendance": people,
-            "note": typed["note"], "kind": row.get("kind") if row else (rec.kind if rec else None),
+            "note": typed["note"], "kind": kind,
         }])
         cleaned, found = event_ideas.clean_planned_events(frame, book.window, book.semester)
         problems = list(dict.fromkeys(found)) if found else ([] if cleaned else ["Every event needs a name."])
@@ -247,13 +275,16 @@ async def save(request: Request, identity: Identity = Depends(_gate)):
         return _page(request, identity, book.asked, typed=typed, problems=tuple(problems), code=422)
 
     values = {**cleaned[0], "start_time": start, "end_time": end, "location": typed["place"].strip() or None,
-              "fixed_cost": round(fixed, 2), "per_head_cost": round(head, 2)}
+              "cost_items": items, "fixed_cost": total, "per_head_cost": 0.0}
     if row is not None:
         values["planned_event_id"] = int(row["planned_event_id"])
     elif rec is not None:
         values = {**rec.as_planned_event(), **values}
     else:
         values["source"] = "manual"
+        # What the plan row was made from, so the calendar shows one chip for it and a second save edits it.
+        values["suggestion_key"] = (plan_costs.club_key(int(club["event_id"])) if club is not None
+                                    else asked.open if game is not None else None)
     result, new_id = repo.save_planned_event(book.committee_id, book.semester, values, book.allowed, identity.email)
     _settle(result)
     name = cleaned[0]["title"]
@@ -262,10 +293,11 @@ async def save(request: Request, identity: Identity = Depends(_gate)):
             request.session, book.owner, "revert", f"edited {row['title']}", pid=int(row["planned_event_id"]),
             fields={k: v for k, v in _snapshot(row).items() if k not in ("source", "suggestion_key", "kind")})
     else:
-        edit = {key: book.edits[key]} if rec is not None and key in book.edits else {}
+        key = eventplan.wk(rec.key) if rec is not None else ""
+        edit = {key: book.edits[key]} if key in book.edits else {}
         kept = eventplan.keep_undo(request.session, book.owner, "added", f"added {name}", pids=[int(new_id)], edits=edit)
-    if rec is not None:
-        eventplan.keep_edits(request.session, book.owner, {k: v for k, v in book.edits.items() if k != key})
+        if rec is not None:
+            eventplan.keep_edits(request.session, book.owner, {k: v for k, v in book.edits.items() if k != key})
     render.flash(request, "good", f"{'Saved' if row is not None else 'Added'} {name}.{_undo_note(kept)}")
     return _back(book, focus=f"p:{int(new_id)}", day=day)
 
@@ -406,38 +438,6 @@ async def restore(request: Request, identity: Identity = Depends(_gate)):
     eventplan.keep_undo(request.session, book.owner, "skipped", "restored the skipped suggestions", reskip=before)
     render.flash(request, "good", f"Restored {eventplan.plural(len(before), 'skipped suggestion')}.")
     return _back(book, anchor="suggestions")
-
-
-@router.post(ROUTE + "/tune")
-async def tune(request: Request, identity: Identity = Depends(_gate)):
-    form = await _form(request)
-    book = _editing(request, form, identity)
-    (rec,) = _keys(form, book) if len(form.getlist("key")) == 1 else (None,)
-    if rec is None:
-        raise _BAD_FORM
-    people = eventplan._whole_number(form.get("people"))  # noqa: SLF001
-    head = eventplan.kept(eventplan._amount(form.get("head"), eventplan.MOST_PER_HEAD), rec.per_head_cost)  # noqa: SLF001
-    fixed = eventplan.kept(eventplan._amount(form.get("fixed"), event_ideas.MAX_COST), rec.fixed_cost)  # noqa: SLF001
-    short = eventplan.wk(rec.key)
-    if people is None or people > eventplan.MOST_PEOPLE or head is None or fixed is None:
-        raise who.Refused(
-            "Those figures could not be read.",
-            f"Nothing was changed. People is a whole number up to {eventplan.MOST_PEOPLE:,}; $ per person goes up to "
-            f"${eventplan.MOST_PER_HEAD:,.0f} and Fixed $ up to ${event_ideas.MAX_COST:,.0f}.", status=422)
-    edit = dict(book.edits.get(short, {}))
-    for name, value, now in (("a", people, int(rec.expected_attendance or 0)), ("h", head, float(rec.per_head_cost)),
-                             ("f", fixed, float(rec.fixed_cost))):
-        if name in edit or float(value) != float(now):
-            edit[name] = value
-    eventplan.keep_edits(request.session, book.owner, {**{k: v for k, v in book.edits.items() if k != short}, short: edit})
-    cost = round(fixed + head * people, 2)
-    if cost > 0 and eventplan.stays_out(rec):
-        render.flash(request, "info", f"{rec.title}: {format_currency(cost)} noted. It still shows as no cost yet and stays "
-                                      "out of the totals; adding it to your plan counts it.")
-    else:
-        render.flash(request, "info", f"{rec.title}: " + (f"about {format_currency(cost)}" if cost > 0 else "no cost yet")
-                     + ". Not in your plan until you add it.")
-    return _back(book, anchor=f"sg-{short}")
 
 
 @router.post(ROUTE + "/share")

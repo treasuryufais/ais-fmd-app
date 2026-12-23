@@ -70,27 +70,86 @@
       if (event) event.preventDefault();
       keep();
       const ref = editor.dataset.ref || "";
-      window.location.assign(editor.dataset.closed + (/^[ps]:/.test(ref) ? "#ev-" + ref : ""));
+      window.location.assign(editor.dataset.closed + (/^[psc]:/.test(ref) ? "#ev-" + ref : ""));
     };
     editor.querySelectorAll("[data-closes]").forEach((el) => el.addEventListener("click", close));
     editor.addEventListener("cancel", close);
     editor.addEventListener("click", (event) => { if (event.target === editor) close(event); });
 
-    // The estimate follows the three figures as they are typed.
+    // The cost: one rough figure, or a list of items that adds itself up. Without this script the
+    // list is a few plain rows and the server does the adding.
     const form = document.getElementById("editform");
     const total = document.getElementById("edittotal");
-    if (form && total) {
-      const money = (n) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      // A figure shown to the cent and left alone keeps its full value, as the server does.
-      const figure = (name) => {
-        const box = form.elements[name], typed = Math.max(0, Number(box.value) || 0), exact = Number(box.dataset.exact);
-        return box.dataset.exact && Math.abs(typed - Math.round(exact * 100) / 100) < 0.005 ? exact : typed;
+    const rows = document.getElementById("itemrows");
+    const blank = document.getElementById("itemrow");
+    if (form && total && rows && blank && !form.querySelector("fieldset[disabled]")) {
+      const rough = document.getElementById("roughcost");
+      const fold = document.getElementById("costitems");
+      const tools = document.getElementById("itemtools");
+      const past = document.getElementById("pastcosts");
+      const perHead = tools.querySelector("[data-add-each]");
+      const most = Number(rows.dataset.most) || 40;
+      const cents = (n) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const dollars = (n) => "$" + Math.round(n).toLocaleString("en-US");
+      const number = (box) => Math.max(0, Number(box.value) || 0);
+      const lines = () => Array.from(rows.querySelectorAll(".itemrow"));
+      const read = (row) => {
+        const [name, each, count] = row.querySelectorAll("input");
+        const many = count.value.trim() === "" ? 1 : Math.floor(number(count));
+        return { name: name.value.trim(), each: number(each), many, counts: name.value.trim() !== "" || number(each) > 0 };
       };
-      form.addEventListener("input", () => {
-        const people = Math.floor(figure("people")), head = figure("head"), fixed = figure("fixed");
-        total.querySelector("b").textContent = "Estimated cost: " + money(Math.round((fixed + head * people) * 100) / 100);
-        total.querySelector("span").textContent = "(" + money(fixed) + " fixed + " + money(head) + " x " + people + " people)";
+      const people = () => Math.floor(number(form.elements.people));
+      const update = () => {
+        let sum = 0, counted = 0;
+        lines().forEach((row, n) => {
+          const line = read(row);
+          row.querySelector("legend").textContent = "Item " + (n + 1);
+          row.querySelector(".itemsum").textContent = line.counts ? dollars(line.each * line.many) : "";
+          if (line.counts) { sum += line.each * line.many; counted += 1; }
+        });
+        // With items, their total is the cost and the rough figure is set aside, as the server reads it.
+        rough.readOnly = counted > 0;
+        total.querySelector("span").textContent = counted ? "Total of your items" : "Estimated cost";
+        total.querySelector("b").textContent = cents(counted ? Math.round(sum * 100) / 100 : number(rough));
+        fold.querySelector("summary").textContent = "Itemize the cost" + (counted ? " (" + counted + ")" : "");
+        if (past) past.hidden = counted > 0;
+        const full = lines().length >= most;
+        tools.querySelector("[data-add-item]").disabled = full;
+        perHead.hidden = people() < 1;
+        perHead.disabled = full;
+        perHead.textContent = "Add one per person (" + people() + ")";
+      };
+      const add = (count) => {
+        if (lines().length >= most) return;
+        const row = blank.content.firstElementChild.cloneNode(true);
+        row.querySelector('[name="item_count"]').value = String(Math.max(1, count));
+        row.querySelector(".itemdrop").hidden = false;
+        rows.appendChild(row);
+        fold.open = true;
+        update();
+        row.querySelector("input").focus();
+      };
+      // The spare empty rows are for a browser with no script: here, Add item makes a row when it is wanted.
+      lines().forEach((row) => { if (!read(row).counts) row.remove(); else row.querySelector(".itemdrop").hidden = false; });
+      tools.hidden = false;
+      if (past) past.hidden = false;
+      tools.querySelector("[data-add-item]").addEventListener("click", () => add(1));
+      perHead.addEventListener("click", () => add(people()));
+      rows.addEventListener("click", (event) => {
+        const drop = event.target.closest(".itemdrop");
+        if (!drop) return;
+        drop.closest(".itemrow").remove();
+        update();
+        tools.querySelector("[data-add-item]").focus();
       });
+      if (past) past.addEventListener("click", (event) => {
+        const use = event.target.closest("[data-use-cost]");
+        if (!use) return;
+        rough.value = use.dataset.useCost;
+        update();
+      });
+      form.addEventListener("input", update);
+      update();
     }
   }
   if (!root) return;
