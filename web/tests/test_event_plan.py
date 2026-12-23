@@ -215,8 +215,8 @@ def test_officers_and_up_open_the_plan(visit, history, person):
     answer = visit(person).get(_here(person))
     assert answer.status_code == 200
     text = _text(answer)
-    assert "budget for Fall 2027" in text and "GBM #1" in text and "Suggestions · 7" in text
-    for label in ("Budget (assumed)", "Spent", "Planned", "Left"):
+    assert "rough budget for Fall 2027" in text and "GBM #1" in text and "Suggestions · 7" in text
+    for label in ("Rough budget", "Spent", "Planned", "Left"):
         assert f"{label}</dt>" in text
     assert 'aria-current="page">Plan</a>' in answer.text
 
@@ -240,9 +240,9 @@ def test_it_opens_on_the_next_semester_and_offers_the_ones_after(visit):
 
 def test_the_treasurer_picks_a_committee_and_a_vp_sees_their_own(visit, history):
     theirs = _text(visit("treasurer").get(_here()))
-    assert 'name="committee"' in theirs and "Membership's budget for Fall 2027" in theirs
+    assert 'name="committee"' in theirs and "Membership's rough budget for Fall 2027" in theirs
     own = _text(_now(visit, "vp").get(_here("vp")))
-    assert 'name="committee"' not in own and "Plan Membership's events" in own and "Your budget for Fall 2027" in own
+    assert 'name="committee"' not in own and "Plan Membership's events" in own and "Your rough budget for Fall 2027" in own
 
 
 def test_a_vp_asking_for_another_committee_is_refused(visit, history):
@@ -329,7 +329,7 @@ def test_the_address_holds_the_tier_and_the_two_switches(visit, history):
 
 def test_a_budget_typed_in_is_planned_against_and_never_saved(visit, history):
     browser = visit("treasurer")
-    assert "Budget (assumed)</dt>" in _text(browser.get(_here())) and "<dd>$5,371</dd>" in _text(browser.get(_here()))
+    assert "Rough budget</dt>" in _text(browser.get(_here())) and "<dd>$5,371</dd>" in _text(browser.get(_here()))
     assert "<dd>$1,000</dd>" in _text(browser.get(_here(budget=1000.0)))
     assert "<dd>$5,371</dd>" in _text(browser.get(_here()))
     assert _settings() == {"budget_share": 0.8, "dismissed_keys": []}
@@ -1164,12 +1164,12 @@ def test_the_top_says_what_is_spent_planned_and_left(visit, history):
     _planned(cost=120.0)
     text = _text(browser.get(_here()))
     figures = dict(re.findall(r"<dt>(?:<i[^>]*></i>)?([^<]+)</dt>\s*<dd>([^<]+)</dd>", text))
-    assert figures == {"Budget (assumed)": "$5,371", "Spent": "$0", "Planned": "$120", "Left": "$5,251"}
-    assert "Of a $5,371 budget, assumed: $0 spent, $120 planned, $5,251 left." in text
+    assert figures == {"Rough budget": "$5,371", "Spent": "$0", "Planned": "$120", "Left": "$5,251"}
+    assert "Of a $5,371 rough budget: $0 spent, $120 planned, $5,251 left." in text
     book = _book()
     room = eventplan.whole(book.fit.target - book.spent - book.ahead)
     assert "Plan up to here (80%)" in text and f"You can plan about {room} more." in text
-    assert "No budget is set for Fall 2027 yet, so this is what Membership had in" in text
+    assert "The treasurer hasn't set Membership's Fall 2027 budget yet, so this is what Membership had in" in text
     # Past the mark, and then past the budget.
     _planned(title="Retreat", day="2027-10-02", cost=4500.0)
     assert "past the 80% mark. It still fits the budget, with less kept for surprises." in _text(browser.get(_here()))

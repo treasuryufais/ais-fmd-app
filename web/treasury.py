@@ -185,7 +185,7 @@ def unbudgeted(terms: pd.DataFrame, semester: str) -> dict | None:
     The budgeted committees that have no budget for this semester, or None when every one has. For Home.
 
     Until a committee's budget is set, its VP plans the semester against what the committee had a year
-    before (Events > Plan says "Budget (assumed)"), so between terms this is the treasurer's first job.
+    before (Events > Plan says "Rough budget"), so between terms this is the treasurer's first job.
     `term` is None when the semester has no term yet: it has to be added before budgets can be typed.
     """
     term = None if terms.empty else dict(zip(terms["Semester"], terms["TermID"])).get(semester)

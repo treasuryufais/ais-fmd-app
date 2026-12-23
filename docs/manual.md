@@ -107,8 +107,8 @@ the open charges that belong to it.
 - Events **already on the club calendar** show in grey. Open one to give it a cost; it then counts in
   your plan. **Game days** lists the men's basketball home games; pick one to plan something around it.
 - The top of the page keeps score with four figures. **Budget** is what the treasurer set for that
-  semester. If they have not set one yet it says "assumed", and uses last year's figure for the same
-  season. **Spent** is what the bank has reported. **Planned** is the cost of your events still to
+  semester. If they have not set one yet it says **Rough budget** instead: what your committee had in
+  the same season last year. **Spent** is what the bank has reported. **Planned** is the cost of your events still to
   come. **Left** is the budget minus both. The mark on the bar, "Plan up to here (80%)", leaves a
   fifth of the budget free for charges nobody planned.
 - It saves as you go. There is no Submit. **Undo last change** takes back the last thing you did.
@@ -130,6 +130,11 @@ last day has passed it opens on **Next semester**, because that is the one left 
 
 **Your budget is set by the treasurer.** You cannot change it or ask for more on the site. Plan inside
 the amount shown, and keep your spending to it.
+
+**Rough budget** means the treasurer has not set yours for that semester yet. My Committee, My Plan and
+Events > Plan then use what your committee had in the same season last year (or its latest budget, if it
+had none then), so you can start planning. Expect it to change. The real one replaces it as soon as it is
+set.
 
 ### The two plans, side by side
 
@@ -181,8 +186,9 @@ Committee, to plan their events.
    still owe). Home adds the part that has not arrived to the projected balance and takes it off as
    each sponsor pays, even after the term ends.
 2. **Treasury > Budgets.** Give each committee its budget. VPs do not ask for one: they
-   see the amount you save and plan inside it. Until you save it, a VP's Events > Plan shows an
-   "assumed" budget taken from last year.
+   see the amount you save and plan inside it. Until you save it, a VP's pages
+   show a "Rough budget" taken from the same season last year and say it will change, so VPs can use the
+   site before their budgets are ready.
    **The hidden buffer** is the first box in that form. Leave it at 0 and every amount you type is
    the budget its VP sees. Set it, say to 10, and the amounts you type become the real budgets: each
    VP is shown theirs less 10% on every page, and the rest is held back. A real $5,000 shows a VP
@@ -251,4 +257,4 @@ includes the hidden buffer and the real budgets on Treasury > Budgets, which no 
 - **Flag**: a VP saying "this charge isn't ours".
 - **Real budget** and **hidden buffer** (treasurer and president only): what a committee may truly
   spend, and the share of it held back from the figure its VP sees.
-- **Assumed budget**: last year's budget for the same season, used on Events > Plan until the real one is set.
+- **Rough budget**: last year's budget for the same season, shown to a VP until the real one is set. It is never saved.

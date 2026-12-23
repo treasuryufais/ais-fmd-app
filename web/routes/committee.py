@@ -30,6 +30,7 @@ import identity as who
 import memo
 import nav
 import render
+import rough
 from ais_fmd.auth import Identity, Role
 from ais_fmd.config import vp_committees
 from ais_fmd.config.categories import BUDGETED_COMMITTEE_IDS, committee_name
@@ -337,6 +338,8 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
     line_names = [committee_name(cid) for cid in line_ids]
     chosen_name = vp_committees.title_for(committee_id)
     transactions = bundle.transactions
+    # No budget yet: everything below is measured against a rough one, and says so.
+    bundle, guess = rough.fill(bundle, committee_id, semester)
 
     uploaded = repo.load_uploaded_files()
     freshness = vp_metrics.data_freshness(transactions, uploaded)
@@ -372,7 +375,7 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
     left_at_end = None if projected is None else position["budget"] - projected
 
     tiles = [
-        {"label": "Budget", "value": _whole(position["budget"]), "tone": ""},
+        {"label": "Rough budget" if guess else "Budget", "value": _whole(position["budget"]), "tone": ""},
         {"label": "Left now", "value": _whole(position["remaining"]), "tone": "over" if position["remaining"] < 0 else tone},
     ]
     if left_at_end is not None:
@@ -398,11 +401,12 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
 
     body.update({
         "semester": semester,
+        "rough": rough.says(guess, chosen_name) if guess else "",
         "tiles": tiles,
         "projection_note": left_at_end is not None,
         "bar": _bar(position, status, elapsed),
         "over": (
-            f"{chosen_name} is over its allocation by {format_currency(abs(position['remaining']))}. "
+            f"{chosen_name} is over its {'rough budget' if guess else 'allocation'} by {format_currency(abs(position['remaining']))}. "
             "Speak to the treasurer before committing anything further."
             if status == "over" else ""
         ),
@@ -476,10 +480,14 @@ def report(request: Request, identity: Identity = Depends(_gate)):
     if committee_id is None or not semesters:
         raise who.Refused("There is no report to make.", "A committee report needs a committee and a term.", status=404)
     semester = _semester(request, bundle, semesters)
+    note = vp_metrics.freshness_text(bundle.transactions, repo.load_uploaded_files())
+    bundle, guess = rough.fill(bundle, committee_id, semester)
+    if guess:
+        note = f"Rough budget: {rough.says(guess, vp_committees.title_for(committee_id))} {note}"
     html = committee_report.build_for_committee(
         bundle.transactions, bundle.budgets, bundle.terms, committee_id, semester,
         generated=datetime.now(),
-        data_note=vp_metrics.freshness_text(bundle.transactions, repo.load_uploaded_files()),
+        data_note=note,
         sandbox=data.SOURCE == "sample",
     )
     name = f"{exports.slug(vp_committees.title_for(committee_id))}_{exports.slug(semester)}_report.html"
