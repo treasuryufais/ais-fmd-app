@@ -1067,6 +1067,11 @@ Mason asked for a thorough check between the staging app he had been working on 
   on FMD Staging from this checkout (Membership $5,300.00 budget and $6,499.72 spent, and the six others), and
   My Committee for Membership shows the same two figures. After PR 81 deployed: six tabs and More at 1,027
   wide, the page in hand kept in the bar, and "Updates on flagged charges (5)" folded under the budget.
+- **After #83 deployed**, in the borrowed Membership VP view: My Committee leads with "Next: Spring 2027",
+  "Fall 2026 ended Dec 12.", one event planned (about $28.46) and the budget request not sent yet; My Plan
+  opens on "Next semester · Spring 2027". No errors, no sideways scroll.
+- **After #85 deployed**, in the Admin's own view: Home's Needs you leads with "No budgets set for Spring
+  2027", to that term's budgets, ahead of the four committees over budget; no row is cut.
 - **Not done:** the staging Streamlit app on the same real data. Its address
   (aisfmd-staging.streamlit.app) answered "You do not have access to this app or it does not exist" for the
   account signed in to Chrome, and Mason's own open tab is in a window this session cannot read. Nothing
@@ -1148,6 +1153,12 @@ Not done, and why:
   | Transactions (all) | 265 ms | 25 ms | Every charge scored against every event for the Event column. Kept by which charges were asked about (`data._suggested`). |
   | Dues | 104 ms | 6 ms | The summary, the checks, the payers table and the chart, kept by semester and the two table orders in the address. The link to the Roster is per person and is never kept. |
   | Planner | 70 ms | 17 ms | The term's own figures and the starting guess, kept by the base term. The projection is still worked out on every visit, since it follows the sliders. |
+
+  On the host after #84 deployed, from Mason's Chrome, each page asked for four times and the last three
+  shown: Dues 70 to 80 ms (it was 300), Treasury 65 to 105 (265 to 350), the Planner 115 (245), All
+  transactions 125 to 250 (545). Every page of the site now answers in under a quarter of a second once warm.
+  The first asking after a deploy, or after the host has let the site sleep, is still about a second for
+  the pages that work the most out (Events, Charges, My Committee).
 
   All transactions is still half a megabyte to send for a full term, most of it the two menus on every row.
 - What is remembered is remembered per running copy of the site. The host usually runs one; if it ran two, a
