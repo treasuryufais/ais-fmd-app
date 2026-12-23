@@ -35,7 +35,8 @@ SYNC_FORM = 'action="/events/sync#sync"'
 # Sample purchases the made-up events below are built around: (what the page calls it, the day it posted, its line).
 SALOON = ("Salty Dog Saloon", "2026-10-28", OWN_COMMITTEE)            # the Halloween Social's bar tab
 SUSHI = ("Hana Sushi", "2026-11-11", OWN_COMMITTEE)                   # the day after the Sushi Social
-PIZZA = ("Piesanos Stone Fired", "2026-10-27", OWN_COMMITTEE)         # the night of GBM 4
+PIZZA = ("Piesanos Stone Fired", "2026-10-27", OWN_COMMITTEE)         # the night of GBM 4: food for a food event, a sure match
+PANDA = ("Panda Express", "2026-09-29", OWN_COMMITTEE)                # the day of Consulting's dinner, and nothing else: a weak one
 FAR = ("Publix Super Mar", "2026-08-20", OWN_COMMITTEE)               # near no event at all
 CARRETAS = ("Las Carretas Mexic", "2026-09-29", OTHER_COMMITTEE)      # Consulting's dinner
 THEIR_PIZZA = ("Piesanos Stone Fired", "2026-10-27", OTHER_COMMITTEE)  # Consulting's, the same night as GBM 4
@@ -48,6 +49,7 @@ def _wipe() -> None:
     """A reseed leaves the events table alone, so the tests empty it themselves."""
     with data.backend()._connect() as connection:  # noqa: SLF001 - there is no shared call that deletes events
         connection.execute("DELETE FROM event_links")
+        connection.execute("DELETE FROM event_link_rejections")
         connection.execute("DELETE FROM events")
         connection.commit()
     data.forget()
@@ -115,6 +117,12 @@ def _view(person: str, **asked) -> dict:
     """What the page's own model offers this person for the Fall."""
     data.forget()
     return clubevents.term_view(clubevents.open_book(PEOPLE[person]), clubevents.Asked(semester=FALL, **asked))
+
+
+def _view_panel(event_id: int) -> dict:
+    """One event's panel as the treasurer is given it."""
+    data.forget()
+    return clubevents.panel(clubevents.open_book(PEOPLE["treasurer"]), event_id)
 
 
 def _guess(charge: int, event: int, confidence: float = 0.62) -> None:
@@ -360,6 +368,21 @@ def test_the_fixture_purchases_are_suggested_for_the_events_built_around_them(cl
     assert _charge(FAR) not in suggested
 
 
+def test_a_match_turned_down_on_charges_is_not_offered_again_anywhere(visit, club):
+    saloon, sushi = _charge(SALOON), _charge(SUSHI)
+    assert data.suggested_events({saloon, sushi}) == {saloon: club[HALLOWEEN], sushi: club[SUSHI_SOCIAL]}
+    # "Not this event" on one, and the other filed as needing no event at all (event 0).
+    assert repo.reject_event_match(saloon, club[HALLOWEEN], "treasurer@example.test").updated == 1
+    assert repo.reject_event_match(sushi, events_domain.NO_EVENT, "treasurer@example.test", None, "Payback").updated == 1
+    suggested = _view("treasurer")["suggested"]
+    assert saloon not in suggested and sushi not in suggested and suggested[_charge(PIZZA)] == club[PIZZA_NIGHT]
+    assert data.suggested_events({saloon, sushi}) == {}, "Transactions offers neither as an event match"
+    panel = _view_panel(club[HALLOWEEN])
+    assert saloon not in {row["charge"] for row in panel["suggestions"]}
+    text = _matching(visit("treasurer").get(HERE).text)
+    assert f'value="{saloon}"' not in text and f'value="{_charge(PIZZA)}"' in text
+
+
 def test_the_treasurer_is_shown_likely_matches_with_the_sure_ones_ticked(visit, club):
     view = _view("treasurer")
     text = _matching(visit("treasurer").get(HERE).text)
@@ -367,7 +390,7 @@ def test_the_treasurer_is_shown_likely_matches_with_the_sure_ones_ticked(visit, 
     assert shown == [row["charge"] for row in view["matches"]["rows"]] and _charge(SALOON) in shown
     ticked = {int(c) for c in re.findall(r'name="link" value="(\d+)" checked', text)}
     assert ticked == {row["charge"] for row in view["matches"]["rows"] if row["confidence"] == "High"}
-    assert _charge(SALOON) in ticked and _charge(PIZZA) not in ticked
+    assert {_charge(SALOON), _charge(PIZZA)} <= ticked and _charge(PANDA) not in shown     # a weak match is not offered unasked
     assert f'<option value="{club[HALLOWEEN]}" selected>Oct 28 · {HALLOWEEN}</option>' in text
     assert "Same day" in text and ">Link the ticked purchases</button>" in text
     assert f'<span class="pill over">{view["to_review"]}</span>' in text
@@ -378,7 +401,9 @@ def test_the_confidence_levels_are_in_the_address(visit, club):
     usual = _matching(browser.get(HERE).text)
     assert 'href="/events?semester=Fall+2026&amp;month=2026-10&amp;conf=Medium#matches"' in usual     # High, switched off
     only_high = _matching(browser.get(HERE + "&conf=High").text)
-    assert f'value="{_charge(SALOON)}"' in only_high and f'value="{_charge(PIZZA)}"' not in only_high
+    assert f'value="{_charge(SALOON)}"' in only_high and f'value="{_charge(PANDA)}"' not in only_high
+    low = _matching(browser.get(HERE + "&conf=Low").text)
+    assert f'value="{_charge(PANDA)}"' in low and f'value="{_charge(SALOON)}"' not in low
     none = _matching(browser.get(HERE + "&conf=none").text)
     assert "Nothing to match" in none and 'name="row"' not in none
     assert len(re.findall('name="row"', _matching(browser.get(HERE + "&conf=High,Medium,Low").text))) >= len(

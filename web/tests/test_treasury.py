@@ -579,7 +579,7 @@ def test_a_real_goal_is_saved_audited_and_cleared_again(visit, fresh_sample):
     entry = repo.load_audit(5).iloc[0]
     assert (entry["action"], entry["actor"], entry["old_value"], entry["new_value"]) == ("sponsorship_goal", TREASURER, "(none)", "$6,000.00")
     text = _text(browser.get(f"{TERMS}?term={TERM}&history=table").text)
-    assert "Saved sponsorship goal for FA26." in text and "Fall 2026 $6,000.00" in text
+    assert "Saved the sponsorship expected in FA26." in text and "Fall 2026 $6,000.00" in text
     assert browser.post(f"{TERMS}/goal", data={"term": TERM, "goal": ""}).status_code == 303
     assert _term()["goal"] == "" and "Fall 2026 —" in _text(browser.get(f"{TERMS}?history=table").text)
 

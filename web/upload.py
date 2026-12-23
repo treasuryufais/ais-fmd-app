@@ -19,6 +19,8 @@ follows that page.
 from __future__ import annotations
 
 import io
+from datetime import date
+from decimal import Decimal, InvalidOperation
 
 import pandas as pd
 from itsdangerous import BadData, URLSafeTimedSerializer
@@ -27,7 +29,7 @@ import boot  # noqa: F401
 import attention
 import identity as who
 from ais_fmd import settings
-from ais_fmd.config.categories import PURPOSES, committee_name, current_booking, current_committee_id
+from ais_fmd.config.categories import ACCOUNTS, PURPOSES, committee_name, current_booking, current_committee_id
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import dues, model_runs
 from ais_fmd.domain.categorize.pipeline import AUTO_APPLY_THRESHOLD, categorize_frame, categorize_records
@@ -152,9 +154,14 @@ def stage(file_name: str, content: bytes, email: str) -> dict:
     if records:
         dates = pd.to_datetime([record["transaction_date"] for record in records], errors="coerce")
         span = f"{show.day(dates.min())} – {show.day(dates.max(), year=True)}"
+    amounts = pd.to_numeric(parsed.rows["amount"], errors="coerce").fillna(0)
     return {
         "by": email,
         "file": file_name,
+        # The whole file, rows already in the books included: its account, its first and last day and what its
+        # rows add up to. With the bank's balance on the last day, that gives the balance on the first.
+        "bank": {"account": str(parsed.rows["account"].iloc[0]), "first": str(parsed.rows["transaction_date"].min())[:10],
+                 "last": str(parsed.rows["transaction_date"].max())[:10], "total": round(float(amounts.sum()), 2)},
         "notes": notes,
         "warnings": [str(warning) for warning in parsed.warnings],
         "span": span,
@@ -416,6 +423,44 @@ def _reviews() -> pd.DataFrame | None:
         return None
 
 
+LARGEST_BALANCE = Decimal("100000000")     # past this is a typing slip, not a club's bank account
+
+
+def balance_typed(text: str) -> Decimal | None:
+    """A balance as typed off the bank's app ("$1,234.56", "300"), or None if it is not one."""
+    cleaned = str(text or "").strip().replace("$", "").replace(",", "").replace(" ", "")
+    try:
+        value = Decimal(cleaned) if cleaned else None
+    except InvalidOperation:
+        return None
+    if value is None or not value.is_finite() or abs(value) >= LARGEST_BALANCE or value != value.quantize(Decimal("0.01")):
+        return None
+    return value
+
+
+def bank_of(found: object) -> dict | None:
+    """The file's account, days and total as `stage` wrote them, or None for anything else (an older staged statement)."""
+    if not isinstance(found, dict):
+        return None
+    try:
+        first, last = date.fromisoformat(str(found["first"])), date.fromisoformat(str(found["last"]))
+        total = Decimal(str(found["total"]))
+    except (KeyError, ValueError, InvalidOperation):
+        return None
+    account = str(found.get("account") or "")
+    if account not in ACCOUNTS or first > last or not total.is_finite():
+        return None
+    return {"account": account, "first": first, "last": last, "total": total}
+
+
+def balance_card(found: object, typed: str = "", problem: str = "") -> dict | None:
+    """ "What did the bank say you had?": one number ties the file's whole period to the bank. None when there is no file to tie."""
+    bank = bank_of(found)
+    if bank is None:
+        return None
+    return {"day": show.day(bank["last"], year=True), "typed": typed, "problem": problem}
+
+
 def done(saved: dict, transactions: pd.DataFrame) -> dict:
     """Stage 4: what was just saved, and where its AI check stands, read from the books."""
     reviews = _reviews()
@@ -502,9 +547,9 @@ def view(staged: dict, posted: dict[str, str]) -> dict:
     duplicates = [{"day": show.day(when), "amount": amount, "merchant": show.merchant(details)}
                   for when, amount, details in staged["dupes"]]
     context = {"file": staged["file"], "caption": caption(staged), "warnings": staged["warnings"],
-               "duplicates": duplicates, "sealed": seal(staged)}
+               "duplicates": duplicates, "sealed": seal(staged), "balance": None}
     if not rows:
-        return context | {"state": "nothing", "bar": bar(staged["file"], staged["span"], [
+        return context | {"state": "nothing", "balance": balance_card(staged.get("bank")), "bar": bar(staged["file"], staged["span"], [
             _stage("Import", "done", f"0 new · {len(duplicates)} already in"),
             _stage("Categorize", "done", "Nothing new to sort"),
             _stage("Review", "done", "Nothing to review"),

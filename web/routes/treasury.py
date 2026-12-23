@@ -218,8 +218,8 @@ def save_goal(request: Request, fields: dict = Depends(_fields), _page_gate: Ide
     if problems:
         return _terms(request, identity, term, form="goal", typed=typed, problems=problems, failure=_NOT_SAVED, code=422)
     result = repo.set_term_sponsorship_goal(term, goal, identity.email)
-    return _done(request, identity, term, result, "goal", f"Saved sponsorship goal for {term}.", f"{term} already had that goal.",
-                 "Could not save the sponsorship goal", form="goal", typed=typed)
+    return _done(request, identity, term, result, "goal", f"Saved the sponsorship expected in {term}.", f"{term} already had that amount.",
+                 "Could not save the sponsorship amount", form="goal", typed=typed)
 
 
 @router.post(TERMS + "/lock")

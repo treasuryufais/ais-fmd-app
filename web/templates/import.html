@@ -52,6 +52,26 @@
 {% endmacro %}
 
 {% block body %}
+{# What the bank said the account held on the file's last day. `carry` is the signed statement, when nothing in it was saved. #}
+{% macro bankcard(carry="") %}
+{% if balance %}
+<section class="card bankcard" id="balance" aria-labelledby="balance-title">
+  <h2 class="sectionhead small" id="balance-title">What did the bank say you had?</h2>
+  <form method="post" action="/transactions/import/balance">
+    {% if carry %}<input type="hidden" name="staged" value="{{ carry }}">{% endif %}
+    <div class="bankrow">
+      <label class="field{% if balance.problem %} bad{% endif %}"><span>Balance after the last charge in this file, {{ balance.day }}</span>
+        <input class="control num" name="balance" value="{{ balance.typed }}" inputmode="decimal" autocomplete="off" placeholder="From your bank app" required{% if balance.problem %} aria-invalid="true" aria-describedby="balance-wrong" autofocus{% endif %}>
+        {% if balance.problem %}<small class="fielderr" id="balance-wrong" role="alert">{{ balance.problem }}</small>{% endif %}
+      </label>
+      <button class="btn primary" type="submit">Save balance</button>
+    </div>
+  </form>
+  <p class="caption">Home shows this number and moves it with every charge you import later.</p>
+</section>
+{% endif %}
+{% endmacro %}
+
 {% if read_only %}<p class="notice"><span class="icon" aria-hidden="true">lock</span> You are signed in as President: this page is read-only for you. You can read a statement to see how it would be sorted; nothing can be saved.</p>{% endif %}
 {{ statusbar(bar) }}
 {% if notice %}<p class="notice {{ notice[0] }}" role="alert">{{ notice[1] }}</p>{% endif %}
@@ -85,7 +105,8 @@
 {% elif state == "nothing" %}
   {% if caption %}<p class="caption filenote">{{ caption }}</p>{% endif %}
   {% for warning in warnings %}<p class="notice warn">{{ warning }}</p>{% endfor %}
-  <p class="notice warn" role="status">Every row in this file is already in the books. Nothing to do.</p>
+  <p class="notice good" role="status">Every row in this file is already in the books.</p>
+  {{ bankcard(sealed) }}
   {{ uploadform() }}
   {{ skipped(duplicates) }}
 
@@ -275,6 +296,7 @@
     {% if left %}<a class="btn" href="/transactions/review?view=uncategorized">{{ left }} waiting in Needs attention</a>{% endif %}
     <a class="btn" href="/transactions/import">Upload another statement</a>
   </p>
+  {{ bankcard() }}
   <h2 class="sectionhead small">AI check</h2>
   {% include "_aicheck.html" %}
 {% endif %}

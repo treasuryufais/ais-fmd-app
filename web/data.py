@@ -249,6 +249,13 @@ def shown_bookings(ids: set[int]) -> dict[int, tuple[int | None, str | None]]:
     return out
 
 
+def _still_open(suggestions: list) -> list:
+    """Minus the matches somebody turned down on Events > Charges, and charges filed there as needing no event."""
+    from ais_fmd.data import repositories as repo
+
+    return repo.open_suggestions(suggestions)
+
+
 def suggested_events(ids: set[int]) -> dict[int, int]:
     """
     The event the matcher suggests for each of these transactions, where it has one
@@ -259,7 +266,7 @@ def suggested_events(ids: set[int]) -> dict[int, int]:
     frame = snap.transactions[snap.transactions["transactionid"].astype(int).isin(ids)]
     return {
         int(s.transaction_id): int(s.event_id)
-        for s in events_domain.suggest_links(frame, snap.events, snap.links, snap.committees)
+        for s in _still_open(events_domain.suggest_links(frame, snap.events, snap.links, snap.committees))
     }
 
 
@@ -277,7 +284,7 @@ def _rows(frame: pd.DataFrame, snap: Snapshot) -> list[dict]:
     )
     suggested = {
         s.transaction_id: s
-        for s in events_domain.suggest_links(frame, snap.events, snap.links, snap.committees)
+        for s in _still_open(events_domain.suggest_links(frame, snap.events, snap.links, snap.committees))
     }
 
     rows = []

@@ -870,6 +870,15 @@ label.pick input:focus-visible + span { outline: 2px solid var(--ring); outline-
 .status .sub { display: block; font-size: 13px; color: var(--ink-soft); line-height: 1.35; overflow-wrap: anywhere; }
 .status .needs .sub { color: var(--attention-ink); font-weight: 700; }
 .uploadcard { margin-bottom: 16px; }
+/* What the bank said: one number, asked once a statement is in. */
+.bankcard { margin: 16px 0; }
+.bankcard .bankrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
+.bankcard .field { flex: 0 1 340px; min-width: 0; margin: 0; }
+.bankcard .control.num { text-align: right; font-variant-numeric: tabular-nums; }
+.bankcard .fielderr { display: block; margin-top: 4px; }
+.bankcard .caption { margin: 12px 0 0; }
+.bankcard .bankrow:has(.fielderr) { align-items: flex-start; }
+.bankcard .bankrow:has(.fielderr) .btn { margin-top: 26px; }
 .uploadform { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: end; }
 .uploadform small { grid-column: 1 / -1; color: var(--ink-soft); font-size: 13px; }
 .control.file { height: auto; padding: 8px 10px; }

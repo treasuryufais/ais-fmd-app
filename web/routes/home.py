@@ -186,7 +186,18 @@ def _overview(identity: Identity, bundle, semester: str, clock, prior: str | Non
     knows = identity.can(Role.TREASURER)
     held = treasury_view.buffer(term_id)["held"] if knows and term_id else {}
     cash_budgets = treasury_view.real_budgets(bundle.budgets) if knows else bundle.budgets
-    runway = pace.cash_runway(bundle.transactions, cash_budgets, bundle.terms, balances, clock, prior=prior)
+    runway = pace.cash_runway(
+        bundle.transactions, cash_budgets, bundle.terms, balances, clock, prior=prior,
+        expected=sponsorship_domain.still_expected(bundle.transactions, bundle.terms, semester),
+    )
+    # Once the term is over nothing more is assumed spent: the balance is today's, plus sponsor money still owed.
+    owed = f"{format_currency(runway.expected)} is still expected from sponsors. " if runway.expected else ""
+    if runway.finished:
+        outlook = f"{semester} is over, so no more spending is assumed. {owed}"
+        ahead = "Once sponsors pay" if runway.expected else f"{semester} final"
+    else:
+        outlook = f"{owed}Likely range at term end {format_currency(runway.end_low)} to {format_currency(runway.end_high)}. "
+        ahead = f"Projected {clock.end:%b %d}"
 
     budget_total = pace.budget_totals(bundle.budgets, bundle.terms).get(semester, 0.0)
     spent = pace.cumulative_by_day(bundle.transactions, bundle.terms, semester, measure="expenses", through_day=clock.day)
@@ -222,14 +233,14 @@ def _overview(identity: Identity, bundle, semester: str, clock, prior: str | Non
     hour = datetime.now(CAMPUS).hour
     return {
         "greeting": "morning" if hour < 12 else "afternoon" if hour < 18 else "evening",
-        "bank": _metric("In the bank", runway.today_balance),
-        "projected": _metric(f"Projected {clock.end:%b %d}", runway.end_mid, delta=runway.end_mid - pace.RESERVE_FLOOR),
+        # The balance is the bank's only once a statement balance has been recorded (Import asks for it).
+        "bank": _metric("In the bank" if runway.anchored else "In the books, not checked against the bank", runway.today_balance),
+        "projected": _metric(ahead, runway.end_mid, delta=runway.end_mid - pace.RESERVE_FLOOR),
         "runway": draw.draw(lambda t: charts.cash_runway(runway, clock, reserve=pace.RESERVE_FLOOR)),
         "runway_note": (
-            f"{runway.anchor}. Likely range at term end {format_currency(runway.end_low)} to "
-            f"{format_currency(runway.end_high)}; the delta above is against the "
+            f"{runway.anchor}. {outlook}The change shown above is against the "
             f"{format_currency(pace.RESERVE_FLOOR)} reserve."
-            + (" Budgets are counted in full, hidden buffer included." if held else "")
+            + (" Budgets are counted in full, hidden buffer included." if held and not runway.finished else "")
         ),
         "pace_status": status,
         "pace": draw.draw(lambda t: charts.spend_pace(spent, prior_spent, clock, budget=budget_total, prior_label=prior)),

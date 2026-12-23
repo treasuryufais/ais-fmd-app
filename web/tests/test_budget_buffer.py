@@ -250,7 +250,9 @@ def test_only_the_treasurer_and_president_are_told_on_home(visit, fresh_sample):
     data.forget()
     for person in ("treasurer", "president"):
         text = _text(_switch(visit, person).get("/").text)
-        assert "over, inside the buffer" in text and "hidden buffer included" in text, person
+        assert "over, inside the buffer" in text, person
+        # The cash projection counts the real budgets until the term is over; after that it counts no budget at all.
+        assert ("hidden buffer included" in text) != ("so no more spending is assumed" in text), person
     text = _text(_switch(visit, "member").get("/").text)
     assert "buffer" not in text.lower() and "· over budget" in text
     assert _switch(visit, "vp").get("/").status_code == 303, "a VP has no Home: they land on My Committee"

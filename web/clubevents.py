@@ -402,7 +402,8 @@ def term_view(book: Book, asked: Asked) -> dict:
     mine = rows["committee_id"].map(scope.is_mine).astype(bool) if len(rows) else pd.Series(dtype=bool)
     rows.loc[~mine, ["Spent", "Purchases", "Inferred", "InferredPurchases"]] = 0
 
-    suggestions = events_domain.suggest_links(book.money, book.events, book.links, book.committees)
+    # Minus the pairs somebody turned down on Charges, and charges filed there as needing no event.
+    suggestions = repo.open_suggestions(events_domain.suggest_links(book.money, book.events, book.links, book.committees))
     own_events = set(rows.loc[mine, "event_id"])
     term_suggestions = [s for s in suggestions if s.event_id in own_events]
     choices = [int(e) for e in rows.loc[mine].sort_values("day")["event_id"]]
@@ -527,7 +528,8 @@ def panel(book: Book, event_id: int) -> dict:
                guessed=f"{format_currency(guessed)} more is linked by the rules but not confirmed yet." if guessed else "")
 
     nearby = money_near(book, day)
-    suggested = [s for s in events_domain.suggest_links(nearby, book.events, links, book.committees) if s.event_id == event_id]
+    suggested = [s for s in repo.open_suggestions(events_domain.suggest_links(nearby, book.events, links, book.committees))
+                 if s.event_id == event_id]
     out["suggestions"] = []
     for s in sorted(suggested, key=lambda s: -s.score):
         charge = book.purchase(s.transaction_id)

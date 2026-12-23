@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import dataclasses
+import html
 import json
 import re
 from datetime import datetime
 
+import pandas as pd
 import plotly.graph_objects as go
 import pytest
 
@@ -67,6 +70,69 @@ def test_signed_in_through_the_gate_each_role_gets_what_the_sample_site_gives(si
     assert signed_in("treasurer").get("/").status_code == 200
     assert signed_in("vp").get("/").status_code == 303
     assert signed_in("vp").get("/home/detail").status_code == 403
+
+
+# --- The balance: the bank's, or only the books' ------------------------------------------
+
+
+def _tiles(page: str) -> list[str]:
+    return [html.unescape(label) for label in re.findall(r'<span class="metric-label">([^<]+)</span>', page)][:2]
+
+
+def _cash(visit, monkeypatch, **changed) -> str:
+    """Home's top card with the shared projection's answer altered as given."""
+    real = home.pace.cash_runway
+
+    def altered(*args, **kwargs):
+        return dataclasses.replace(real(*args, **kwargs), **changed)
+
+    monkeypatch.setattr(home.pace, "cash_runway", altered)
+    return visit("treasurer").get("/").text
+
+
+def test_the_balance_is_called_the_banks_only_once_a_statement_balance_ties_it(visit, monkeypatch):
+    tied = _cash(visit, monkeypatch, anchored=True)
+    assert _tiles(tied)[0] == "In the bank"
+    loose = _cash(visit, monkeypatch, anchored=False)
+    assert _tiles(loose)[0] == "In the books, not checked against the bank" and "In the bank<" not in loose
+
+
+def test_with_no_statement_balance_recorded_home_says_the_books_are_unchecked(visit, monkeypatch):
+    monkeypatch.setattr(home.repo, "load_statement_balances", lambda: pd.DataFrame())
+    page = visit("treasurer").get("/").text
+    assert _tiles(page)[0] == "In the books, not checked against the bank"
+    assert "Ledger running total; no statement balance recorded" in page
+
+
+def test_a_term_still_running_shows_a_range_and_any_sponsor_money_owed(visit, monkeypatch):
+    page = _cash(visit, monkeypatch, finished=False, expected=1500.0)
+    assert _tiles(page)[1].startswith("Projected ")
+    assert "$1,500.00 is still expected from sponsors. Likely range at term end" in page
+    assert "Likely range at term end" in _cash(visit, monkeypatch, finished=False, expected=0.0)
+    assert "still expected from sponsors" not in _cash(visit, monkeypatch, finished=False, expected=0.0)
+
+
+def test_a_finished_term_assumes_no_more_spending(visit, monkeypatch):
+    owed = _cash(visit, monkeypatch, finished=True, expected=1500.0)
+    assert _tiles(owed)[1] == "Once sponsors pay"
+    assert "is over, so no more spending is assumed. $1,500.00 is still expected from sponsors." in owed
+    assert "Likely range at term end" not in owed
+    settled = _cash(visit, monkeypatch, finished=True, expected=0.0)
+    assert _tiles(settled)[1].endswith(" final") and "still expected from sponsors" not in settled
+
+
+def test_what_sponsors_still_owe_is_handed_to_the_projection(visit, monkeypatch):
+    seen = {}
+    real = home.pace.cash_runway
+
+    def watched(*args, **kwargs):
+        seen.update(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(home.pace, "cash_runway", watched)
+    monkeypatch.setattr(home.sponsorship_domain, "still_expected", lambda transactions, terms, semester: 725.0)
+    assert visit("treasurer").get("/").status_code == 200
+    assert seen["expected"] == 725.0
 
 
 # --- Needs you ---------------------------------------------------------------------------

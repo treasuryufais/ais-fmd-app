@@ -7,6 +7,7 @@ Transactions > Import & review: a bank statement, from the file to the books.
   POST /transactions/import/ask        one metered Haiku run over the rows the rules left
   POST /transactions/import/save       write the new rows to the books
   GET  /transactions/import?saved=1    what was just saved, and its AI check
+  POST /transactions/import/balance    what the bank said the account held on the file's last day
 
 Nothing is kept on the server between these. The statement, once read, rides in
 the page as a signed field (web/upload.py) and every later request starts from
@@ -16,6 +17,11 @@ checked against what the page offers.
 Reading a file writes nothing, so the President may do it and see how the rules
 would sort it. Asking Haiku costs money and saving writes: both are the
 Treasurer's (and Admin's). A Member and a VP are refused by the hub's gate.
+
+After a save, and when a file held nothing new, the page asks what the bank said
+the account held on the file's last day. That one number and the file's own rows
+give the balance on its first day, so the period is recorded and checked exactly
+as Reconciliation records one, and Home's balance is the bank's.
 
 Saving goes through the shared insert: the rows and the file's marker commit
 together or not at all, the database's own unique index rejects a row that is
@@ -36,6 +42,7 @@ import render
 import upload
 from ais_fmd.auth import Identity
 from ais_fmd.data import repositories as repo
+from ais_fmd.domain import reconcile
 
 router = APIRouter()
 ROUTE = "/transactions/import"
@@ -71,18 +78,23 @@ def _start(request: Request, identity: Identity, *, problem: upload.Unreadable |
 
 
 def _staged(request: Request, identity: Identity, staged: dict, posted: dict[str, str], *,
-            notice: tuple[str, str] | None = None, code: int = 200):
+            notice: tuple[str, str] | None = None, code: int = 200, balance: tuple[str, str] | None = None):
     context = _common(identity) | upload.view(staged, posted) | {"notice": notice}
+    if not identity.can_write:
+        context["balance"] = None                # recording a balance writes: the President reads
+    elif balance is not None:
+        context["balance"] = upload.balance_card(staged.get("bank"), *balance)
     return render.page(request, "import.html", context, status=code)
 
 
-def _done(request: Request, identity: Identity, saved: dict):
+def _done(request: Request, identity: Identity, saved: dict, *, typed: str = "", problem: str = "", code: int = 200):
     data.backend()
     transactions = repo.load_transactions()
     context = _common(identity) | upload.done(saved, transactions) | {
         "state": "done", "message": saved.get("message", ""), "a": aicheck.view(transactions),
+        "balance": upload.balance_card(saved.get("bank"), typed, problem) if identity.can_write else None,
     }
-    return render.page(request, "import.html", context)
+    return render.page(request, "import.html", context, status=code)
 
 
 @router.get(ROUTE)
@@ -206,8 +218,55 @@ def save(request: Request, posted: dict[str, str] = Depends(_posted),
         f" {receipt.duplicates_skipped} rejected as duplicates by the database." if receipt.duplicates_skipped else ""
     )
     request.session[SAVED] = {
-        "by": identity.email, "file": staged["file"], "message": message, "inserted": receipt.inserted,
+        "by": identity.email, "file": staged["file"], "bank": staged.get("bank"), "message": message, "inserted": receipt.inserted,
         "duplicates": counts["duplicates"], "by_rules": counts["by_rules"], "by_haiku": counts["by_haiku"],
         "haiku_used": counts["haiku_used"], "left": counts["left"],
     }
     return RedirectResponse(ROUTE + "?saved=1", status_code=303)
+
+
+# --- What the bank said ------------------------------------------------------------------
+
+
+@router.post(ROUTE + "/balance")
+def balance(request: Request, posted: dict[str, str] = Depends(_posted),
+            _reader: Identity = Depends(_gate), identity: Identity = Depends(who.writer)):
+    """
+    The bank's balance on the last day of a file. Which file comes from the server's
+    own note of the statement just saved, or from the signed statement the page
+    carries when nothing in it was new; the account, the days and the total are
+    never taken from the form.
+    """
+    staged = _open(posted, identity) if posted.get("staged") else None
+    saved = request.session.get(SAVED)
+    if staged is None and not (isinstance(saved, dict) and saved.get("by") == identity.email):
+        raise who.Refused("There is no statement to record a balance for.", "Nothing was saved. Upload the file again.", status=409)
+    source = staged if staged is not None else saved
+    bank = upload.bank_of(source.get("bank"))
+    if bank is None:
+        raise who.Refused("That statement was read before balances were asked for.", "Nothing was saved. Upload the file again.", status=409)
+    typed = posted.get("balance", "")
+    amount = upload.balance_typed(typed)
+    if amount is None:
+        problem = "Enter the balance first." if not typed else "Enter the balance as dollars and cents, like 4,512.07."
+        if staged is not None:
+            data.backend()
+            return _staged(request, identity, staged, {}, code=422, balance=(typed[:40], problem))
+        return _done(request, identity, saved, typed=typed[:40], problem=problem, code=422)
+
+    data.backend()
+    opening = amount - bank["total"]
+    result = repo.record_statement_balance(
+        {"account": bank["account"], "period_start": bank["first"].isoformat(), "period_end": bank["last"].isoformat(),
+         "opening_balance": float(opening), "closing_balance": float(amount), "source_file": source["file"]},
+        identity.email,
+    )
+    if result.error:
+        raise who.Refused("The balance could not be saved.", f"Nothing was saved. {result.error}", status=502)
+    data.forget()
+    check = reconcile.reconcile_period(
+        repo.load_transactions(), account=bank["account"], period_start=bank["first"], period_end=bank["last"],
+        opening_balance=opening, closing_balance=amount,
+    )
+    render.flash(request, "good" if check.balanced else "warn", check.explain())
+    return RedirectResponse(ROUTE + ("" if staged is not None else "?saved=1"), status_code=303)

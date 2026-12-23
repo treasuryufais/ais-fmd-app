@@ -177,18 +177,18 @@
   </section>
 
   <section class="card termcard" id="goal" aria-labelledby="goal-title">
-    <div class="cardhead plain"><h2 id="goal-title">Sponsorship goal for {{ s.id }}</h2></div>
-    <p class="caption">How much sponsorship/donation money the org is aiming to raise this term. Set once here; Home (This term in detail) shows how collection is tracking against it, the same way it does for dues.</p>
+    <div class="cardhead plain"><h2 id="goal-title">Sponsorship expected in {{ s.id }}</h2></div>
+    <p class="caption">The full amount you expect from sponsors for the term: what has arrived plus what they still owe. Home adds the part that hasn't arrived to the projected balance, and takes it off as each sponsor pays, even after the term ends.</p>
     {{ oops("goal") }}
     {% if can_save %}<form method="post" action="/treasury/terms/goal"><input type="hidden" name="term" value="{{ s.id }}">{% endif %}
       <div class="termrow">
-        <label class="field{{ bad('goal', 'goal') }}"><span>Goal ($)</span>
-          <input class="control num" name="goal" value="{{ typed.goal if form == 'goal' else s.goal }}" placeholder="No goal" inputmode="decimal" autocomplete="off" {{ off }} {{ said('goal', 'goal') }}>
+        <label class="field{{ bad('goal', 'goal') }}"><span>Expected ($)</span>
+          <input class="control num" name="goal" value="{{ typed.goal if form == 'goal' else s.goal }}" placeholder="Not set" inputmode="decimal" autocomplete="off" {{ off }} {{ said('goal', 'goal') }}>
           {{ err('goal', 'goal') }}
-          <small>Leave empty for no goal. 0 is a goal of nothing.</small>
+          <small>Leave empty for not set. 0 means nothing is expected.</small>
         </label>
       </div>
-    {% if can_save %}<p class="formend"><button class="btn primary">Save goal</button></p></form>{% endif %}
+    {% if can_save %}<p class="formend"><button class="btn primary">Save expected amount</button></p></form>{% endif %}
   </section>
 
   <section class="card termcard" id="lock" aria-labelledby="lock-title">
@@ -204,7 +204,7 @@
 
   <section id="history" aria-labelledby="history-title">
     <h2 class="sectionhead" id="history-title">Sponsorship history</h2>
-    <p class="caption">Every term with its goal and how much actually came in, so a goal typo or an old target is easy to spot without switching terms one at a time on Home.</p>
+    <p class="caption">Every term with what was expected and how much actually came in, so a typo or an old figure is easy to spot without switching terms one at a time on Home.</p>
     <nav class="tabs small" aria-label="History view">
       <a href="/treasury/terms?term={{ s.id | urlencode }}#history" {% if history_view == "chart" %}aria-current="page"{% endif %}>Chart</a>
       <a href="/treasury/terms?term={{ s.id | urlencode }}&amp;history=table#history" {% if history_view == "table" %}aria-current="page"{% endif %}>Table</a>

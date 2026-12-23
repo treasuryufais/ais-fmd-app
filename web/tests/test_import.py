@@ -225,7 +225,7 @@ def test_a_file_whose_rows_are_all_in_the_books_has_nothing_to_do(visit, never_w
     answer = _send(visit("treasurer"), _csv(_stored(4)))
     assert answer.status_code == 200
     assert "0 new · 4 already in" in _bar(answer.text) and "Nothing to review" in _bar(answer.text)
-    assert "Every row in this file is already in the books. Nothing to do." in answer.text
+    assert "Every row in this file is already in the books." in answer.text
     assert 'action="/transactions/import/save"' not in answer.text and 'type="file"' in answer.text
 
 
@@ -503,7 +503,7 @@ def test_a_real_save_lands_in_the_books_once(visit, fresh_sample):
     assert again.status_code == 303 and _books() == (rows_before + 5, files_before + 1)
     assert f"Saved 0 transaction(s) from {FILE}. 5 rejected as duplicates by the database." in browser.get(PAGE + "?saved=1").text
     # And read again from the file, there is nothing new in it.
-    assert "Every row in this file is already in the books. Nothing to do." in _send(browser, export).text
+    assert "Every row in this file is already in the books." in _send(browser, export).text
 
 
 def test_the_saved_page_needs_a_save(visit, never_written):
@@ -662,3 +662,110 @@ def test_each_stored_statement_shows_how_far_it_has_got(fresh_sample, monkeypatc
 
     monkeypatch.setattr(repo, "load_spend_reviews", missing)
     assert upload.statements(repo.load_transactions())[0]["ai"]["text"] == "Not available yet"
+
+
+# --- What the bank said ------------------------------------------------------------------
+
+BALANCE = PAGE + "/balance"
+
+
+@pytest.fixture
+def balances_never_written(monkeypatch):
+    calls = []
+    monkeypatch.setattr(importer.repo, "record_statement_balance", lambda *a, **k: calls.append((a, k)))
+    return calls
+
+
+def _recorded() -> list[dict]:
+    data.forget()
+    frame = repo.load_statement_balances()
+    return [] if frame.empty else frame[frame["source_file"] == FILE].to_dict("records")
+
+
+def test_a_read_statement_knows_its_account_its_days_and_what_it_adds_up_to(never_written):
+    staged = upload.stage(FILE, _csv(NEW), TREASURER)
+    assert staged["bank"] == {"account": "Wells Fargo", "first": "2027-01-04", "last": "2027-01-08", "total": 58.15}
+    assert upload.bank_of(staged["bank"])["total"] == upload.Decimal("58.15")
+    for broken in (None, {}, staged["bank"] | {"account": "Somebody else's"}, staged["bank"] | {"first": "2027-02-01"},
+                   staged["bank"] | {"total": "lots"}):
+        assert upload.bank_of(broken) is None and upload.balance_card(broken) is None
+
+
+@pytest.mark.parametrize("typed, read", [("4,512.07", "4512.07"), ("$300", "300"), (" 0 ", "0"), ("-12.5", "-12.5")])
+def test_a_balance_is_read_as_dollars_and_cents(typed, read):
+    assert upload.balance_typed(typed) == upload.Decimal(read)
+
+
+@pytest.mark.parametrize("typed", ["", "lots", "12.345", "1e400", "NaN", "100000000"])
+def test_anything_else_is_not_a_balance(typed):
+    assert upload.balance_typed(typed) is None
+
+
+def test_after_a_save_the_bank_balance_ties_the_file_to_the_bank(visit, fresh_sample):
+    browser = visit("treasurer")
+    sealed = _sealed(_send(browser, _csv(NEW)).text)
+    assert browser.post(PAGE + "/save", data={"staged": sealed}).headers["location"] == PAGE + "?saved=1"
+    done = browser.get(PAGE + "?saved=1").text
+    assert "What did the bank say you had?" in done and "Balance after the last charge in this file, Fri Jan 8, 2027" in done
+    assert f'action="{BALANCE}"' in done and 'name="staged"' not in done.split('id="balance"')[1].split("</section>")[0]
+    assert _recorded() == []
+
+    # Whatever else the form carries, the account, the days and the total are the file's own.
+    answer = browser.post(BALANCE, data={"balance": "$4,512.07", "account": "Venmo", "first": "2020-01-01", "total": "0"})
+    assert answer.status_code == 303 and answer.headers["location"] == PAGE + "?saved=1"
+    [row] = _recorded()
+    assert (row["account"], str(row["period_start"])[:10], str(row["period_end"])[:10]) == ("Wells Fargo", "2027-01-04", "2027-01-08")
+    assert (float(row["closing_balance"]), float(row["opening_balance"])) == (4512.07, 4453.92)
+    assert "Wells Fargo" in browser.get(PAGE + "?saved=1").text, "what the check found is said on the page"
+
+    # Typed again, it corrects the same period: one row, not two.
+    assert browser.post(BALANCE, data={"balance": "4600"}).status_code == 303
+    [row] = _recorded()
+    assert float(row["closing_balance"]) == 4600.0
+
+
+def test_a_file_with_nothing_new_still_takes_the_balance(visit, fresh_sample):
+    browser = visit("treasurer")
+    export = _csv(_stored(3))
+    page = _send(browser, export).text
+    card = page.split('id="balance"')[1].split("</section>")[0]
+    assert "What did the bank say you had?" in card and 'name="staged"' in card
+    staged = upload.unseal(_sealed(page), TREASURER)
+    answer = browser.post(BALANCE, data={"staged": _sealed(page), "balance": "1000"})
+    assert answer.status_code == 303 and answer.headers["location"] == PAGE
+    [row] = _recorded()
+    assert float(row["closing_balance"]) == 1000.0
+    assert float(row["opening_balance"]) == pytest.approx(1000.0 - staged["bank"]["total"])
+    assert str(row["period_end"])[:10] == staged["bank"]["last"]
+
+
+@pytest.mark.parametrize("typed, said", [("", "Enter the balance first."), ("about 4k", "Enter the balance as dollars and cents")])
+def test_a_balance_that_is_not_an_amount_saves_nothing_and_comes_back(visit, never_written, balances_never_written, typed, said):
+    browser = visit("treasurer")
+    page = _send(browser, _csv(_stored(3))).text
+    answer = browser.post(BALANCE, data={"staged": _sealed(page), "balance": typed})
+    assert answer.status_code == 422 and said in answer.text and balances_never_written == []
+    assert f'name="balance" value="{typed}"' in answer.text and 'aria-invalid="true"' in answer.text
+
+
+def test_with_no_statement_there_is_no_balance_to_record(visit, never_written, balances_never_written):
+    browser = visit("treasurer")
+    assert browser.post(BALANCE, data={"balance": "100"}).status_code == 409
+    assert browser.post(BALANCE, data={"balance": "100", "staged": "not-signed-by-this-site"}).status_code == 422
+    theirs = upload.seal(upload.stage(FILE, _csv(NEW), "someone-else@example.test"))
+    assert browser.post(BALANCE, data={"balance": "100", "staged": theirs}).status_code == 422
+    older = upload.seal(_made([{}]))                 # staged before balances were asked for: no span to tie
+    assert browser.post(BALANCE, data={"balance": "100", "staged": older}).status_code == 409
+    assert balances_never_written == []
+
+
+@pytest.mark.parametrize("person", ["president", "vp", "member"])
+def test_only_a_writer_records_a_balance(visit, never_written, balances_never_written, person):
+    sealed = upload.seal(upload.stage(FILE, _csv(_stored(3)), "president@example.test"))
+    assert visit(person).post(BALANCE, data={"staged": sealed, "balance": "100"}).status_code == 403
+    assert balances_never_written == []
+
+
+def test_the_president_reads_a_file_and_is_not_asked_for_a_balance(visit, never_written):
+    page = _send(visit("president"), _csv(_stored(3))).text
+    assert "Every row in this file is already in the books." in page and "What did the bank say you had?" not in page
