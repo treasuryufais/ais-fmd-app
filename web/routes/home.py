@@ -237,6 +237,8 @@ def _overview(identity: Identity, bundle, semester: str, clock, prior: str | Non
         "bank": _metric("In the bank" if runway.anchored else "In the books, not checked against the bank", runway.today_balance),
         "projected": _metric(ahead, runway.end_mid, delta=runway.end_mid - pace.RESERVE_FLOOR),
         "runway": draw.draw(lambda t: charts.cash_runway(runway, clock, reserve=pace.RESERVE_FLOOR)),
+        "runway_alt": ("Bank balance from the start of term to its end. " if runway.finished else
+                       "Bank balance from the start of term to today, and the projected range through the end of term. "),
         "runway_note": (
             f"{runway.anchor}. {outlook}The change shown above is against the "
             f"{format_currency(pace.RESERVE_FLOOR)} reserve."

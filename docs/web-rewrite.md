@@ -320,6 +320,28 @@ Changed because of the check:
 Not covered by this check: FMD Staging (`web/.env` is not filled in), a real Google sign-in (waits for the
 host), dragging with a real mouse on the Events pages, and a screen reader.
 
+### Staging's later changes, brought over (2026-12-22)
+
+After the parity check, `staging` took five more PRs (#67, #69, #70, #73 and #71). `origin/staging` was merged
+into `web` and both suites run on the result: the shared tests passed, and the new site's passed except two on
+the Events calendar, whose "unsure" example (a pizza charge the night of a pizza GBM) the tightened matcher now
+rates a sure match. The tests use a weaker example now; the site was not at fault. What each PR means here:
+
+| On staging | On the new site |
+|---|---|
+| #67 Visual cleanup | Streamlit styling only. Nothing to bring: the new site has its own look (Glass) |
+| #69 Charges matched by the real purchase date; #70 and #73 tighter matching rules | Shared code (`ais_fmd/domain`), so the new site has them from the merge |
+| #70 "Not this event" and "No event needed" are remembered | Transactions' event ticks and the Events calendar's "Purchases that may belong to an event" now leave those out too (`repo.open_suggestions`). The Charges page's own review flow is the next PR |
+| #73 Home tied to the bank | Home's first figure reads "In the bank" only when a statement balance ties it, else "In the books, not checked against the bank". What sponsors still owe is added to the projection. Once the term is over no more spending is assumed, and the second figure is "{term} final" or "Once sponsors pay" |
+| #73 Import asks "What did the bank say you had?" | The same card after a save and on a file with nothing new, `POST /transactions/import/balance`. The file's account, days and total come from the signed statement or the server's note of the save, never the form. It records the period as Reconciliation does and says whether the books agree |
+| #73 Split charges are skipped on import | Shared code (`ais_fmd/domain/dedupe.py`), so it applies here as it is |
+| #73 "Sponsorship expected in a term" | Treasury > Terms uses the same words. The button says "Save expected amount" where Streamlit says "Save", because this page has four forms |
+| #73 "See the app as" a VP or the President | Its own PR after Charges |
+| #71 Storage for the hidden buffer | Already here: the new site's buffer was built on it |
+
+PR #74 (instant saves, one semester picker, a simpler Plan page) was still open into `staging` when this was
+written, so it is not part of this.
+
 ### Home: what differs from the Streamlit page
 
 - The two pickers live in the address (`/?semester=Spring+2026&scope=Membership#term-detail`), so a view can be

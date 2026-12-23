@@ -25,7 +25,7 @@
   <div class="homemain">
     <section class="card" aria-label="Cash runway">
       <div class="metricrow">{{ metric(o.bank) }}{{ metric(o.projected) }}</div>
-      {{ chart(o.runway, "Bank balance from the start of term to today, and the projected range through the end of term. " ~ o.runway_note) }}
+      {{ chart(o.runway, o.runway_alt ~ o.runway_note) }}
       <p class="caption small">{{ o.runway_note }}</p>
     </section>
 
