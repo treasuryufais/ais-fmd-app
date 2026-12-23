@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import timedelta
+from datetime import time, timedelta
 
 import pandas as pd
 import pytest
@@ -122,17 +122,95 @@ def test_picking_a_suggestion_saves_it_with_its_source_and_it_leaves_the_list(se
     use_db(seeded_db)
     app = run_as(OFFICER, MEMBERSHIP)
     semester = _semester(app)
-    # Change the headcount first: the saved cost is fixed + per head x people.
-    next(n for n in app.number_input if n.key.startswith("event_plan_people_")).set_value(60).run()
     _first(app, "event_plan_pick_").click().run()
     assert_clean(app, "after picking")
     saved = _saved(semester)
     assert len(saved) == 1
     row = saved.iloc[0]
     assert row["source"] == "suggested" and row["suggestion_key"] == f"{MEMBERSHIP}|{semester}|GBM|1"
-    assert row["expected_attendance"] == 60 and row["estimated_cost"] == pytest.approx(100 + 4 * 60)
+    assert row["expected_attendance"] == 50 and row["estimated_cost"] == pytest.approx(100 + 4 * 50)
     assert row["start_time"] == "18:30" and row["location"] == "Reitz Union"
     assert len(_cards(app)) == 2
+
+
+def test_the_plus_on_the_calendar_opens_the_suggestion_filled_in_and_saves_the_edits(seeded_db, use_db, fixed_recommender):
+    use_db(seeded_db)
+    app = run_as(OFFICER, MEMBERSHIP)
+    semester = _semester(app)
+    ref = f"{MEMBERSHIP}|{semester}|GBM|1"
+    app.session_state["event_plan_inject"] = _trigger(type="pick", id=f"s:{ref}")
+    app.run()
+    assert _saved(semester).empty, "opened to look at, not added yet"
+    prefix = _dialog_prefix(app)
+    assert app.text_input(key=prefix + "title").value == "GBM"
+    assert app.number_input(key=prefix + "rough").value == pytest.approx(300.0)
+    app.number_input(key=prefix + "rough").set_value(240.0)
+    _open_dialog(app, ("suggested", ref))
+    next(b for b in app.button if b.key == prefix + "save").click().run()
+    row = _saved(semester).iloc[0]
+    assert row["estimated_cost"] == pytest.approx(240.0) and row["suggestion_key"] == ref
+
+
+def test_suggestions_are_drawn_on_the_calendar_only_when_asked(seeded_db, use_db, fixed_recommender, monkeypatch):
+    from ais_fmd.ui import plan_calendar as cal
+
+    use_db(seeded_db)
+    drawn = []
+    monkeypatch.setattr(cal, "plan_calendar", lambda month, items, **kw: drawn.append(items))
+    app = run_as(OFFICER, MEMBERSHIP)
+    assert not [i for i in drawn[-1] if i.id.startswith("s:")]
+    app.toggle(key="event_plan_show_suggestions").set_value(True).run()
+    assert len([i for i in drawn[-1] if i.id.startswith("s:")]) == 3
+    key = next(i.key or i.id for i in drawn[-1] if i.id.startswith("s:"))
+    _pick_button(app, key[2:]).click().run()
+    became = next(i for i in drawn[-1] if i.id.startswith("p:"))
+    assert became.key == key, "the calendar can tell the ghost became this event"
+
+
+def test_a_club_event_opens_and_its_costs_make_one_plan_row(seeded_db, use_db, fixed_recommender, monkeypatch):
+    from ais_fmd.ui import plan_calendar as cal
+
+    use_db(seeded_db)
+    drawn = []
+    monkeypatch.setattr(cal, "plan_calendar", lambda month, items, **kw: drawn.append(items))
+    semester = _semester(run_as(OFFICER, MEMBERSHIP))
+    day = event_ideas.guess_window(semester)[0] + timedelta(days=9)
+    club = pd.DataFrame([{"event_id": 987654, "title": "Welcome Week Fair", "event_date": day.isoformat(),
+                          "committee_id": MEMBERSHIP, "start_time": "10:00", "end_time": None, "location": "Plaza",
+                          "attendance": None}])
+    monkeypatch.setattr(repo, "load_events", lambda: club)
+    app = run_as(OFFICER, MEMBERSHIP, event_plan_inject=_trigger(type="open", id="c:987654"))
+    prefix = _dialog_prefix(app)
+    assert app.text_input(key=prefix + "title").value == "Welcome Week Fair"
+    app.number_input(key=prefix + "rough").set_value(120.0)
+    _open_dialog(app, ("club", "987654"))
+    next(b for b in app.button if b.key == prefix + "save").click().run()
+    row = _saved(semester).iloc[0]
+    assert row["suggestion_key"] == "club:987654" and row["estimated_cost"] == pytest.approx(120.0)
+    welcome = [i for i in drawn[-1] if i.title == "Welcome Week Fair"]
+    assert [i.state for i in welcome] == [cal.PLANNED], "one chip, not the club's and the plan's"
+
+
+def test_line_items_add_up_and_come_back_when_the_event_is_opened_again(seeded_db, use_db, fixed_recommender):
+    use_db(seeded_db)
+    semester = _semester(run_as(OFFICER, MEMBERSHIP))
+    app = run_as(OFFICER, MEMBERSHIP, event_plan_open=("new", None))
+    prefix = _dialog_prefix(app)
+    for uid, (name, each, count) in enumerate([("Pizza", 15.0, 10), ("Room", 80.0, 1)], 1):
+        _open_dialog(app, ("new", None))
+        app.button(key=prefix + "add_item").click().run()
+        app.text_input(key=f"{prefix}name_{uid}").set_value(name)
+        app.number_input(key=f"{prefix}each_{uid}").set_value(each)
+        app.number_input(key=f"{prefix}count_{uid}").set_value(count)
+    app.text_input(key=prefix + "title").set_value("Bowling")
+    _open_dialog(app, ("new", None))
+    next(b for b in app.button if b.key == prefix + "save").click().run()
+    row = repo.load_planned_events((MEMBERSHIP,), semester).iloc[0]
+    assert row["estimated_cost"] == pytest.approx(230.0)
+    assert [i["name"] for i in row["cost_items"]] == ["Pizza", "Room"]
+    assert row["suggestion_key"] is None or pd.isna(row["suggestion_key"])
+    again = run_as(OFFICER, MEMBERSHIP, event_plan_open=("planned", str(int(row["planned_event_id"]))))
+    assert "Pizza" in [t.value for t in again.text_input]
 
 
 def test_dismissing_sticks_across_sessions_and_can_be_restored(seeded_db, use_db, fixed_recommender):
@@ -149,21 +227,17 @@ def test_dismissing_sticks_across_sessions_and_can_be_restored(seeded_db, use_db
     assert SqliteBackend().fetch_event_plan_settings(MEMBERSHIP, semester)["dismissed_keys"] == []
 
 
-def test_the_budget_bar_adds_up_and_follows_a_suggestions_headcount(seeded_db, use_db, fixed_recommender):
+def test_the_top_says_budget_spent_planned_and_left(seeded_db, use_db, fixed_recommender):
     use_db(seeded_db)
     app = run_as(OFFICER, MEMBERSHIP)
     semester = _semester(app)
     app.number_input(key=f"event_plan_assumed_{MEMBERSHIP}_{semester}").set_value(1000.0).run()
-    text = _caption(app).replace("\\", "")
-    # Target 80% of $1,000 = $800: GBM $300 and Social $200 fit, the $2,500 Formal does not.
-    assert "Budget $1,000, assumed" in text and "Target 80% = $800" in text
-    assert "Suggestions that fit $500" in text and "Still to plan $300" in text
-    bar = next(m for m in app.markdown if 'role="img"' in str(m.value))
-    html = str(bar.value)
-    assert "Keep free &#36;200" in html and "Target 80%" in html and "assumed" in html
-    assert not any(m.label == "Budget" for m in app.metric), "the six-metric row is one caption now"
-    next(n for n in app.number_input if n.key.startswith("event_plan_people_")).set_value(100).run()
-    assert "Suggestions that fit $700" in _caption(app).replace("\\", "")
+    _first(app, "event_plan_pick_").click().run()   # the $300 GBM
+    html = next(str(m.value) for m in app.markdown if "ais-plan-figs" in str(m.value)).replace("&#36;", "$")
+    assert "Of a $1,000 budget: $0 spent, $300 planned, $700 left." in html
+    assert "Budget (assumed)" in html
+    # Plans stop at 80%, so $500 of the $700 can still be planned.
+    assert any("about $500 more" in str(m.value).replace("&#36;", "$") for m in app.markdown)
 
 
 def test_the_share_slider_is_saved(seeded_db, use_db, fixed_recommender):
@@ -214,48 +288,43 @@ def test_dropping_outside_the_semester_is_refused(seeded_db, use_db, fixed_recom
     assert str(_saved(semester).iloc[0]["event_date"]) == str(row["event_date"])
 
 
-def test_the_editor_dialog_saves_every_field_and_delete_asks_first(seeded_db, use_db, fixed_recommender):
+def test_the_editor_saves_every_field_and_a_delete_can_be_undone(seeded_db, use_db, fixed_recommender):
     use_db(seeded_db)
     app = run_as(OFFICER, MEMBERSHIP)
     semester = _semester(app)
     _first(app, "event_plan_pick_").click().run()
-    planned_id = str(int(_saved(semester).iloc[0]["planned_event_id"]))
-    target = ("planned", planned_id)
+    target = ("planned", str(int(_saved(semester).iloc[0]["planned_event_id"])))
     app = _open_dialog(app, target).run()
     assert_clean(app, "dialog open")
     prefix = _dialog_prefix(app)
     app.text_input(key=prefix + "title").set_value("Kickoff GBM")
-    app.text_input(key=prefix + "start").set_value("19:00")
-    app.number_input(key=prefix + "fixed").set_value(50.0)
+    app.time_input(key=prefix + "start").set_value(time(19, 0))
     app.number_input(key=prefix + "people").set_value(10)
-    app.number_input(key=prefix + "head").set_value(2.0)
+    app.number_input(key=prefix + "rough").set_value(70.0)
     _open_dialog(app, target)
     next(b for b in app.button if b.key == prefix + "save").click().run()
     row = _saved(semester).iloc[0]
-    assert row["title"] == "Kickoff GBM" and row["start_time"] == "19:00"
+    assert row["title"] == "Kickoff GBM" and row["start_time"] == "19:00" and row["expected_attendance"] == 10
     assert row["estimated_cost"] == pytest.approx(70.0) and row["source"] == "suggested"
 
     app = _open_dialog(app, target).run()
     _open_dialog(app, target)
     next(b for b in app.button if b.key == prefix + "delete").click().run()
-    assert len(_saved(semester)) == 1, "asked first, nothing deleted yet"
-    app = _open_dialog(app, target).run()  # a real dialog redraws itself; a test run has to ask again
-    assert any("Delete Kickoff GBM?" in str(w.value) for w in app.warning)
-    _open_dialog(app, target)
-    next(b for b in app.button if b.key == prefix + "yes").click().run()
     assert _saved(semester).empty
+    app.button(key="event_plan_undo_btn").click().run()
+    back = _saved(semester)
+    assert list(back["title"]) == ["Kickoff GBM"] and back.iloc[0]["estimated_cost"] == pytest.approx(70.0)
 
 
-def test_a_bad_time_is_refused_and_nothing_is_saved(seeded_db, use_db, fixed_recommender):
+def test_basketball_home_games_are_listed_and_start_an_event(seeded_db, use_db, fixed_recommender):
     use_db(seeded_db)
-    semester = _semester(run_as(OFFICER, MEMBERSHIP))
-    app = run_as(OFFICER, MEMBERSHIP, event_plan_open=("new", None))
+    app = run_as(OFFICER, MEMBERSHIP, event_plan_semester="Spring 2027")
+    game = next(b for b in app.button if b.key == "event_plan_game_2027-02-06")
+    assert "No. 2 Texas" in game.label
+    game.click().run()
     prefix = _dialog_prefix(app)
-    app.text_input(key=prefix + "title").set_value("Bowling")
-    app.text_input(key=prefix + "start").set_value("7pm")
-    _open_dialog(app, ("new", None))
-    next(b for b in app.button if b.key == prefix + "save").click().run()
-    assert _saved(semester).empty and any("18:30" in str(w.value) for w in app.warning)
+    assert app.text_input(key=prefix + "title").value == "Basketball vs Texas"
+    assert app.date_input(key=prefix + "day").value.isoformat() == "2027-02-06"
 
 
 def test_clicking_an_empty_day_adds_a_manual_event(seeded_db, use_db, fixed_recommender):
@@ -279,10 +348,9 @@ def test_add_all_that_fit_adds_only_what_fits_the_budget(seeded_db, use_db, fixe
     semester = _semester(app)
     app.number_input(key=f"event_plan_assumed_{MEMBERSHIP}_{semester}").set_value(1000.0).run()
     _button(app, "Add all that fit").click().run()
-    assert _saved(semester).empty, "asks once before adding"
-    assert any(r"Adds 2 events, \$500." in str(w.value) for w in app.warning)
-    _button(app, "Yes, add them").click().run()
     assert sorted(_saved(semester)["title"]) == ["GBM", "Social"]
+    app.button(key="event_plan_undo_btn").click().run()
+    assert _saved(semester).empty, "one click takes them all back"
 
 
 def test_a_vp_plans_only_their_own_committee(seeded_db, use_db, fixed_recommender):

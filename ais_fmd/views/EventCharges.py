@@ -512,7 +512,7 @@ def _panel(charge_id: int) -> None:
     charge, the best match with yes / no, then one row of other answers.
     Answering moves straight on to the next charge without closing.
     """
-    if CTX.version != repo.data_version():
+    if CTX.version != repo.view_version():
         _refresh()   # something was saved since the page drew; the map behind redraws when the dialog closes
     if st.session_state.get(FINISHED_KEY):
         _finished()
@@ -625,7 +625,7 @@ def _event_panel(event_id: int) -> None:
     One event: what it has cost so far, and the open charges that could belong
     to it, best first. Tick, save, go to the next event, all without closing.
     """
-    if CTX.version != repo.data_version():
+    if CTX.version != repo.view_version():
         _refresh()
     event_id = st.session_state.get(EVENT_KEY, event_id)
     if event_id not in CTX.event_lookup.index:
@@ -766,7 +766,7 @@ def _refresh() -> None:
         money = money[pd.to_numeric(money["budget_category"], errors="coerce").isin(my_ids)]
     event_frame = all_events.copy()
     event_frame["_day"] = pd.to_datetime(event_frame["event_date"], errors="coerce").dt.date
-    CTX.version = repo.data_version()
+    CTX.version = repo.view_version()
     CTX.all_events, CTX.event_frame, CTX.event_lookup = all_events, event_frame, event_frame.set_index("event_id")
     CTX.links, CTX.money, CTX.committees, CTX.rejections = links, money, committees, rejections
     if getattr(CTX, "span", None) is not None:

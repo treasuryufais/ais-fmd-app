@@ -86,7 +86,7 @@ def _decide(app, flag_id, verdict, *, destination=None, reply=None):
         app.selectbox(key=f"flag_dest_{flag_id}").select(destination).run()
     if reply:
         app.text_input(key=f"flag_reply_{flag_id}").input(reply).run()
-    app.button(key=f"flag_apply_{flag_id}").click().run()
+    app.button(key="flags_apply").click().run()
     return app
 
 
@@ -163,9 +163,9 @@ def test_nothing_can_be_applied_until_a_verdict_and_a_destination_are_chosen(see
     before = snapshot(backend, charge)
 
     app = run_as(VIEWS / "ReviewQueue.py", auth.Role.TREASURER)
-    assert app.button(key=f"flag_apply_{flag_id}").proto.disabled  # no verdict yet
+    assert app.button(key="flags_apply").proto.disabled  # no verdict yet
     app.radio(key=f"flag_verdict_{flag_id}").set_value(VERDICT_MOVE).run()
-    assert app.button(key=f"flag_apply_{flag_id}").proto.disabled  # a move needs a destination
+    assert app.button(key="flags_apply").proto.disabled  # a move needs a destination
     assert snapshot(backend, charge) == before
 
 
@@ -211,3 +211,37 @@ def test_a_closed_term_refuses_the_move_and_leaves_the_flag_open(seeded_db, use_
     assert any("closed" in block.value and "Reopen the term" in block.value for block in app.error)
     assert snapshot(backend, charge) == before
     assert backend.fetch_flags().iloc[0]["status"] == "open"
+
+
+def test_several_flags_are_decided_first_then_applied_with_one_button(seeded_db, use_db):
+    use_db(seeded_db)
+    backend = SqliteBackend()
+    kept, keep_id = _flagged(backend, 7)
+    moved, move_id = _flagged(backend, 9)
+    app = run_as(VIEWS / "ReviewQueue.py", auth.Role.TREASURER)
+    app.radio(key=f"flag_verdict_{keep_id}").set_value(VERDICT_KEEP).run()
+    app.radio(key=f"flag_verdict_{move_id}").set_value(VERDICT_MOVE).run()
+    app.selectbox(key=f"flag_dest_{move_id}").select("7 - Consulting").run()
+    assert set(backend.fetch_flags()["status"]) == {"open"}   # nothing is saved by choosing
+    assert app.button(key="flags_apply").label == "Apply 2 decisions"
+    app.button(key="flags_apply").click().run()
+    assert_clean(app, "applying two decisions at once")
+    status = backend.fetch_flags().set_index("flag_id")["status"]
+    assert (status[keep_id], status[move_id]) == ("dismissed", "resolved")
+    assert snapshot(backend, kept)["budget_category"] == 7
+    assert snapshot(backend, moved)["budget_category"] == 7
+
+
+def test_one_click_answers_the_rest_without_touching_what_was_chosen(seeded_db, use_db):
+    use_db(seeded_db)
+    backend = SqliteBackend()
+    _, first = _flagged(backend, 7)
+    _, second = _flagged(backend, 9)
+    app = run_as(VIEWS / "ReviewQueue.py", auth.Role.TREASURER)
+    app.radio(key=f"flag_verdict_{first}").set_value(VERDICT_FIXED).run()
+    app.button(key="choose_rest_flags").click().run()
+    assert app.radio(key=f"flag_verdict_{first}").value == VERDICT_FIXED
+    assert app.radio(key=f"flag_verdict_{second}").value == VERDICT_KEEP
+    app.button(key="flags_clear").click().run()
+    assert app.radio(key=f"flag_verdict_{second}").value is None
+    assert set(backend.fetch_flags()["status"]) == {"open"}

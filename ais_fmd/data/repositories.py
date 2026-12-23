@@ -12,11 +12,16 @@ resident at the same time.
 Here there is exactly one cached read per table, keyed on a process-global
 version counter. A write bumps the counter, which invalidates precisely the data
 that changed for everyone, without nuking unrelated caches.
+
+Since 2026-12-23 the everyday saves (confirm a charge, close a flag, plan an
+event) don't bump it: they are shown at once over the cached tables and written
+in the background (data/outbox.py), so one click no longer re-reads everything.
 """
 
 from __future__ import annotations
 
 import functools
+import time
 from dataclasses import dataclass
 
 import pandas as pd
@@ -24,6 +29,8 @@ import streamlit as st
 
 from .. import auth
 from ..config.categories import current_booking
+from ..domain import plan_costs
+from . import outbox, predict
 from .backend import Backend, TransactionChange, UpdateResult, UploadReceipt, get_backend
 from .fold import fold_budgets, fold_transactions, retired_budgets_to_clear
 
@@ -41,6 +48,14 @@ def data_version() -> int:
 def invalidate() -> None:
     """Called after every write. Granular by design -- no global cache clear."""
     _version_holder()["value"] += 1
+
+
+def view_version() -> tuple[int, int]:
+    """
+    Changes whenever the tables a page would read change: a write that was
+    waited for (`data_version`), or a background save shown early or taken back.
+    """
+    return data_version(), outbox.changes()
 
 
 @st.cache_resource(show_spinner=False)
@@ -75,9 +90,9 @@ def _budgets(version: int) -> pd.DataFrame:
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def _transactions(version: int) -> pd.DataFrame:
+def _transactions(version: int) -> tuple[float, pd.DataFrame]:
     # Retired lines read as their committee until migration 017 runs (data/fold.py).
-    return fold_transactions(backend().fetch_transactions())
+    return time.time(), fold_transactions(backend().fetch_transactions())
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -125,7 +140,8 @@ def load_budgets() -> pd.DataFrame:
 
 
 def load_transactions() -> pd.DataFrame:
-    return _transactions(data_version())
+    read_at, frame = _transactions(data_version())
+    return outbox.apply("transactions", frame, read_at)
 
 
 def load_uploaded_files() -> pd.DataFrame:
@@ -210,17 +226,45 @@ def _receipt_refusal() -> tuple[int | None, UpdateResult]:
     return None, UpdateResult(error=READ_ONLY_MESSAGE)
 
 
-def _blocked_when_read_only(refusal):
+def _blocked_when_read_only(refusal, *, in_background: bool = False):
     def decorate(write):
         @functools.wraps(write)
         def guarded(*args, **kwargs):
             if _is_read_only():
                 return refusal()
+            if not in_background:
+                outbox.drain()   # queued saves land first, so this one builds on them
             return write(*args, **kwargs)
 
         return guarded
 
     return decorate
+
+
+def _save(label: str, run, patches: dict, *, count: int = 1) -> UpdateResult:
+    """
+    Show the change now and write it in the background (data/outbox.py), or
+    write it here and wait when there is no running app. `run` must not touch
+    the session: it is called from another thread. A failed save re-reads every
+    table, because part of it may have landed.
+    """
+    if not outbox.enabled():
+        result = run()
+        if result.updated:
+            invalidate()
+        return result
+    holder = _version_holder()
+
+    def settled(op: outbox.Op) -> None:
+        if op.state == outbox.FAILED:
+            holder["value"] += 1
+
+    outbox.submit(label, run, patches, settled)
+    return UpdateResult(updated=count)
+
+
+def _charges(count: int) -> str:
+    return "1 charge" if count == 1 else f"{count} charges"
 
 
 @_blocked_when_read_only(_upload_refusal)
@@ -248,13 +292,12 @@ def _current_change(change: TransactionChange) -> TransactionChange:
     return TransactionChange(change.transaction_id, purpose=purpose, budget_category=committee_id)
 
 
-@_blocked_when_read_only(_update_refusal)
+@_blocked_when_read_only(_update_refusal, in_background=True)
 def update_transactions(changes: list[TransactionChange], actor: str) -> UpdateResult:
     changes = [_current_change(c) for c in changes]
-    result = backend().update_transactions(changes, actor)
-    if result.updated:
-        invalidate()
-    return result
+    store = backend()
+    return _save(f"categorizing {_charges(len(changes))}", lambda: store.update_transactions(changes, actor),
+                 {"transactions": predict.bookings(changes)}, count=len(changes))
 
 
 @_blocked_when_read_only(_update_refusal)
@@ -414,12 +457,11 @@ def load_labeled_examples() -> pd.DataFrame:
     return _labeled_examples(data_version())
 
 
-@_blocked_when_read_only(_update_refusal)
+@_blocked_when_read_only(_update_refusal, in_background=True)
 def record_labels(examples: list[dict], actor: str) -> UpdateResult:
-    result = backend().insert_labeled_examples(examples, actor)
-    if result.updated:
-        invalidate()
-    return result
+    store = backend()
+    return _save("saving the training log", lambda: store.insert_labeled_examples(examples, actor), {},
+                 count=len(examples))
 
 
 # --- Cached derived computations ---------------------------------------------
@@ -453,7 +495,7 @@ def record_labels(examples: list[dict], actor: str) -> UpdateResult:
 # the domain function directly and accept the cost; nothing does today.
 
 @st.cache_data(ttl=300, show_spinner=False)
-def _cached_alerts(version: int, semester: str | None):
+def _cached_alerts(version: tuple[int, int], semester: str | None):
     from ..domain import alerts as alerts_domain
 
     bundle = load_bundle()
@@ -467,7 +509,7 @@ def _cached_alerts(version: int, semester: str | None):
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def _cached_quality(version: int):
+def _cached_quality(version: tuple[int, int]):
     from ..domain import quality
 
     bundle = load_bundle()
@@ -475,7 +517,7 @@ def _cached_quality(version: int):
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def _cached_reconciliation(version: int):
+def _cached_reconciliation(version: tuple[int, int]):
     from ..domain import reconcile
 
     return reconcile.reconcile_all(load_transactions(), load_statement_balances())
@@ -483,24 +525,24 @@ def _cached_reconciliation(version: int):
 
 def evaluate_alerts(semester: str | None = None):
     """`domain.alerts.evaluate` over the current data, memoized until the next write."""
-    return _cached_alerts(data_version(), semester)
+    return _cached_alerts(view_version(), semester)
 
 
 def run_quality_checks():
     """`domain.quality.run_all_checks` over the current data, memoized until the next write."""
-    return _cached_quality(data_version())
+    return _cached_quality(view_version())
 
 
 def reconcile_all():
     """`domain.reconcile.reconcile_all` over the current data, memoized until the next write."""
-    return _cached_reconciliation(data_version())
+    return _cached_reconciliation(view_version())
 
 
 # --- "This isn't ours" flags --------------------------------------------------
 
 @st.cache_data(ttl=60, show_spinner=False)
-def _flags(version: int, committee_ids: tuple[int, ...] | None) -> pd.DataFrame:
-    return backend().fetch_flags(committee_ids)
+def _flags(version: int, committee_ids: tuple[int, ...] | None) -> tuple[float, pd.DataFrame]:
+    return time.time(), backend().fetch_flags(committee_ids)
 
 
 def load_flags(committee_ids: tuple[int, ...] | None = None) -> pd.DataFrame:
@@ -512,7 +554,8 @@ def load_flags(committee_ids: tuple[int, ...] | None = None) -> pd.DataFrame:
     created yet); callers check before drawing the feature rather than assuming.
     """
     scope = None if committee_ids is None else tuple(int(i) for i in committee_ids)
-    return _flags(data_version(), scope)
+    read_at, frame = _flags(data_version(), scope)
+    return outbox.apply("flags", frame, read_at, scope)
 
 
 @st.cache_data(ttl=60, show_spinner=False)
@@ -539,23 +582,26 @@ def create_flag(
     return result
 
 
-@_blocked_when_read_only(_update_refusal)
+@_blocked_when_read_only(_update_refusal, in_background=True)
 def resolve_flag(flag_id: int, status: str, actor: str, note: str = "") -> UpdateResult:
-    result = backend().resolve_flag(flag_id, status, actor, note)
-    if result.updated:
-        invalidate()
-    return result
+    store = backend()
+    return _save("closing a flag", lambda: store.resolve_flag(flag_id, status, actor, note),
+                 {"flags": predict.flag_closed(flag_id, status, actor, note)})
 
 
-@_blocked_when_read_only(_update_refusal)
+@_blocked_when_read_only(_update_refusal, in_background=True)
 def move_flagged_charge(
     flag_id: int, new_committee_id: int, actor: str, note: str = ""
 ) -> UpdateResult:
     """The treasurer's "not theirs" verdict: move the charge and close the flag."""
-    result = backend().move_flagged_charge(flag_id, new_committee_id, actor, note)
-    if result.updated:
-        invalidate()  # every committee's totals changed, not just the flag list
-    return result
+    flags = load_flags()
+    match = flags[flags["flag_id"].astype(int) == int(flag_id)] if not flags.empty else flags
+    patches = {"flags": predict.flag_closed(flag_id, "resolved", actor, note)}
+    if not match.empty:
+        patches["transactions"] = predict.booked_to(int(match.iloc[0]["transaction_id"]), new_committee_id)
+    store = backend()
+    return _save("moving a flagged charge",
+                 lambda: store.move_flagged_charge(flag_id, new_committee_id, actor, note), patches)
 
 
 # --- Model runs and spend reviews ---------------------------------------------
@@ -564,7 +610,8 @@ def move_flagged_charge(
 
 def load_spend_reviews() -> pd.DataFrame:
     """Raises if the table does not exist yet (migration 013); callers check."""
-    return backend().fetch_spend_reviews()
+    read_at = time.time()
+    return outbox.apply("spend_reviews", backend().fetch_spend_reviews(), read_at)
 
 
 def model_month_summary() -> tuple[float, float, int]:
@@ -598,12 +645,11 @@ def run_categorizer(actor: str, records: list[dict], dues=None):
     return model_runs.run_categorizer(backend(), actor, records, dues=dues)
 
 
-@_blocked_when_read_only(_update_refusal)
+@_blocked_when_read_only(_update_refusal, in_background=True)
 def resolve_spend_review(review_id: int, status: str, actor: str, note: str = "") -> UpdateResult:
-    result = backend().resolve_spend_review(review_id, status, actor, note)
-    if result.updated:
-        invalidate()
-    return result
+    store = backend()
+    return _save("closing a review", lambda: store.resolve_spend_review(review_id, status, actor, note),
+                 {"spend_reviews": predict.review_closed(review_id, status, actor, note)})
 
 
 # --- Roster and access list ---------------------------------------------------
@@ -631,8 +677,8 @@ def _events(version: int, term_id: str | None) -> pd.DataFrame:
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def _event_links(version: int) -> pd.DataFrame:
-    return backend().fetch_event_links()
+def _event_links(version: int) -> tuple[float, pd.DataFrame]:
+    return time.time(), backend().fetch_event_links()
 
 
 def load_events(term_id: str | None = None) -> pd.DataFrame:
@@ -640,7 +686,8 @@ def load_events(term_id: str | None = None) -> pd.DataFrame:
 
 
 def load_event_links() -> pd.DataFrame:
-    return _event_links(data_version())
+    read_at, frame = _event_links(data_version())
+    return outbox.apply("event_links", frame, read_at)
 
 
 @_blocked_when_read_only(_update_refusal)
@@ -659,34 +706,35 @@ def set_event_attendance(event_id: int, attendance: int | None, source: str, act
     return result
 
 
-@_blocked_when_read_only(_update_refusal)
+@_blocked_when_read_only(_update_refusal, in_background=True)
 def link_transactions_to_events(
     pairs: list[tuple[int, int]], actor: str, allowed_committee_ids: tuple[int, ...] | None = None
 ) -> UpdateResult:
     """Link as confirmed. None = treasurer; a VP passes their budget lines, checked by the backend."""
     scope = None if allowed_committee_ids is None else tuple(int(i) for i in allowed_committee_ids)
-    result = backend().link_transactions_to_events(pairs, actor, scope)
-    if result.updated:
-        invalidate()
-    return result
+    store = backend()
+    return _save(
+        f"linking {_charges(len(pairs))}", lambda: store.link_transactions_to_events(pairs, actor, scope),
+        {"event_links": predict.links_set(pairs, actor),
+         "link_rejections": predict.rejections_cleared([t for t, _ in pairs], 0)}, count=len(pairs))
 
 
-@_blocked_when_read_only(_update_refusal)
+@_blocked_when_read_only(_update_refusal, in_background=True)
 def unlink_transaction_from_event(transaction_id: int, actor: str, reason: str = "") -> UpdateResult:
-    result = backend().unlink_transaction_from_event(transaction_id, actor, reason)
-    if result.updated:
-        invalidate()
-    return result
+    store = backend()
+    return _save("unlinking a charge", lambda: store.unlink_transaction_from_event(transaction_id, actor, reason),
+                 {"event_links": predict.links_removed([transaction_id])})
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def _link_rejections(version: int) -> pd.DataFrame:
-    return backend().load_link_rejections()
+def _link_rejections(version: int) -> tuple[float, pd.DataFrame]:
+    return time.time(), backend().load_link_rejections()
 
 
 def load_link_rejections() -> pd.DataFrame:
     """Active (not cleared) VP rejections of a charge-to-event link."""
-    return _link_rejections(data_version())
+    read_at, frame = _link_rejections(data_version())
+    return outbox.apply("link_rejections", frame, read_at)
 
 
 def open_suggestions(suggestions: list) -> list:
@@ -699,26 +747,28 @@ def open_suggestions(suggestions: list) -> list:
         return suggestions
 
 
-@_blocked_when_read_only(_update_refusal)
+@_blocked_when_read_only(_update_refusal, in_background=True)
 def reject_event_match(
     transaction_id: int, event_id: int, actor: str,
     allowed_committee_ids: tuple[int, ...] | None = None, reason: str = "",
 ) -> UpdateResult:
     """This charge isn't for that event (event_id 0: for no event at all, with a label and note in `reason`)."""
-    result = backend().reject_event_match(transaction_id, event_id, actor, allowed_committee_ids, reason)
-    if result.updated:
-        invalidate()
-    return result
+    store = backend()
+    return _save(
+        "saving a charge as needing no event" if int(event_id) == 0 else "turning down a match",
+        lambda: store.reject_event_match(transaction_id, event_id, actor, allowed_committee_ids, reason),
+        {"event_links": predict.links_removed([transaction_id], None if int(event_id) == 0 else event_id),
+         "link_rejections": predict.rejection_added(transaction_id, event_id, actor, reason)})
 
 
-@_blocked_when_read_only(_update_refusal)
+@_blocked_when_read_only(_update_refusal, in_background=True)
 def clear_event_rejection(
     transaction_id: int, event_id: int, actor: str, allowed_committee_ids: tuple[int, ...] | None = None,
 ) -> UpdateResult:
-    result = backend().clear_event_rejection(transaction_id, event_id, actor, allowed_committee_ids)
-    if result.updated:
-        invalidate()
-    return result
+    store = backend()
+    return _save("putting a charge back in review",
+                 lambda: store.clear_event_rejection(transaction_id, event_id, actor, allowed_committee_ids),
+                 {"link_rejections": predict.rejections_cleared([transaction_id], event_id)})
 
 
 def load_link_history(transaction_id: int) -> pd.DataFrame:
@@ -726,16 +776,24 @@ def load_link_history(transaction_id: int) -> pd.DataFrame:
     return backend().load_link_history(int(transaction_id))
 
 
-@_blocked_when_read_only(_update_refusal)
+@_blocked_when_read_only(_update_refusal, in_background=True)
 def resolve_event_dispute(
     flag_id: int, verdict: str, actor: str, *, event_id: int | None = None, note: str = ""
 ) -> UpdateResult:
     """Treasurer's verdict on a disputed link: 'restore', 'relink' (to event_id) or 'leave'."""
-    result = backend().resolve_event_dispute(flag_id, verdict, actor, event_id=event_id, note=note)
-    if result.updated:
-        invalidate()
-    return result
-
+    flags = load_flags()
+    match = flags[flags["flag_id"].astype(int) == int(flag_id)] if not flags.empty else flags
+    patches = {"flags": predict.flag_closed(flag_id, "resolved", actor, note)}
+    if not match.empty:
+        charge, old = int(match.iloc[0]["transaction_id"]), match.iloc[0].get("event_id")
+        target = old if verdict == "restore" else event_id if verdict == "relink" else None
+        if target is not None and not pd.isna(target):
+            patches["event_links"] = predict.links_set([(charge, int(target))], actor)
+            if verdict == "restore":
+                patches["link_rejections"] = predict.rejections_cleared([charge], int(target))
+    store = backend()
+    return _save("answering a disputed charge",
+                 lambda: store.resolve_event_dispute(flag_id, verdict, actor, event_id=event_id, note=note), patches)
 
 
 @_blocked_when_read_only(_update_refusal)
@@ -747,15 +805,15 @@ def record_inferred_links(links: list[dict], actor: str) -> UpdateResult:
     return result
 
 
-@_blocked_when_read_only(_update_refusal)
+@_blocked_when_read_only(_update_refusal, in_background=True)
 def confirm_event_links(
     transaction_ids: list[int], allowed_committee_ids: tuple[int, ...] | None, actor: str
 ) -> UpdateResult:
     """Mark links confirmed. None = treasurer (any charge); a VP passes their budget lines."""
-    result = backend().confirm_event_links(transaction_ids, allowed_committee_ids, actor)
-    if result.updated:
-        invalidate()
-    return result
+    store = backend()
+    return _save(f"confirming {_charges(len(transaction_ids))}",
+                 lambda: store.confirm_event_links(transaction_ids, allowed_committee_ids, actor),
+                 {"event_links": predict.links_confirmed(transaction_ids, actor)}, count=len(transaction_ids))
 
 
 @_blocked_when_read_only(_update_refusal)
@@ -787,8 +845,10 @@ def load_plan_lines(
 
 
 @st.cache_data(ttl=60, show_spinner=False)
-def _planned_events(version: int, committee_ids: tuple[int, ...] | None, semester: str | None) -> pd.DataFrame:
-    return backend().fetch_planned_events(committee_ids, semester)
+def _planned_events(
+    version: int, committee_ids: tuple[int, ...] | None, semester: str | None
+) -> tuple[float, pd.DataFrame]:
+    return time.time(), plan_costs.unpack_frame(backend().fetch_planned_events(committee_ids, semester))
 
 
 def load_planned_events(
@@ -796,7 +856,8 @@ def load_planned_events(
 ) -> pd.DataFrame:
     """Events a committee plans to hold. Raises where the backend cannot store them (migration 018)."""
     scope = None if committee_ids is None else tuple(int(i) for i in committee_ids)
-    return _planned_events(data_version(), scope, semester)
+    read_at, frame = _planned_events(data_version(), scope, semester)
+    return outbox.apply("planned_events", frame, read_at, scope, semester)
 
 
 @_blocked_when_read_only(_update_refusal)
@@ -813,8 +874,19 @@ def replace_planned_events(
     return result
 
 
+def _stored_costs(store, event: dict, row_id: int | None, committee_id: int, semester: str) -> tuple:
+    """(suggestion key, cost items) to store: whichever `event` leaves out stays as saved."""
+    key, items = event.get("suggestion_key"), event.get("cost_items")
+    if row_id is not None and not ("suggestion_key" in event and "cost_items" in event):
+        rows = store.fetch_planned_events((int(committee_id),), semester)
+        match = rows[rows["planned_event_id"].astype(int) == int(row_id)] if not rows.empty else rows
+        saved_key, saved_items = plan_costs.unpack(match.iloc[0]["suggestion_key"]) if not match.empty else (None, [])
+        key = key if "suggestion_key" in event else saved_key
+        items = items if "cost_items" in event else saved_items
+    return key, items
 
-@_blocked_when_read_only(lambda *a, **k: (_update_refusal(), None))
+
+@_blocked_when_read_only(lambda *a, **k: (_update_refusal(), None), in_background=True)
 def save_planned_event(
     committee_id: int,
     semester: str,
@@ -823,38 +895,59 @@ def save_planned_event(
     actor: str,
 ) -> tuple[UpdateResult, int | None]:
     """Add one planned event, or update it when event["planned_event_id"] is set. Own committee only."""
-    result, planned_id = backend().save_planned_event(committee_id, semester, event, allowed_committee_ids, actor)
-    if result.updated:
-        invalidate()
-    return result, planned_id
+    store = backend()
+    given = event.get("planned_event_id")
+    adding = given is None
+    row_id = outbox.temporary_id() if adding else int(given)
+
+    def run() -> UpdateResult:
+        sent = {k: v for k, v in event.items() if k != "cost_items"}
+        real = None if adding else outbox.real_id(row_id)
+        if not adding:
+            sent["planned_event_id"] = real
+        if "cost_items" in event or "suggestion_key" in event:
+            sent["suggestion_key"] = plan_costs.pack(*_stored_costs(store, event, real, committee_id, semester))
+        result, new_id = store.save_planned_event(committee_id, semester, sent, allowed_committee_ids, actor)
+        if adding and new_id is not None:
+            outbox.resolved(row_id, new_id)
+        return result
+
+    what = str(event.get("title") or "").strip()
+    result = _save(f"{'adding' if adding else 'saving'} {what or 'a planned event'}", run,
+                   {"planned_events": predict.plan_saved(row_id, committee_id, semester, event)})
+    return result, None if result.error else outbox.real_id(row_id)
 
 
-@_blocked_when_read_only(_update_refusal)
+@_blocked_when_read_only(_update_refusal, in_background=True)
 def delete_planned_event(planned_event_id: int, allowed_committee_ids: tuple[int, ...], actor: str) -> UpdateResult:
-    result = backend().delete_planned_event(planned_event_id, allowed_committee_ids, actor)
-    if result.updated:
-        invalidate()
-    return result
+    store = backend()
+    return _save(
+        "removing a planned event",
+        lambda: store.delete_planned_event(outbox.real_id(planned_event_id), allowed_committee_ids, actor),
+        {"planned_events": predict.plan_deleted(planned_event_id)})
 
 
 @st.cache_data(ttl=60, show_spinner=False)
-def _event_plan_settings(version: int, committee_id: int, semester: str) -> dict:
-    return backend().fetch_event_plan_settings(committee_id, semester)
+def _event_plan_settings(version: int, committee_id: int, semester: str) -> tuple[float, dict]:
+    return time.time(), backend().fetch_event_plan_settings(committee_id, semester)
 
 
 def load_event_plan_settings(committee_id: int, semester: str) -> dict:
     """{"budget_share": 0.8, "dismissed_keys": [...]} -- the defaults when nothing is saved."""
-    return dict(_event_plan_settings(data_version(), int(committee_id), semester))
+    read_at, value = _event_plan_settings(data_version(), int(committee_id), semester)
+    return dict(outbox.apply("event_plan_settings", value, read_at, int(committee_id), semester))
 
 
-@_blocked_when_read_only(_update_refusal)
+@_blocked_when_read_only(_update_refusal, in_background=True)
 def save_event_plan_settings(
     committee_id: int, semester: str, settings: dict, allowed_committee_ids: tuple[int, ...], actor: str
 ) -> UpdateResult:
-    result = backend().save_event_plan_settings(committee_id, semester, settings, allowed_committee_ids, actor)
-    if result.updated:
-        invalidate()
-    return result
+    store = backend()
+    return _save(
+        "saving your plan settings",
+        lambda: store.save_event_plan_settings(committee_id, semester, settings, allowed_committee_ids, actor),
+        {"event_plan_settings": predict.plan_settings(committee_id, semester, settings)})
+
 
 @st.cache_data(ttl=60, show_spinner=False)
 def _game_schedule(version: int, semester: str) -> pd.DataFrame:

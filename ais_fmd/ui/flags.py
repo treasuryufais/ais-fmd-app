@@ -32,7 +32,7 @@ from ais_fmd.data import repositories as repo
 from ais_fmd.domain import flags as flags_domain
 from ais_fmd.domain.details import tidy
 from ais_fmd.domain.money import format_currency
-from ais_fmd.ui import inbox, shell
+from ais_fmd.ui import batch, inbox, shell
 from ais_fmd.ui import txn_display as show
 
 _NONCE = "_flag_form_nonce"
@@ -43,9 +43,9 @@ _FLASH = "_flag_flash"
 MAX_CHOICES = 200
 
 # The treasurer's three possible verdicts on a flag.
-VERDICT_KEEP = "It's theirs: keep it where it is"
-VERDICT_MOVE = "It isn't theirs: move it to another committee"
-VERDICT_FIXED = "I already fixed it elsewhere: just close the flag"
+VERDICT_KEEP = "Keep it where it is"
+VERDICT_MOVE = "Move it to another committee"
+VERDICT_FIXED = "Just close the flag"
 
 
 def load_flags_or_none(committee_ids: tuple[int, ...] | None) -> pd.DataFrame | None:
@@ -233,27 +233,7 @@ def treasurer_panel(transactions: pd.DataFrame, actor: str, *, inline: bool = Fa
         if count == 0:
             shell.say("No VP has an open flag. Nothing to review here.", caption=True)
         else:
-            is_link = (
-                open_flags["kind"].eq("event_link") if "kind" in open_flags.columns
-                else pd.Series(False, index=open_flags.index)
-            )
-            disputes = flags_domain.with_charges(open_flags[is_link], transactions)
-            if not disputes.empty:
-                # Oldest first: the one that has waited longest is on top.
-                disputes = disputes.sort_values("flagged_at", kind="stable")
-                events = _events_or_empty()
-                for _, row in disputes.iterrows():
-                    _event_dispute_card(row, events, actor)
-            committee_flags = flags_domain.with_charges(open_flags[~is_link], transactions)
-            if not committee_flags.empty:
-                shell.say(
-                    "A VP says these charges belong to a different committee. Nothing has "
-                    "changed yet. Decide each one: keep it where it is, or move it -- and "
-                    "the booking changes right here, with the flag closed to match.",
-                    caption=True,
-                )
-            for _, row in committee_flags.iterrows():
-                _treasurer_decision(row, actor)
+            _decisions(open_flags, transactions, actor)
 
         closed = flags[flags["status"] != flags_domain.OPEN] if not flags.empty else flags
         if not closed.empty:
@@ -274,9 +254,78 @@ def treasurer_panel(transactions: pd.DataFrame, actor: str, *, inline: bool = Fa
             )
 
 
+@st.fragment
+def _decisions(open_flags: pd.DataFrame, transactions: pd.DataFrame, actor: str) -> None:
+    """
+    Every open dispute with its choices, then one bar that applies them all. A
+    fragment, so choosing redraws only this list. Oldest first: the one that has
+    waited longest is on top.
+    """
+    is_link = (
+        open_flags["kind"].eq("event_link") if "kind" in open_flags.columns
+        else pd.Series(False, index=open_flags.index)
+    )
+    read_only = auth.current_user().read_only
+    chosen: list[dict] = []
+    disputes = flags_domain.with_charges(open_flags[is_link], transactions)
+    if not disputes.empty:
+        disputes = disputes.sort_values("flagged_at", kind="stable")
+        events = _events_or_empty()
+        batch.choose_rest("disputes", "Leave the rest unlinked",
+                          [f"dispute_verdict_{int(i)}" for i in disputes["flag_id"]], LINK_LEAVE, disabled=read_only)
+        for _, row in disputes.iterrows():
+            chosen.append(_event_dispute_card(row, events))
+    ours = flags_domain.with_charges(open_flags[~is_link], transactions)
+    if not ours.empty:
+        shell.say(
+            "A VP says these charges belong to a different committee. Choose an answer for "
+            "each, then apply them all together.",
+            caption=True,
+        )
+        batch.choose_rest("flags", "Keep the rest where they are",
+                          [f"flag_verdict_{int(i)}" for i in ours["flag_id"]], VERDICT_KEEP, disabled=read_only)
+        for _, row in ours.iterrows():
+            chosen.append(_treasurer_decision(row))
+
+    ready = [c for c in chosen if c["verdict"] and not c["waiting"]]
+    batch.save_bar("flags", len(ready), sum(1 for c in chosen if c["waiting"]), "decision",
+                   [c["key"] for c in chosen], lambda: _apply_all(ready, actor), disabled=read_only)
+
+
+def _apply_all(ready: list[dict], actor: str) -> None:
+    """Save each decision. One that is refused stays on the list and says why; the rest go through."""
+    done, refused = [], []
+    for choice in ready:
+        flag_id, verdict, reply = choice["flag_id"], choice["verdict"], choice["reply"]
+        if verdict in _LINK_VERDICTS:
+            result = repo.resolve_event_dispute(
+                flag_id, _LINK_VERDICTS[verdict], actor, note=reply,
+                event_id=choice["target"] if verdict == LINK_OTHER else None)
+        elif verdict == VERDICT_MOVE:
+            result = repo.move_flagged_charge(flag_id, choice["target"], actor, reply)
+        else:
+            status = flags_domain.DISMISSED if verdict == VERDICT_KEEP else flags_domain.RESOLVED
+            result = repo.resolve_flag(flag_id, status, actor, reply)
+        (refused if result.error else done).append((choice, result.error))
+    for choice, error in refused:
+        shell.error_state(f"{choice['label']}: could not apply that decision", error)
+    if done:
+        said = f"Applied {len(done)} decision{'' if len(done) == 1 else 's'}."
+        if refused:
+            shell.notify("success", said)   # stay here, with the refusals still on screen
+            return
+        st.session_state[_FLASH] = said
+    if not refused:
+        st.rerun()
+
+
 # --- Disputed event links ---------------------------------------------------------
 
 LINK_WINDOW_DAYS = 30
+LINK_RESTORE = "Restore the link"
+LINK_OTHER = "Link to another event"
+LINK_LEAVE = "Leave it unlinked"
+_LINK_VERDICTS = {LINK_RESTORE: "restore", LINK_OTHER: "relink", LINK_LEAVE: "leave"}
 
 
 def _events_or_empty() -> pd.DataFrame:
@@ -337,8 +386,8 @@ def _open_in_charges(row: pd.Series) -> None:
         shell.notify("info", "Open Events, then Charges, to see this charge.")
 
 
-def _event_dispute_card(row: pd.Series, events: pd.DataFrame, actor: str) -> None:
-    """A VP said a charge is not for the event it was linked to. The treasurer decides."""
+def _event_dispute_card(row: pd.Series, events: pd.DataFrame) -> dict:
+    """A VP said a charge is not for the event it was linked to. Returns the treasurer's choice."""
     flag_id = int(row["flag_id"])
     event_id = None if pd.isna(row.get("event_id")) else int(row["event_id"])
     title = None
@@ -362,48 +411,30 @@ def _event_dispute_card(row: pd.Series, events: pd.DataFrame, actor: str) -> Non
         shell.say(f"> {_vp_reason(row['note'])}")
         st.caption(f"{row['flagged_by']} · {_age(row['flagged_at'])}")
 
-        reply = st.text_input(
-            "Reply to the VP (optional)", key=f"dispute_reply_{flag_id}",
-            max_chars=flags_domain.MAX_NOTE_LENGTH,
-        )
-        other = st.selectbox(
-            "Link to another event", list(others), index=None, format_func=others.get,
-            placeholder="Events of this committee within 30 days" if others else "No other event within 30 days",
-            key=f"dispute_other_{flag_id}", disabled=not others,
-        )
-        restore_col, relink_col, leave_col, open_col = st.columns(4)
-        verdict = None
-        if restore_col.button(
-            "Restore the link", key=f"dispute_restore_{flag_id}", disabled=read_only or event_id is None
-        ):
-            verdict = "restore"
-        if relink_col.button(
-            "Link to another event", key=f"dispute_relink_{flag_id}", disabled=read_only or other is None
-        ):
-            verdict = "relink"
-        if leave_col.button("Leave it unlinked", key=f"dispute_leave_{flag_id}", disabled=read_only):
-            verdict = "leave"
-        if has_charge and open_col.button("Open in Charges", key=f"dispute_open_{flag_id}"):
+        options = [o for o in (LINK_RESTORE, LINK_OTHER, LINK_LEAVE)
+                   if (o != LINK_RESTORE or event_id is not None) and (o != LINK_OTHER or others)]
+        key = f"dispute_verdict_{flag_id}"
+        verdict = st.radio("Your decision", options, index=None, key=key, horizontal=True, disabled=read_only)
+        other = None
+        if verdict == LINK_OTHER:
+            other = st.selectbox(
+                "Which event", list(others), index=None, format_func=others.get,
+                placeholder="Events of this committee within 30 days", key=f"dispute_other_{flag_id}",
+            )
+        reply = _reply(f"dispute_reply_{flag_id}") if verdict else ""
+        if has_charge and st.button("Open in Charges", key=f"dispute_open_{flag_id}", type="tertiary"):
             _open_in_charges(row)
-
-        if verdict is None:
-            return
-        result = repo.resolve_event_dispute(
-            flag_id, verdict, actor, event_id=other if verdict == "relink" else None, note=reply
-        )
-        if result.error:
-            shell.error_state("Could not apply that decision", result.error)
-        else:
-            st.session_state[_FLASH] = {
-                "restore": f"Link restored to {pointed}. The dispute is closed.",
-                "relink": "Linked to the other event. The dispute is closed.",
-                "leave": "Left unlinked. The dispute is closed and that match will not be suggested again.",
-            }[verdict]
-            st.rerun()
+    return {"key": key, "flag_id": flag_id, "verdict": verdict, "target": other, "reply": reply,
+            "waiting": verdict == LINK_OTHER and other is None,
+            "label": show.merchant(row["details"]) if has_charge else "That charge"}
 
 
-def _treasurer_decision(row: pd.Series, actor: str) -> None:
-    """One open flag: show the evidence, take the treasurer's verdict, and apply it."""
+def _reply(key: str) -> str:
+    return st.text_input("Reply to the VP (optional)", key=key, max_chars=flags_domain.MAX_NOTE_LENGTH)
+
+
+def _treasurer_decision(row: pd.Series) -> dict:
+    """One open flag: show the evidence and return the treasurer's choice."""
     flag_id = int(row["flag_id"])
     current_id = None if pd.isna(row["budget_category"]) else int(row["budget_category"])
     flagged_id = None if pd.isna(row["booked_to_committee_id"]) else int(row["booked_to_committee_id"])
@@ -424,7 +455,9 @@ def _treasurer_decision(row: pd.Series, actor: str) -> None:
             )
         options = [VERDICT_KEEP, VERDICT_FIXED] if moved_since else [VERDICT_KEEP, VERDICT_MOVE, VERDICT_FIXED]
         # No default: a verdict that moves money should be chosen, not left selected.
-        verdict = st.radio("Your decision", options, index=None, key=f"flag_verdict_{flag_id}")
+        key = f"flag_verdict_{flag_id}"
+        verdict = st.radio("Your decision", options, index=None, key=key, horizontal=True,
+                           disabled=auth.current_user().read_only)
 
         destination = None
         if verdict == VERDICT_MOVE:
@@ -438,33 +471,7 @@ def _treasurer_decision(row: pd.Series, actor: str) -> None:
             )
             destination = parse_committee_label(picked) if picked else None
 
-        reply = st.text_input(
-            "Reply to the VP (optional)", key=f"flag_reply_{flag_id}",
-            max_chars=flags_domain.MAX_NOTE_LENGTH,
-        )
-
-        ready = verdict is not None and (verdict != VERDICT_MOVE or destination is not None)
-        if not st.button(
-            "Apply decision", type="primary", key=f"flag_apply_{flag_id}",
-            disabled=not ready or auth.current_user().read_only,
-        ):
-            return
-
-        if verdict == VERDICT_MOVE:
-            result = repo.move_flagged_charge(flag_id, destination, actor, reply)
-            done = f"Moved to {committee_name(destination)}. The flag is closed and every total has updated."
-        elif verdict == VERDICT_KEEP:
-            result = repo.resolve_flag(flag_id, flags_domain.DISMISSED, actor, reply)
-            done = f"Flag closed. The charge stays with {current_name}."
-        else:
-            result = repo.resolve_flag(flag_id, flags_domain.RESOLVED, actor, reply)
-            done = "Flag marked resolved."
-
-        if result.error:
-            # Left on screen. If the charge did move but the flag could not close, the
-            # next run shows the "moved since it was flagged" notice and the treasurer
-            # can simply close the flag.
-            shell.error_state("Could not apply that decision", result.error)
-        else:
-            st.session_state[_FLASH] = done
-            st.rerun()
+        reply = _reply(f"flag_reply_{flag_id}") if verdict else ""
+    return {"key": key, "flag_id": flag_id, "verdict": verdict, "target": destination, "reply": reply,
+            "waiting": verdict == VERDICT_MOVE and destination is None,
+            "label": show.merchant(row["details"]) if pd.notna(row.get("details")) else "That charge"}

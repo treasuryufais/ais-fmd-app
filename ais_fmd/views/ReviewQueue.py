@@ -165,6 +165,7 @@ with tab_ai:
     spend_review_ui.treasurer_panel(transactions, identity, inline=True)
 
 
+@st.fragment   # picking a committee redraws this list, not the whole page
 def uncategorized() -> None:
     history_blanks = int((needs_committee & from_original_app).sum())
 

@@ -219,7 +219,8 @@ def test_the_queue_shows_an_event_dispute_as_its_own_card_and_restore_closes_it(
     assert "Disputed event link" in text and "Tuesday meeting snacks" in text and "Zzmembership Social" in text
     assert "Move it to" not in " ".join(str(w.label) for w in [*app.selectbox])
     flag_id = int(SqliteBackend(charges_db).fetch_flags().iloc[0]["flag_id"])
-    next(b for b in app.button if b.key == f"dispute_restore_{flag_id}").click().run()
+    app.radio(key=f"dispute_verdict_{flag_id}").set_value("Restore the link").run()
+    app.button(key="flags_apply").click().run()
     assert_clean(app, "restore")
     assert _link(charges_db, "a")[0] == "m-1" and _link(charges_db, "a")[1] == "confirmed"
     assert SqliteBackend(charges_db).fetch_flags().iloc[0]["status"] == "resolved"

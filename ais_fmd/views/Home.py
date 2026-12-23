@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import pandas as pd
 import streamlit as st
 from html import escape
 
@@ -66,10 +67,24 @@ if not semesters:
     )
     st.stop()
 
-semester = default_semester(bundle.transactions, bundle.terms)
+# One picker, beside the greeting, sets the term for every number on the page.
+# Read here, before the page draws; the widget itself is drawn in the header.
+SEMESTER_KEY = "home_semester"
+current = default_semester(bundle.transactions, bundle.terms)
+if st.session_state.get(SEMESTER_KEY) not in semesters:
+    st.session_state[SEMESTER_KEY] = current
+semester = st.session_state[SEMESTER_KEY]
+
+
+def _semester_picker() -> None:
+    st.selectbox("Semester", list(reversed(semesters)), key=SEMESTER_KEY,
+                 help="Changes every number on this page.")
+
+
 clock = pace.term_clock(bundle.terms, semester)
 if clock is None:
     shell.page_header("UF AIS Financial Management")
+    _semester_picker()
     shell.empty_state(f"{semester} has no start and end dates", "Set them on Treasury → Manage Terms.")
     st.stop()
 
@@ -79,14 +94,19 @@ prior = pace.equivalent_prior(bundle.terms, semester)
 
 hour = datetime.now().hour
 greeting = "morning" if hour < 12 else "afternoon" if hour < 18 else "evening"
-head, term_progress = st.columns([3, 1], vertical_alignment="bottom")
+started = clock.start <= pd.Timestamp.today().normalize()
+head, term_choice = st.columns([3, 1], vertical_alignment="bottom")
 with head:
     shell.page_header(
         f"Good {greeting}, {identity.role.label}",
-        f"{semester} · week {clock.week} of {clock.weeks}",
+        f"{semester} starts {clock.start:%b} {clock.start.day}" if not started
+        else f"{semester}, finished {clock.end:%b} {clock.end.day}" if clock.finished
+        else f"{semester} · week {clock.week} of {clock.weeks}",
     )
-with term_progress:
-    st.progress(clock.fraction, text=f"{semester} · day {clock.day} of {clock.length}")
+with term_choice:
+    _semester_picker()
+    if started and not clock.finished:
+        st.progress(clock.fraction, text=f"Day {clock.day} of {clock.length}")
 
 main, side = st.columns([2.2, 1], gap="medium")
 
@@ -100,8 +120,9 @@ with main:
     )
     with shell.card("runway", order=1):
         now_column, end_column = st.columns(2)
-        shell.metric(now_column, "In the bank" if runway.anchored else "In the books, not checked against the bank",
-                     runway.today_balance)
+        as_of = f" on {clock.end:%b} {clock.end.day}" if clock.finished and semester != current else ""
+        shell.metric(now_column, f"In the bank{as_of}" if runway.anchored
+                     else f"In the books{as_of}, not checked against the bank", runway.today_balance)
         shell.metric(
             end_column,
             f"Projected {clock.end:%b %d}" if not runway.finished
@@ -294,4 +315,4 @@ with side:
 
 # --- This term in detail (the former Dashboard) --------------------------------
 
-term_analysis.render(bundle, semesters)
+term_analysis.render(bundle, semesters, semester=semester)

@@ -3,7 +3,8 @@ A month calendar a VP can drag events around on (2026-11-27).
 
 The Events Plan view needs three kinds of thing on one month: events the VP has
 planned (solid, draggable), suggestions from past semesters (ghosted until the
-VP picks them), and what is already on the club calendar (muted, read-only).
+VP picks them; the page draws them only when asked), and what is already on the
+club calendar (muted; it opens, so costs can be added, but can't be dragged).
 `calendar_grid` draws a calendar but cannot tell Python that something moved, so
 this is its own small component, mounted inline through `st.components.v2` the
 way `clickable.py` is: no iframe, so the app's colours and fonts apply.
@@ -20,6 +21,11 @@ tested without a browser) and the component only wires behaviour onto it:
     event by a day (left/right) or a week (up/down), Enter opens a chip or adds
     on a day, "+" adds a suggestion. A persistent polite live region announces
     what Python tells it in `announce`.
+
+Motion (skipped under reduced motion): a dialog grows out of the thing that was
+clicked and folds back into it, a moved chip slides to its new day, and a
+suggestion that was added closes its dashed ring into a solid one. `key` on an
+item is what ties the ghost to the planned event it became.
 
 Every action is stamped (`json|time`) and answered once, because the component
 hands the same trigger back on later reruns and a move must not repeat. Under
@@ -63,6 +69,7 @@ class CalendarItem:
     state: str = PLANNED      # one of STATES
     tip: str = ""
     detail: str = ""          # plain words for the screen-reader name ("$378, about 83 people"); meta when empty
+    key: str = ""             # the same for a suggestion and the planned event made from it (else the id)
     warn: bool = False        # an amber dot before the meta (a cost that isn't known yet)
 
 
@@ -111,9 +118,65 @@ export default function (component) {
   };
   const focusStop = (el) => { if (el) { rove(el); el.focus(); } };
 
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const EASE = 'cubic-bezier(0.23,1,0.32,1)';
+  const shownMonth = () => { const w = root.querySelector('.pc-wrap'); return w ? w.dataset.month : ''; };
+  const chipsNow = () => {
+    const found = new Map();
+    root.querySelectorAll('.pc-chip').forEach((el) => {
+      if (el.offsetParent !== null) {
+        found.set(el.dataset.key, { box: el.getBoundingClientRect(), state: el.dataset.state, el: el });
+      }
+    });
+    return found;
+  };
+  // The dashed outline's gaps close until it is one solid line, then it hands over to the chip's own look.
+  const closeRing = (el) => {
+    const box = el.getBoundingClientRect();
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'pc-ring');
+    svg.setAttribute('aria-hidden', 'true');
+    const rect = document.createElementNS(ns, 'rect');
+    rect.setAttribute('x', '1'); rect.setAttribute('y', '1'); rect.setAttribute('rx', '6');
+    rect.setAttribute('width', String(Math.max(box.width - 2, 1)));
+    rect.setAttribute('height', String(Math.max(box.height - 2, 1)));
+    svg.appendChild(rect);
+    el.appendChild(svg);
+    rect.animate([{ strokeDasharray: '5 5' }, { strokeDasharray: '10 0' }],
+      { duration: 520, easing: EASE, fill: 'forwards' });
+    svg.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }],
+      { duration: 1100, easing: 'linear', fill: 'forwards' }).onfinish = () => svg.remove();
+  };
   if (root.dataset.html !== data.html) {
+    const before = root.dataset.html && !calm ? chipsNow() : null;
+    const monthBefore = shownMonth();
     root.innerHTML = data.html;
     root.dataset.html = data.html;
+    if (before && monthBefore === shownMonth()) {
+      chipsNow().forEach((now, key) => {
+        const was = before.get(key);
+        if (!was) {
+          now.el.animate([{ opacity: 0, transform: 'scale(.95)' }, { opacity: 1, transform: 'none' }],
+            { duration: 200, easing: EASE });
+        } else {
+          const dx = was.box.left - now.box.left;
+          const dy = was.box.top - now.box.top;
+          if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+            now.el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
+              { duration: 240, easing: EASE });
+          }
+        }
+        if (now.state === 'planned' && (!was || was.state !== 'planned')) { closeRing(now.el); }
+      });
+    } else if (before) {
+      const wrap = root.querySelector('.pc-wrap');
+      const from = monthBefore < shownMonth() ? 16 : -16;
+      if (wrap) {
+        wrap.animate([{ opacity: 0, transform: `translateX(${from}px)` }, { opacity: 1, transform: 'none' }],
+          { duration: 220, easing: EASE });
+      }
+    }
     const wanted = root.dataset.focus;
     if (wanted) {
       const chip = chipById(wanted);
@@ -140,20 +203,63 @@ export default function (component) {
   const dateOf = (el) => { const h = el.closest('[data-date]'); return h ? h.dataset.date : null; };
   let dragId = null;
 
-  // When a dialog the chip opened goes away, put focus back on that chip.
-  const watchDialog = (id) => {
-    let seen = false;
-    let ticks = 0;
-    const timer = setInterval(() => {
-      ticks += 1;
-      const open = !!document.querySelector('[role="dialog"]');
-      if (open) { seen = true; }
-      if ((seen && !open) || ticks > 480) {
-        clearInterval(timer);
-        const back = seen && chipById(id);
-        if (back) { focusStop(back); }
+  // The dialog grows out of what was clicked, and folds back into it (or into the event it became) when it
+  // closes; focus goes back there too. Streamlit removes the dialog at once, so a still copy does the folding.
+  const watchDialog = (id, key, from) => {
+    const start = from.getBoundingClientRect();
+    const panel = () => document.querySelector('[data-testid="stDialog"] [role="dialog"], [role="dialog"]');
+    let seen = null;
+    let copy = null;
+    let box = null;
+    const began = Date.now();
+    const onPress = () => {
+      if (seen && seen.isConnected) { copy = seen.cloneNode(true); box = seen.getBoundingClientRect(); }
+    };
+    const finish = () => {
+      watcher.disconnect();
+      document.removeEventListener('click', onPress, true);
+      document.removeEventListener('keydown', onPress, true);
+    };
+    const toward = (target, own) => {
+      const dx = (target.left + target.width / 2) - (own.left + own.width / 2);
+      const dy = (target.top + target.height / 2) - (own.top + own.height / 2);
+      return `translate(${dx * 0.85}px, ${dy * 0.85}px) scale(.2)`;
+    };
+    const check = () => {
+      const now = panel();
+      if (now && !seen) {
+        seen = now;
+        if (!calm) {
+          const own = now.getBoundingClientRect();
+          now.animate([{ opacity: 0, transform: toward(start, own) }, { opacity: 1, transform: 'none' }],
+            { duration: 280, easing: EASE });
+        }
+        return;
       }
-    }, 250);
+      if (now) { seen = now; return; }
+      if (seen) {
+        finish();
+        const chips = Array.from(root.querySelectorAll('.pc-chip')).filter(visible);
+        const back = chipById(id) || chips.find((el) => el.dataset.key === key);
+        if (back) { focusStop(back); }
+        if (copy && box && !calm) {
+          const target = back ? back.getBoundingClientRect() : start;
+          copy.setAttribute('aria-hidden', 'true');
+          copy.removeAttribute('role');
+          copy.style.cssText += `;position:fixed;left:${box.left}px;top:${box.top}px;width:${box.width}px;` +
+            `height:${box.height}px;margin:0;z-index:1000001;pointer-events:none;overflow:hidden`;
+          document.body.appendChild(copy);
+          const gone = copy;
+          gone.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: toward(target, box) }],
+            { duration: 200, easing: EASE, fill: 'forwards' }).onfinish = () => gone.remove();
+          setTimeout(() => gone.remove(), 600);
+        }
+      } else if (Date.now() - began > 15000) { finish(); }
+    };
+    const watcher = new MutationObserver(check);
+    watcher.observe(document.body, { childList: true, subtree: true });
+    document.addEventListener('click', onPress, true);
+    document.addEventListener('keydown', onPress, true);
   };
 
   root.ondragstart = (event) => {
@@ -182,16 +288,24 @@ export default function (component) {
     if (id && day && !day.classList.contains('out')) { send({ type: 'move', id: id, date: day.dataset.date }); }
   };
   const openChip = (chip) => {
-    watchDialog(chip.dataset.id);
+    watchDialog(chip.dataset.id, chip.dataset.key, chip);
     send({ type: 'open', id: chip.dataset.id });
+  };
+  const pickChip = (chip) => {
+    watchDialog(chip.dataset.id, chip.dataset.key, chip);
+    send({ type: 'pick', id: chip.dataset.id });
+  };
+  const addOn = (day) => {
+    watchDialog('', '', day);
+    send({ type: 'add', date: day.dataset.date });
   };
   root.onclick = (event) => {
     const plus = event.target.closest('.pc-pick');
-    if (plus) { if (editable) { send({ type: 'pick', id: plus.dataset.id }); } return; }
+    if (plus) { if (editable) { pickChip(plus.closest('.pc-chip')); } return; }
     const chip = event.target.closest('.pc-chip');
-    if (chip) { if (chip.dataset.state !== 'club') { rove(chip); openChip(chip); } return; }
+    if (chip) { rove(chip); openChip(chip); return; }
     const day = event.target.closest('.pc-day[data-date]');
-    if (day && editable && !day.classList.contains('out')) { send({ type: 'add', date: day.dataset.date }); }
+    if (day && editable && !day.classList.contains('out')) { addOn(day); }
   };
 
   // Arrow keys move focus; Alt or Shift + arrow moves the event; Enter opens or adds; "+" adds a suggestion.
@@ -222,13 +336,13 @@ export default function (component) {
     const key = event.key;
     if (key === 'Enter' || key === ' ') {
       event.preventDefault();
-      if (isChip && el.dataset.state !== 'club') { openChip(el); }
-      else if (isDay && editable) { send({ type: 'add', date: el.dataset.date }); }
+      if (isChip) { openChip(el); }
+      else if (isDay && editable) { addOn(el); }
       return;
     }
     if (isChip && editable && (key === '+' || key === '=') && el.dataset.state.indexOf('suggested') === 0) {
       event.preventDefault();
-      send({ type: 'pick', id: el.dataset.id });
+      pickChip(el);
       return;
     }
     if (key === 'Home' || key === 'End') {
@@ -297,13 +411,17 @@ def css() -> str:
 .pc-chip.is-suggested b, .pc-chip.is-suggested_over_budget b {{ font-style:italic; }}
 .pc-chip.is-suggested_over_budget {{ border-style:dotted; border-color:{t.WARNING}; border-width:1.5px; border-left-width:3px; }}
 .pc-chip.is-suggested_over_budget .pc-meta {{ white-space:normal; }}
-.pc-chip.is-club {{ background:{t.SUBTLE}; color:{t.INK_SOFT}; font-size:.7rem; border-left-color:{t.INK_MUTE}; cursor:default; }}
+.pc-chip.is-club {{ background:{t.SUBTLE}; color:{t.INK_SOFT}; font-size:.7rem; border-left-color:{t.INK_MUTE}; cursor:pointer; }}
+.pc-chip.is-club:hover {{ background:{t.GRID}; }}
+.pc-ring {{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }}
+.pc-ring rect {{ fill:none; stroke:{t.ACCENT}; stroke-width:2; }}
+.pc-pick:active {{ transform:scale(.92); }}
 .pc-chip.is-club b {{ font-weight:500; }}
 .pc-chip.dragging {{ opacity:.35; }}
 .pc-chip:focus-visible, .pc-pick:focus-visible, .pc-day:focus-visible {{ outline:2px solid {t.ACCENT}; outline-offset:-2px; }}
 .pc-pick {{ position:absolute; top:2px; right:2px; width:24px; height:24px; border-radius:12px; padding:0;
   border:1.5px solid {t.ACCENT}; background:transparent; color:{t.ACCENT_DIM}; font-size:1rem; font-weight:600;
-  line-height:20px; cursor:pointer; }}
+  line-height:20px; cursor:pointer; transition:transform .12s ease-out; }}
 .pc-pick:hover, .pc-pick:focus-visible, .pc-chip:focus-visible .pc-pick {{ background:{t.ACCENT}; color:{t.ON_INK}; }}
 .pc-agenda {{ display:none; margin-top:.5rem; }}
 .pc-agenda-day {{ display:flex; gap:12px; padding:10px 12px; background:{t.CARD}; border-radius:12px;
@@ -321,6 +439,9 @@ def css() -> str:
 @media (prefers-reduced-motion: reduce) {{ .pc-day {{ transition:none; }} }}
 /* The Calendar | Suggestions switch only exists on a narrow pane; wide, both columns show. */
 [class*="st-key-event_plan_viewpick"] {{ display:none; }}
+/* Markers the rules here read; they take no room of their own. */
+[data-testid="stElementContainer"]:has(.ais-plan-split), [data-testid="stElementContainer"]:has(.ais-plan-view) {{ display:none; }}
+[class*="st-key-event_plan_games"] button > div {{ justify-content:flex-start; width:100%; }}
 /* Narrow pane (about 1100px and below): the sidebar drops under the calendar instead of squeezing it,
    and a switch shows one of the two so the suggestions are not screens down. */
 @media (max-width: 1100px) {{
@@ -344,7 +465,7 @@ def css() -> str:
 """
 
 
-def legend_markup() -> str:
+def legend_markup(*, suggestions: bool = True) -> str:
     """A one-line key to the chip styles, in this session's colours (nothing faded: borders carry the meaning)."""
     t = theme.tokens()
     swatch = "display:inline-block;width:22px;height:10px;border-radius:3px;margin-right:5px;vertical-align:middle;"
@@ -356,6 +477,8 @@ def legend_markup() -> str:
         ("No cost yet", "display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;"
                         f"background:{t.WARNING};"),
     ]
+    if not suggestions:
+        items = [i for i in items if i[0] not in ("Suggested, not planned yet", "Over budget")]
     body = "".join(f'<span style="margin-right:14px"><i style="{style}"></i>{label}</span>' for label, style in items)
     return f'<div class="pc-legend" style="font-size:.78rem;color:{t.INK_SOFT};margin:.2rem 0">{body}</div>'
 
@@ -387,7 +510,7 @@ def parse_trigger(raw: object) -> CalendarEvent | None:
 
 
 _LEAD = {PLANNED: "Planned", SUGGESTED: "Suggested", SUGGESTED_OVER: "Suggested, over budget",
-         CLUB: "Club calendar (read only)"}
+         CLUB: "On the club calendar"}
 
 
 def _day_name(day: date) -> str:
@@ -405,7 +528,7 @@ def _chip_label(item: CalendarItem, state: str, *, editable: bool) -> str:
         PLANNED: " Enter to edit. Alt plus arrow keys move it." if editable else " Enter to view.",
         SUGGESTED: " Enter to edit, plus adds it." if editable else " Enter to view.",
         SUGGESTED_OVER: " Enter to edit, plus adds it." if editable else " Enter to view.",
-        CLUB: "",
+        CLUB: " Enter to add costs." if editable else " Enter to view.",
     }[state]
     return f"{_LEAD[state]}: {', '.join(bits)}.{keys}"
 
@@ -419,14 +542,13 @@ def _chip_html(item: CalendarItem, *, editable: bool, tabstop: bool = False) -> 
         f'class="pc-chip is-{state}"',
         f'style="--c:{escape(color, quote=True)}"',
         f'data-id="{escape(item.id, quote=True)}"',
+        f'data-key="{escape(item.key or item.id, quote=True)}"',
         f'data-state="{state}"',
         f'title="{escape(item.tip or item.title, quote=True)}"',
         'role="button"',
         f'aria-label="{escape(_chip_label(item, state, editable=editable), quote=True)}"',
         f'tabindex="{0 if tabstop else -1}"',
     ]
-    if state == CLUB:
-        attrs.append('aria-disabled="true"')
     if draggable:
         attrs += ['draggable="true"', 'aria-roledescription="draggable event"']
     plus = ""
@@ -455,9 +577,9 @@ def build_markup(
     in_month = [d for d in sorted(by_day) if d.year == month.year and d.month == month.month]
     stop_id = by_day[in_month[0]][0].id if in_month else None
     cells = [f'<div class="pc-dow" aria-hidden="true">{name}</div>'
-             for name in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")]
+             for name in ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")]
     day_stop_given = False
-    for week in calendar.Calendar().monthdatescalendar(month.year, month.month):
+    for week in calendar.Calendar(calendar.SUNDAY).monthdatescalendar(month.year, month.month):
         for day in week:
             inside = day.month == month.month
             chips = "".join(_chip_html(i, editable=editable, tabstop=(i.id == stop_id))
@@ -496,7 +618,7 @@ def build_markup(
     return (
         css()
         + f'<div class="pc-wrap{" pc-editable" if editable else ""}" role="group" '
-        + f'aria-label="{escape(label, quote=True)}">'
+        + f'data-month="{month:%Y-%m}" aria-label="{escape(label, quote=True)}">'
         + f'<div class="pc-grid">{"".join(cells)}</div>{agenda}</div>'
     )
 

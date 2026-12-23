@@ -527,3 +527,15 @@ def test_the_bank_text_toggle_shows_exactly_the_stored_details(membership_db):
     shown = app.dataframe[0].value
     assert sorted(shown["Details"]) == sorted(_raw_details(5))
     assert any(text.startswith("PURCHASE AUTHORIZED ON") for text in shown["Details"])
+
+
+def test_one_semester_picker_moves_the_whole_home_page(seeded_db, use_db):
+    use_db(seeded_db)
+    app = run_as(VIEWS / "Home.py", auth.Role.TREASURER)
+    picker = app.selectbox(key="home_semester")
+    other = next(o for o in picker.options if o != picker.value)
+    assert not [s for s in app.selectbox if s.key != "home_semester" and other in s.options], "no second semester picker"
+    before = [str(m.value) for m in app.markdown]
+    picker.set_value(other).run()
+    assert_clean(app, f"Home on {other}")
+    assert [str(m.value) for m in app.markdown] != before

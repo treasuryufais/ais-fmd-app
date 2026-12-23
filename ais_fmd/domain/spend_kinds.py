@@ -101,3 +101,25 @@ def kind_split(spending: pd.DataFrame) -> pd.DataFrame:
                .sort_values("Amount", ascending=False, ignore_index=True))
     grouped["Share"] = grouped["Amount"] / grouped["Amount"].sum() * 100
     return grouped[columns]
+
+
+FOLD_TO = 7   # bars in the committee page's chart: this many fit beside "Spending pace"
+
+
+def fold_small(split: pd.DataFrame, limit: int = FOLD_TO) -> pd.DataFrame:
+    """
+    `kind_split` cut to `limit` rows: the smallest kinds become one last row,
+    "5 smaller kinds", with their names and amounts in `Parts`. The total is
+    unchanged. Nothing is folded when it already fits.
+    """
+    split = split.copy()
+    split["Parts"] = ""
+    if len(split) <= limit:
+        return split
+    kept, small = split.iloc[: limit - 1], split.iloc[limit - 1:]
+    folded = pd.DataFrame([{
+        "Kind": f"{len(small)} smaller kinds", "Amount": small["Amount"].sum(), "Charges": int(small["Charges"].sum()),
+        "Share": small["Share"].sum(),
+        "Parts": "<br>".join(f"{k}: ${a:,.0f}" for k, a in zip(small["Kind"], small["Amount"])),
+    }])
+    return pd.concat([kept, folded], ignore_index=True)

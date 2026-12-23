@@ -40,7 +40,7 @@ import streamlit as st
 
 from .. import auth, settings
 from ..domain.money import format_currency, format_delta
-from . import appearance, theme
+from . import appearance, saves, theme
 
 _HUB_PENDING_KEY = "_ais_hub_pending"
 _VIEWS_DIR = Path(__file__).resolve().parent.parent / "views"
@@ -107,6 +107,7 @@ def page_header(title: str, subtitle: str = "") -> None:
                 "View", labels, key=key, selection_mode="single", label_visibility="collapsed"
             )
     show_flash()
+    saves.watch()
     # Only spacing: the title already separates the header from the page.
     st.markdown('<div class="ais-head-gap"></div>', unsafe_allow_html=True)
 
@@ -125,6 +126,14 @@ def html(markup: str) -> None:
     `money_safe`.
     """
     st.markdown(markup.replace("$", "&#36;"), unsafe_allow_html=True)
+
+
+def tip(text: str) -> str:
+    """A "?" whose words show on hover, focus or tap: for explanations most people read once."""
+    from html import escape
+
+    said = escape(text, quote=True)
+    return f'<span class="ais-tip" tabindex="0" role="note" aria-label="{said}" data-tip="{said}">?</span>'
 
 
 def card(name: str, *, order: int = 1, hero: bool = False):

@@ -6,27 +6,25 @@ Planning a semester used to start from a blank calendar and a list of past
 event kinds. This page does the first pass for the VP: from every event the
 committee has held and the purchases linked to them, `domain/event_recommender`
 works out what usually happens when, how many people come and what each kind
-costs. Those suggestions sit on the month calendar as dashed ghosts, and
-nothing is planned until the VP picks it -- with Add on its card, the + on its
-calendar chip, or "Add all that fit". From then on it is an ordinary planned
-event: drag it to another day, click it to edit every field, delete it (after
-being asked). "Undo last change" takes back the last move, add, skip or delete.
+costs.
 
-The page opens on the job, not on finance: one sentence, one labelled budget
-bar (planned / room to add / keep free, with the target marked), then the
-calendar and the suggestions. The budget input and the share of budget live in
-a closed "Budget settings" expander. When the budget is assumed, every figure
-says so.
+The calendar opens on the plan itself. "Show suggestions" lays the suggestions
+over it as dashed ghosts; the + on one opens it filled in, ready to change, and
+adding it closes the dashed ring into a solid one. An event already on the club
+calendar opens too, so a cost can be put against it: that makes a row in the
+plan tied to the club event (`suggestion_key` "club:<id>"), and the two show as
+one. The club's own Google Calendar is never changed from here.
 
-Events with no cost yet are shown as "No cost yet" (never $0), left out of the
-totals and said so, and left out of "Add all that fit". Suggestions are grouped
-by how reliably they happen (Staples, Occasional, Tried once or twice), each
-card says how reliable the event and its cost are in two plain lines, and keeps
-its evidence one click away.
+Cost is one rough figure (with what this kind of event cost before, one tap
+away) or a list of things to buy, added up (`domain/plan_costs`).
 
-The planner (bar, calendar, suggestions) is one `st.fragment`, so a drag, a
-pick or a skip redraws only that part. The editor dialog is defined at module
-level and opened from the fragment.
+The top answers one question: of this budget, how much is spent, how much is
+promised to events still to come, and how much is left.
+
+The planner (figures, calendar, suggestions) is one `st.fragment`, so a drag, a
+pick or a skip redraws only that part. Saves are shown at once and written in
+the background (data/outbox.py). "Undo last change" takes back the last move,
+add, skip or delete, which is why none of them asks "are you sure".
 
 Who plans what: a VP plans only their own committee (identity.committee_id),
 and the money behind the suggestions is their own committee's transactions
@@ -45,7 +43,7 @@ import importlib
 import inspect
 import re
 import types
-from datetime import date
+from datetime import date, time
 from html import escape
 
 import pandas as pd
@@ -55,13 +53,14 @@ from streamlit.errors import StreamlitAPIException
 from ais_fmd import auth
 from ais_fmd.config import vp_committees
 from ais_fmd.config.categories import committee_name
+from ais_fmd.data import outbox
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import budgets as budget_domain
 from ais_fmd.domain import committee_plan as plan
 from ais_fmd.domain import event_ideas
 from ais_fmd.domain import game_schedule
 from ais_fmd.domain import event_recommender as recommender
-from ais_fmd.domain import vp_metrics
+from ais_fmd.domain import plan_costs, vp_metrics
 from ais_fmd.domain.money import format_currency
 from ais_fmd.domain.terms import date_range_for_semester, ordered_semesters
 from ais_fmd.ui import committee_charts, plan_calendar as cal, shell, theme
@@ -76,7 +75,7 @@ OPEN_KEY = "event_plan_open"      # (mode, ref) to open on this run; tests set i
 INJECT_KEY = "event_plan_inject"  # a calendar trigger ('{"type": ...}|stamp'); tests set it directly
 UNDO_KEY = "event_plan_undo"      # one slot: what "Undo last change" would do
 ANNOUNCE_KEY = "event_plan_announce"
-HINT_KEY = "event_plan_hint_hidden"
+SHOW_KEY = "event_plan_show_suggestions"   # suggestions drawn on the calendar; off until asked for
 VIEW_KEY = "event_plan_view"
 EXPLAINED_KEY = "event_plan_explained"
 DEFAULT_SHARE = recommender.DEFAULT_BUDGET_SHARE
@@ -93,7 +92,7 @@ if scoped:
     title = vp_committees.title_for(committee_id)
     shell.page_header("Plan", f"Plan {escape(title)}'s events from what the committee did before.")
 else:
-    shell.page_header("Plan", "Plan a committee's events from what it did before. Suggestions stay dashed until added.")
+    shell.page_header("Plan", "Plan a committee's events from what it did before.")
 
 semesters_known = ordered_semesters(repo.load_bundle().terms)
 
@@ -109,8 +108,10 @@ def _semester_options() -> tuple[list[str], str]:
     """Semesters worth planning: this one, the next few, and any the treasurer set up that haven't ended."""
     season = "Spring" if TODAY.month <= 4 else "Summer" if TODAY.month <= 7 else "Fall"
     this = f"{season} {TODAY.year}"
-    first = plan.next_semester_name(this) or this
-    names = [this, first]
+    following = plan.next_semester_name(this) or this
+    # In January the spring in hand is still the one being planned, not next fall.
+    first = this if TODAY.month in (1, 5, 8) else following
+    names = [this, following]
     for _ in range(2):
         names.append(plan.next_semester_name(names[-1]) or names[-1])
     terms = repo.load_bundle().terms
@@ -182,12 +183,18 @@ def _profiles() -> list:
     return found
 
 
-def _budget_for(name: str) -> float:
+def _position(name: str) -> dict:
+    """The committee's budget for a semester and what it has already spent of it."""
     try:
         summary = budget_domain.budget_vs_actual(bundle.transactions, bundle.budgets, bundle.terms, name)
-        return float(vp_metrics.rollup(summary, line_names)["budget"] or 0.0)
+        found = vp_metrics.rollup(summary, line_names)
+        return {"budget": float(found["budget"] or 0.0), "spent": float(found["spent"] or 0.0)}
     except Exception:  # noqa: BLE001 - a semester with no terms row has no budget
-        return 0.0
+        return {"budget": 0.0, "spent": 0.0}
+
+
+def _budget_for(name: str) -> float:
+    return _position(name)["budget"]
 
 
 def _fallback_budget(name: str) -> tuple[str, float] | None:
@@ -231,7 +238,8 @@ if not all_events.empty:
     club_term = all_events[days.map(lambda d: d is not None and not pd.isna(d) and window[0] <= d <= window[1])].copy()
     club_term["day"] = days[club_term.index]
 
-budget = _budget_for(semester)
+position = _position(semester)
+budget, spent = position["budget"], position["spent"]
 fallback = _fallback_budget(semester) if budget <= 0 else None
 SHARE_KEY = f"event_plan_share_{committee_id}_{semester}"
 ASSUMED_KEY = f"event_plan_assumed_{committee_id}_{semester}"
@@ -312,11 +320,11 @@ def _happens_line(rec) -> str:
 def _cost_line(rec) -> str:
     level = _cost_level(rec)
     if level == "none":
-        return "Cost: not known yet — set one"
+        return "Cost: not known yet"
     low, high = _prof(rec, "cost_low"), _prof(rec, "cost_high")
     count = _prof(rec, "costed_events")
     if low and high and float(high) > 0:
-        span = f"usually {_whole(float(low))}–{_whole(float(high))}"
+        span = f"usually {_whole(float(low))} to {_whole(float(high))}"
     else:
         span = f"about {_whole(rec.estimated_cost)}"
     return f"Cost: {level} · {span}" + (f" (from {_plural(int(count), 'past event')})" if count else "")
@@ -349,23 +357,13 @@ def _evidence_lines(rec) -> list[str]:
 def _edited(rec):
     edit = st.session_state.get(EDITS, {}).get(rec.key, {})
     changes = {}
-    if "attendance" in edit:
-        changes["expected_attendance"] = int(edit["attendance"])
-    if "per_head" in edit:
-        changes["per_head_cost"] = float(edit["per_head"])
-    if "fixed" in edit:
-        changes["fixed_cost"] = float(edit["fixed"])
     if edit.get("date"):
         moved = date.fromisoformat(edit["date"])
         if window[0] <= moved <= window[1]:
             changes["event_date"] = moved
     if not changes:
         return rec
-    new = dataclasses.replace(rec, **changes)
-    if any(k in edit for k in ("attendance", "per_head", "fixed")) and new.estimated_cost > 0 \
-            and any(f.name == "excluded_from_total" for f in dataclasses.fields(new)):
-        new = dataclasses.replace(new, excluded_from_total=False)  # the VP gave it a cost
-    return new
+    return dataclasses.replace(rec, **changes)
 
 
 def _games_frame() -> pd.DataFrame:
@@ -381,6 +379,8 @@ def _games_list() -> list[dict]:
     out = []
     for row in frame.to_dict("records"):
         when = pd.to_datetime(row.get("game_date"), errors="coerce")
+        if str(row.get("sport") or "football") != "football":
+            continue   # tailgates and watch parties are football's
         out.append({"date": when.date() if pd.notna(when) else None, "opponent": row.get("opponent"),
                     "venue": row.get("venue")})
     return out
@@ -392,6 +392,9 @@ def _sync() -> None:
     S.rows = [] if S.planned.empty else [
         {k: (None if _blank(v) else v) for k, v in row.items()} for row in S.planned.to_dict("records")]
     S.planned_cost = float(sum(float(r.get("estimated_cost") or 0) for r in S.rows))
+    # Only events still to come: one that has happened is in `spent` by now.
+    S.ahead = event_ideas.projection(budget, spent, S.planned, today=TODAY)["ahead"]
+    S.in_plan = {str(r["suggestion_key"]) for r in S.rows if r.get("suggestion_key")}
     settings = _load(repo.load_event_plan_settings, int(committee_id), semester) or {}
     S.saved_share = float(settings.get("budget_share", DEFAULT_SHARE))
     S.dismissed = {str(k) for k in settings.get("dismissed_keys") or []}
@@ -419,7 +422,7 @@ def _sync() -> None:
             **extra,
         )
     recs = [_edited(r) for r in recs]
-    S.fit = recommender.fit_to_budget(recs, S.planning_budget, S.share, planned_cost=S.planned_cost)
+    S.fit = recommender.fit_to_budget(recs, S.planning_budget, S.share, planned_cost=spent + S.ahead)
     S.recs = sorted(S.fit.recommendations or recs, key=lambda r: (r.event_date, r.title))
     S.by_key = {r.key: r for r in S.recs}
     S.explainer = _explainer()
@@ -450,7 +453,7 @@ def _set_undo(kind: str, label: str, **data) -> None:
 
 
 _ROW_FIELDS = ("event_date", "title", "kind", "estimated_cost", "expected_attendance", "start_time", "end_time",
-               "location", "fixed_cost", "per_head_cost", "source", "suggestion_key", "note")
+               "location", "fixed_cost", "per_head_cost", "source", "suggestion_key", "note", "cost_items")
 
 
 def _row_snapshot(row: dict) -> dict:
@@ -528,6 +531,12 @@ def _undo() -> None:
     _rerun_fragment()
 
 
+def _row(ref: object) -> dict | None:
+    """The planned row called `ref`, also when it was drawn under the temporary id of a save in progress."""
+    wanted = outbox.real_id(int(ref)) if re.fullmatch(r"-?\d+", str(ref)) else None
+    return next((r for r in S.rows if int(r["planned_event_id"]) == wanted), None)
+
+
 def _move(event: cal.CalendarEvent) -> None:
     kind, _, ref = (event.id or "").partition(":")
     if event.date is None or not window[0] <= event.date <= window[1]:
@@ -540,19 +549,19 @@ def _move(event: cal.CalendarEvent) -> None:
         prev = st.session_state.get(EDITS, {}).get(ref, {}).get("date")
         st.session_state.setdefault(EDITS, {}).setdefault(ref, {})["date"] = event.date.isoformat()
         _set_undo("ghost", f"moved the {rec.title} suggestion", key=ref, prev=prev)
-        _say(f"Moved the suggestion to {_fmt(event.date)} — not in your plan until you add it")
+        _say(f"Moved the suggestion to {_fmt(event.date)}. It isn't in your plan until you add it.")
         _rerun_fragment()
     if kind == "p":
-        row = next((r for r in S.rows if str(r["planned_event_id"]) == ref), None)
+        row = _row(ref)
         if row is None or str(row.get("event_date"))[:10] == event.date.isoformat():
             return
         result, _ = repo.save_planned_event(
-            int(committee_id), semester, {"planned_event_id": int(ref), "event_date": event.date.isoformat()},
+            int(committee_id), semester, {"planned_event_id": int(row["planned_event_id"]), "event_date": event.date.isoformat()},
             allowed, identity.email)
         if result.error:
             shell.notify("warning", result.error)
             return
-        _set_undo("revert", f"moved {row['title']}", pid=int(ref), fields={"event_date": str(row.get("event_date"))[:10]})
+        _set_undo("revert", f"moved {row['title']}", pid=int(row["planned_event_id"]), fields={"event_date": str(row.get("event_date"))[:10]})
         _say(f"Moved {row['title']} to {_fmt(event.date)}.")
         _rerun_fragment()
 
@@ -565,16 +574,15 @@ def _from_calendar(event: cal.CalendarEvent):
     if event.type == "open":
         if kind == "p":
             return ("planned", ref)
+        if kind == "c":
+            return ("club", ref)
         return ("suggested", ref) if kind == "s" and ref in S.by_key else None
     if not can_edit:
         return None
     if event.type == "move":
         _move(event)
     elif event.type == "pick" and kind == "s" and ref in S.by_key:
-        rec = S.by_key[ref]
-        if _pick_many([rec], f"added {rec.title}"):
-            _say(f"Added {rec.title} to your plan.")
-            _rerun_fragment()
+        return ("suggested", ref)   # filled in, ready to change before it is added
     return None
 
 
@@ -586,118 +594,91 @@ def _skip(recs: list, label: str) -> None:
         _rerun_fragment()
 
 
-# --- The top: one sentence, one bar -----------------------------------------------------------
+# --- The top: budget, spent, planned, left ---------------------------------------------------
 
 
-def _bar_markup(fit, assumed: bool) -> str:
+def _bar_markup(total: float, used: float, ahead: float, target: float) -> str:
+    """One bar the length of the budget: spent (solid), planned (striped: not spent yet), left (empty)."""
     t = theme.tokens()
-    planned, target, total = fit.planned, fit.target, fit.budget
-    over_target = planned > target + 0.005
-    over_budget = planned > total + 0.005
-    scale = max(total, planned, 1.0)
-    room = max(target - planned, 0.0)
-    keep = max(total - max(target, planned), 0.0)
+    scale = max(total, used + ahead, 1.0)
     pct = lambda amount: max(0.0, min(100.0, amount / scale * 100))  # noqa: E731
-
-    def seg(width: float, text: str, style: str) -> str:
-        if width <= 0:
-            return ""
-        return (f'<div style="width:{width:.2f}%;display:flex;align-items:center;padding:0 8px;min-width:0;'
-                f'font-size:.78rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'
-                f'position:relative;{style}"><span style="position:relative;z-index:1;overflow:hidden;'
-                f'text-overflow:ellipsis">{text}</span></div>')
-
-    fits = ""
-    if fit.suggested > 0 and room > 0:
-        share_of_room = min(fit.suggested / room, 1.0) * 100
-        fits = (f'<div aria-hidden="true" style="position:absolute;left:0;top:0;bottom:0;width:{share_of_room:.1f}%;'
-                f'background:{t.ACCENT_TINT};border-right:2px dashed {t.ACCENT}"></div>')
-    bar = (
-        seg(pct(planned), f"Planned {_whole(planned)}", f"background:{t.ACCENT};color:{t.ON_INK}")
-        + seg(pct(room), f"Room to add {_whole(room)}", f"background:{t.SUBTLE};color:{t.INK}") .replace(
-            "position:relative;background:", "position:relative;background:", 1).replace(
-            '<span style="position:relative', f'{fits}<span style="position:relative', 1)
-        + seg(pct(keep), f"Keep free {_whole(keep)}", f"background:{t.CARD};color:{t.INK_SOFT};border:1px solid {t.GRID}")
-    )
-    tick_at = pct(target)
-    shift = "0" if tick_at < 12 else "-100%" if tick_at > 88 else "-50%"
-    tick_label = f"Target {fit.share:.0%}" + (" · budget assumed" if assumed else "")
-    words = ""
-    if over_budget:
-        words = f"Over the whole budget by {_whole(planned - total)}."
-    elif over_target:
-        words = f"Over target by {_whole(planned - target)}."
-    aria = (f"Budget bar{', budget assumed' if assumed else ''}. Planned {_whole(planned)}, room to add "
-            f"{_whole(room)}, keep free {_whole(keep)}, of a {_whole(total)} budget. Target {fit.share:.0%} is "
-            f"{_whole(target)}. Suggestions that fit: {_whole(fit.suggested)}. {words}")
-    over_html = (f'<div style="color:{t.WARNING};font-weight:700;font-size:.85rem;margin-top:4px">'
-                 f'{escape(words)} Move or skip something, or raise the budget.</div>') if words else ""
+    left = total - used - ahead
+    stripes = (f"repeating-linear-gradient(135deg,{t.ACCENT} 0 6px,"
+               f"color-mix(in srgb,{t.ACCENT} 62%,{t.CARD}) 6px 12px)")
+    aria = (f"Of a {_whole(total)} budget: {_whole(used)} spent, {_whole(ahead)} planned, "
+            + (f"{_whole(left)} left." if left >= 0 else f"over by {_whole(-left)}."))
+    tick = pct(target)
+    shift = "0" if tick < 12 else "-100%" if tick > 88 else "-50%"
     return (
-        f'<div style="position:relative;padding-top:20px;margin-top:6px">'
-        f'<div style="position:absolute;top:0;left:{tick_at:.2f}%;transform:translateX({shift});font-size:.75rem;'
-        f'font-weight:600;color:{t.INK};white-space:nowrap">{escape(tick_label)}</div>'
-        f'<div role="img" aria-label="{escape(aria, quote=True)}" style="display:flex;height:30px;border-radius:8px;'
-        f'overflow:hidden;background:{t.SUBTLE}">{bar}</div>'
-        f'<div aria-hidden="true" style="position:absolute;left:{tick_at:.2f}%;top:14px;height:42px;'
-        f'border-left:2px solid {t.INK}"></div></div>{over_html}'
-    )
+        f'<div class="ais-plan-bar" role="img" aria-label="{escape(aria, quote=True)}">'
+        f'<div class="track"><i style="width:{pct(used):.2f}%;background:{t.INK}"></i>'
+        f'<i style="width:{pct(ahead):.2f}%;background:{stripes}"></i></div>'
+        f'<div class="tick" style="left:{tick:.2f}%"></div>'
+        f'<div class="ticklabel" style="left:{tick:.2f}%;transform:translateX({shift})">'
+        f'Plan up to here ({S.share:.0%})</div></div>')
+
+
+def _figure(label: str, amount: float, swatch: str, tip: str, *, big: bool = False, warn: bool = False) -> str:
+    t = theme.tokens()
+    value = f'<span style="color:{t.WARNING}">{_whole(amount)}</span>' if warn else _whole(amount)
+    return (f'<div class="fig{" big" if big else ""}"><span class="lab">'
+            f'<i aria-hidden="true" style="{swatch}"></i>{escape(label)} {shell.tip(tip)}</span><b>{value}</b></div>')
 
 
 def _top() -> None:
-    fit = S.fit
-    own = "your" if scoped else "the"
+    t = theme.tokens()
+    total, target = S.planning_budget, S.fit.target
     assumed = budget <= 0
-    lead = f"We suggested {semester} from {'your committee' if scoped else title}'s past semesters. "
-    lead += "Add, move or skip each one."
-    if S.planning_budget > 0:
-        lead += f" {_whole(fit.planned)} of {own} {_whole(fit.target)} planned so far" + (
-            f", against an assumed budget of {_whole(S.planning_budget)}." if assumed else ".")
+    left, room = total - spent - S.ahead, target - spent - S.ahead
+    if not assumed:
+        source = f"Set by the treasurer for {semester}."
+    elif fallback and abs(total - float(fallback[1])) < 0.005:
+        source = f"No budget is set for {semester} yet, so this is what {title} had in {fallback[0]}."
     else:
-        lead += " Open Budget settings and type a budget to see how much fits."
+        source = "The figure you typed under Budget settings. It isn't saved as a budget."
     with shell.card("event-plan-fit", order=1):
-        shell.say(f"**{lead}**")
-        if S.planning_budget > 0:
-            shell.html(_bar_markup(fit, assumed))
-            if not assumed:
-                where = f"Budget {_whole(fit.budget)} for {semester}"
-            elif fallback and abs(S.planning_budget - float(fallback[1])) < 0.005:
-                where = f"Budget {_whole(fit.budget)}, assumed from {fallback[0]} (not set for {semester} yet)"
+        if total > 0:
+            stripe = (f"background:repeating-linear-gradient(135deg,{t.ACCENT} 0 3px,"
+                      f"color-mix(in srgb,{t.ACCENT} 55%,{t.CARD}) 3px 6px)")
+            shell.html(
+                '<div class="ais-plan-figs">'
+                + _figure("Budget (assumed)" if assumed else "Budget", total, "display:none", source)
+                + _figure("Spent", spent, f"background:{t.INK}",
+                          f"Charges already booked to {title} in {semester}.")
+                + _figure("Planned", S.ahead, stripe,
+                          "What the events still to come should cost. Nothing here has been spent yet. Once an "
+                          "event's day passes, its real charges count under Spent instead.")
+                + _figure("Left" if left >= 0 else "Over budget", abs(left),
+                          f"background:{t.SUBTLE};box-shadow:inset 0 0 0 1px {t.INK_MUTE}",
+                          "Budget, less what is spent and what is planned.", big=True, warn=left < 0)
+                + "</div>" + _bar_markup(total, spent, S.ahead, target))
+            if left < 0:
+                words = "Your plan costs more than the budget. Move, trim or remove something."
+            elif room < 0:
+                words = (f"{_whole(-room)} past the {S.share:.0%} mark. It still fits the budget, "
+                         "with less kept for surprises.")
             else:
-                where = f"Budget {_whole(fit.budget)}, assumed (the figure you typed, not saved)"
-            shell.say(
-                f"{where} · Target {fit.share:.0%} = {_whole(fit.target)} · Planned {_whole(fit.planned)} · "
-                f"Suggestions that fit {_whole(fit.suggested)} · "
-                + ("Over target by " + _whole(fit.planned - fit.target) if fit.planned > fit.target + 0.005
-                   else "Still to plan " + _whole(max(fit.remaining, 0))),
-                caption=True)
-        planned_missing = sum(1 for r in S.rows if float(r.get("estimated_cost") or 0) <= 0)
-        suggested_missing = sum(1 for r in S.recs if _no_cost(r))
-        notes = []
-        if planned_missing:
-            notes.append(f"{_plural(planned_missing, 'planned event')} "
-                         f"{'has' if planned_missing == 1 else 'have'} no cost yet, so the planned total is low.")
-        if suggested_missing:
-            notes.append(f"{_plural(suggested_missing, 'suggestion')} with no cost yet "
-                         f"{'is' if suggested_missing == 1 else 'are'} left out of these figures.")
-        if notes:
-            shell.html(f'<div style="font-size:.85rem;color:{theme.tokens().INK_SOFT}">{_dot()}{escape(" ".join(notes))}</div>')
-        with st.expander("Budget settings", expanded=S.planning_budget <= 0 and budget <= 0):
-            if budget > 0:
-                shell.say(f"{escape(title)}'s budget for {semester} is {format_currency(budget)}, set by the treasurer.",
-                          caption=True)
-            else:
+                words = f"You can plan about {_whole(room)} more."
+            shell.html(f'<div class="ais-plan-say">{escape(words)} '
+                       + shell.tip(f"Plans stop at {S.share:.0%} of the budget, so {1 - S.share:.0%} is kept for charges "
+                                   "nobody planned. Change the share under Budget settings.") + "</div>")
+        else:
+            shell.say("**Type a budget under Budget settings to see how much you can plan.**")
+        missing = sum(1 for r in S.rows if float(r.get("estimated_cost") or 0) <= 0)
+        if missing:
+            shell.html(f'<div style="font-size:.85rem;color:{t.INK_SOFT}">{_dot()}{_plural(missing, "planned event")} '
+                       f'{"has" if missing == 1 else "have"} no cost yet, so Planned is low.</div>')
+        with st.expander("Budget settings", expanded=total <= 0 and assumed):
+            if assumed:
                 st.number_input(
-                    "Budget to plan against (not saved)", min_value=0.0, max_value=1_000_000.0, step=100.0, format="%.2f",
+                    "Budget to plan against", min_value=0.0, max_value=1_000_000.0, step=100.0, format="%.2f",
                     value=float(fallback[1]) if fallback else 0.0, key=ASSUMED_KEY,
                     help="Just for planning here. It isn't saved as a budget.")
             st.slider(
-                "Share of budget for planned events", min_value=0, max_value=100, step=5, format="%d%%",
+                "Share of the budget to plan", min_value=0, max_value=100, step=5, format="%d%%",
                 value=int(round(S.saved_share * 100)), key=SHARE_KEY, on_change=_save_share, disabled=not can_edit,
-                help="The rest is left as wiggle room for charges nobody planned.",
+                help=f"The rest is kept for charges nobody planned. The default is {DEFAULT_SHARE:.0%}.",
             )
-            default = abs(S.share - DEFAULT_SHARE) < 0.001
-            shell.say(f"Share: {S.share:.0%}" + (" (default)" if default else f" (the default is {DEFAULT_SHARE:.0%})"),
-                      caption=True)
 
 
 # --- The calendar column ------------------------------------------------------------------------
@@ -714,6 +695,7 @@ def _detail(cost_text: str, people) -> str:
 
 def _items() -> list[cal.CalendarItem]:
     items = []
+    linked = {plan_costs.club_event_id(k) for k in S.in_plan}
     for row in S.rows:
         day = pd.to_datetime(row.get("event_date"), errors="coerce")
         if pd.isna(day):
@@ -721,11 +703,14 @@ def _items() -> list[cal.CalendarItem]:
         cost = float(row.get("estimated_cost") or 0)
         text = _whole(cost) if cost > 0 else "No cost yet"
         people = row.get("expected_attendance")
+        club = plan_costs.club_event_id(row.get("suggestion_key"))
         items.append(cal.CalendarItem(
+            key=f"c:{club}" if club else f"s:{row['suggestion_key']}" if row.get("suggestion_key")
+            else f"p:{outbox.first_id(int(row['planned_event_id']))}",
             id=f"p:{int(row['planned_event_id'])}", date=day.date(), title=str(row["title"]), meta=_meta(text, people),
             color=color, state=cal.PLANNED, warn=cost <= 0, detail=_detail(text.lower() if cost <= 0 else text, people),
             tip=f"Planned: {row['title']}. Drag to move, click to edit."))
-    for rec in S.recs:
+    for rec in S.recs if st.session_state.get(SHOW_KEY) else []:
         nocost = _no_cost(rec)
         text = "No cost yet" if nocost else _whole(rec.estimated_cost)
         items.append(cal.CalendarItem(
@@ -735,23 +720,24 @@ def _items() -> list[cal.CalendarItem]:
             color=color, state=cal.SUGGESTED if rec.within_budget else cal.SUGGESTED_OVER,
             tip=f"Suggestion, not planned yet: {rec.reason}"))
     for event in club_term.itertuples():
+        if int(event.event_id) in linked:
+            continue   # it is in the plan: one chip, not two
         items.append(cal.CalendarItem(
             id=f"c:{event.event_id}", date=event.day, title=str(event.title),
-            meta=str(event.start_time) if isinstance(event.start_time, str) else "",
+            meta=(_clock12(event.start_time) or event.start_time) if isinstance(event.start_time, str) else "",
             color=committee_charts.committee_color(int(event.committee_id) if pd.notna(event.committee_id) else None),
-            state=cal.CLUB, tip=f"On the club calendar: {event.title}"))
+            state=cal.CLUB, tip=f"On the club calendar: {event.title}. Click to add costs."))
     return items
 
 
-def _hint_row() -> None:
+def _tools() -> None:
+    """Above the calendar: the suggestions switch and Undo."""
+    show, undo = st.columns([3, 1.6], vertical_alignment="center")
+    show.toggle(f"Show suggestions ({len(S.recs)})", key=SHOW_KEY, disabled=not S.recs,
+                help="Draws the suggestions on the calendar as dashed events. Click + on one to add it. "
+                     "Drag any event to move it, or click it to edit.")
     if not can_edit:
         return
-    hint, hide, undo = st.columns([4, 1.1, 1.6], vertical_alignment="center")
-    if not st.session_state.get(HINT_KEY):
-        hint.caption("Drag to move · click to edit · + to add · Alt+arrows move with the keyboard")
-        if hide.button("Hide tip", key="event_plan_hint_hide", type="tertiary"):
-            st.session_state[HINT_KEY] = True
-            _rerun_fragment()
     pending = st.session_state.get(UNDO_KEY)
     if undo.button("Undo last change", key="event_plan_undo_btn", icon=":material/undo:", disabled=not pending,
                    help=f"Undo: {pending['label']}" if pending else "Nothing to undo yet.", width="stretch"):
@@ -760,27 +746,24 @@ def _hint_row() -> None:
 
 def _plan_list() -> object:
     to_open = None
-    missing = sum(1 for r in S.rows if float(r.get("estimated_cost") or 0) <= 0)
     head_left, head_right = st.columns([3, 1], vertical_alignment="center")
     head_left.markdown(f"#### Your plan · {_plural(len(S.rows), 'event')}, "
                        f"{format_currency(S.planned_cost)}".replace("$", "\\$"))
     if can_edit and head_right.button("Add event", icon=":material/add:", key="event_plan_new"):
         to_open = ("new", None)
-    if missing:
-        shell.html(f'<div style="font-size:.85rem;color:{theme.tokens().INK_SOFT}">{_dot()}'
-                   f'{_plural(missing, "event")} {"has" if missing == 1 else "have"} no cost yet, '
-                   f'so this total is low.</div>')
     if not S.rows:
-        shell.say(f"Nothing planned for {semester} yet. Add from the suggestions, or add an event by hand.", caption=True)
+        shell.say(f"Nothing planned for {semester} yet. Click a day on the calendar, or turn on suggestions.", caption=True)
     for row in sorted(S.rows, key=lambda r: (_text(r.get("event_date")) or "9999", str(r["title"]))):
         day = pd.to_datetime(row.get("event_date"), errors="coerce")
         cost = float(row.get("estimated_cost") or 0)
         cells = st.columns([3, 1.4, 1.1, 1.3, 0.9], vertical_alignment="center")
-        cells[0].markdown(f"**{escape(str(row['title']))}**" + (" · from suggestions" if row.get("source") == "suggested" else ""))
+        cells[0].markdown(f"**{escape(str(row['title']))}**" + (" · from the club calendar" if plan_costs.club_event_id(row.get("suggestion_key")) else
+                                                                     " · from suggestions" if row.get("source") == "suggested" else ""))
         cells[1].caption(_fmt(day.date()) if pd.notna(day) else "Not dated yet")
         cells[2].caption(f"~{int(row['expected_attendance'])} people" if row.get("expected_attendance") else "")
         if cost > 0:
-            cells[3].caption(format_currency(cost).replace("$", "\\$"))
+            items = row.get("cost_items") or []
+            cells[3].caption((format_currency(cost) + (f" ({_plural(len(items), 'item')})" if items else "")).replace("$", "\\$"))
         else:
             with cells[3]:
                 shell.html(f'<span style="font-size:.85rem;color:{theme.tokens().INK_SOFT}">{_dot()}No cost yet</span>')
@@ -792,36 +775,33 @@ def _plan_list() -> object:
 # --- The suggestions column ---------------------------------------------------------------------
 
 
-def _instance(rec, wk: str, *, buttons: bool) -> None:
-    """One dated suggestion: its own inputs (and, in a group, its own buttons)."""
+def _pick_one(rec) -> None:
+    if _pick_many([rec], f"added {rec.title}"):
+        _say(f"Added {rec.title} to your plan.")
+        _rerun_fragment()
+
+
+def _actions(rec, *, primary: bool) -> None:
+    """Add as it is, look at it first, or skip it."""
+    wk = _wk(rec.key)
+    add, edit, skip = st.columns(3)
+    if add.button("Add", key=f"event_plan_pick_{wk}", disabled=not can_edit, width="stretch",
+                  type="primary" if primary else "secondary"):
+        _pick_one(rec)
+    if edit.button("Edit", key=f"event_plan_open_{wk}", width="stretch", help="Change the date, people or cost first."):
+        S.open_next = ("suggested", rec.key)
+    if skip.button("Skip", key=f"event_plan_skip_{wk}", disabled=not can_edit, width="stretch"):
+        _skip([rec], f"skipped {rec.title}")
+
+
+def _instance(rec) -> None:
+    """One date of a kind that is suggested more than once."""
     tba = bool(getattr(rec, "date_tba", False))
     st.caption((f"**{rec.title}** · " if rec.kind in event_ideas.GAME_KINDS else "")
                + f"**{'Date TBA' if tba else _fmt(rec.event_date)}**"
-               + (f" · {rec.start_time}" if rec.start_time else "") + (f" · {rec.location}" if rec.location else ""))
-    shell.say(escape(rec.reason), caption=True)
-    a, b, c = st.columns(3)
-    a.number_input("People", min_value=0, max_value=5000, step=5, value=int(rec.expected_attendance or 0),
-                   key=f"event_plan_people_{wk}", on_change=_set_edit,
-                   args=(rec.key, "attendance", f"event_plan_people_{wk}"), disabled=not can_edit)
-    b.number_input("$ per person", min_value=0.0, max_value=1000.0, step=0.5, format="%.2f",
-                   value=float(rec.per_head_cost), key=f"event_plan_head_{wk}", on_change=_set_edit,
-                   args=(rec.key, "per_head", f"event_plan_head_{wk}"), disabled=not can_edit)
-    c.number_input("Fixed $", min_value=0.0, max_value=50_000.0, step=5.0, format="%.2f",
-                   value=float(rec.fixed_cost), key=f"event_plan_fixed_{wk}", on_change=_set_edit,
-                   args=(rec.key, "fixed", f"event_plan_fixed_{wk}"), disabled=not can_edit)
-    shell.say("**No cost yet**" if _no_cost(rec) else f"**About {format_currency(rec.estimated_cost)}**", caption=True)
-    if buttons:
-        add, skip = st.columns(2)
-        if add.button("Add", key=f"event_plan_pick_{wk}", disabled=not can_edit, width="stretch"):
-            if _pick_many([rec], f"added {rec.title}"):
-                _say(f"Added {rec.title} to your plan.")
-                _rerun_fragment()
-        if skip.button("Skip", key=f"event_plan_skip_{wk}", disabled=not can_edit, width="stretch"):
-            _skip([rec], f"skipped {rec.title}")
-
-
-def _set_edit(key: str, field: str, widget: str) -> None:
-    st.session_state.setdefault(EDITS, {}).setdefault(key, {})[field] = st.session_state[widget]
+               + (f" · ~{int(rec.expected_attendance)} people" if rec.expected_attendance else "")
+               + (" · no cost yet" if _no_cost(rec) else f" · about {_whole(rec.estimated_cost)}").replace("$", "\\$"))
+    _actions(rec, primary=False)
 
 
 def _explain_block(rec) -> None:
@@ -867,21 +847,13 @@ def _kind_card(kind: str, group: list, tag: str, tier: str) -> None:
             f'<div style="{line_style}">{escape(_cost_line(lead))}</div>'
             + (f'<div style="{line_style}">{shell.pill("Check this", "warn")} {escape(check)}</div>' if check else ""))
         if not costed:
-            shell.html(f'<div style="{line_style}">{_dot()}No cost yet — left out of the totals</div>')
+            shell.html(f'<div style="{line_style}">{_dot()}No cost yet, left out of the totals</div>')
         else:
             left_out = len(group) - len(costed)
             shell.say(f"About {format_currency(total)}" + (" in all" if len(group) > 1 else "")
                       + (f" · {_plural(left_out, 'date')} with no cost yet left out" if left_out else ""), caption=True)
-        wk = _wk(kind + "|" + tag)
         if len(group) == 1:
-            add, skip = st.columns(2)
-            rwk = _wk(lead.key)
-            if add.button("Add", key=f"event_plan_pick_{rwk}", disabled=not can_edit, width="stretch", type="primary"):
-                if _pick_many([lead], f"added {lead.title}"):
-                    _say(f"Added {lead.title} to your plan.")
-                    _rerun_fragment()
-            if skip.button("Skip", key=f"event_plan_skip_{rwk}", disabled=not can_edit, width="stretch"):
-                _skip([lead], f"skipped {lead.title}")
+            _actions(lead, primary=True)
         elif can_edit:
             go, skip = st.columns(2) if tier != "rare" else (None, st.container())
             if go is not None and go.button(f"Add all {len(group)}", key=f"event_plan_group_{tag}_{_wk(kind)}",
@@ -894,16 +866,13 @@ def _kind_card(kind: str, group: list, tag: str, tier: str) -> None:
                 _skip(group, f"skipped {len(group)} {kind} events")
         _explain_block(lead)
         # Streamlit can't nest expanders, and the over-budget cards already sit in one.
-        single = len(group) == 1
         evidence = _evidence_lines(lead)
-        holder = (st.container() if tag == "over" else
-                  st.expander("Dates, people and costs" if not _no_cost(lead) else "Set a cost",
-                              expanded=_no_cost(lead) and single))
-        with holder:
-            for rec in group:
-                _instance(rec, _wk(rec.key), buttons=not single)
+        if len(group) > 1:
+            with (st.container() if tag == "over" else st.expander("Each date")):
+                for rec in group:
+                    _instance(rec)
         if evidence:
-            with (st.container() if tag == "over" else st.expander("Evidence")):
+            with (st.container() if tag == "over" else st.expander("Past events")):
                 shell.html('<ul style="margin:0;padding-left:1.1rem;font-size:.82rem">'
                            + "".join(f"<li>{escape(line)}</li>" for line in evidence) + "</ul>")
 
@@ -915,7 +884,6 @@ def _by_kind(rows: list) -> list[tuple[str, list]]:
     return sorted(groups.items(), key=lambda kv: (-max(r.priority for r in kv[1]), kv[0]))
 
 
-ADD_ALL = "event_plan_add_all_confirm"
 TIERS = (("reliable", "Staples"), ("occasional", "Occasional"), ("rare", "Tried once or twice"))
 
 
@@ -950,17 +918,42 @@ def _save_games(rows: list[dict], what: str) -> bool:
     return True
 
 
+def _basketball_days(games: list[dict]) -> None:
+    """Men's basketball at home against the SEC or a ranked team; one click starts an event on that day."""
+    st.markdown(f"**Men's basketball at home** ({len(games)})", help=game_schedule.basketball_note())
+    with st.container(key="event_plan_games", gap="xsmall"):
+        for game in games:
+            ref = f"game:{game['date'].isoformat()}"
+            planned = next((r for r in S.rows if r.get("suggestion_key") == ref), None)
+            rank = f"No. {game['rank']} " if game["rank"] else ""
+            clock = _clock12(game["time"])
+            label = (f"{'✓ ' if planned else ''}{_fmt(game['date'])} · {'**' if rank else ''}{rank}{game['opponent']}"
+                     f"{'**' if rank else ''}" + (f" · {clock}" if clock else ""))
+            if st.button(label, key=f"event_plan_game_{game['date'].isoformat()}", width="stretch",
+                         disabled=not can_edit and planned is None,
+                         help="In your plan. Click to edit." if planned else "Plan something around this game."):
+                S.open_next = ("planned", str(planned["planned_event_id"])) if planned else ("new", ref)
+
+
 def _game_days() -> None:
-    """The semester's games, which decide where tailgates and watch parties go. The treasurer fetches or fixes them."""
+    """The semester's games. Football ones decide where tailgates and watch parties go; the treasurer fetches those."""
     football = game_schedule.is_football_semester(semester)
+    hoops = game_schedule.basketball_home_games(*window)
+    if not football:
+        with st.expander(f"Game days · {len(hoops)}" if hoops else "Game days", expanded=bool(hoops)):
+            if hoops:
+                _basketball_days(hoops)
+            else:
+                shell.say("No games listed for this semester yet.", caption=True)
+        return
     frame = _games_frame()
     label = f"Game days · {len(frame)}" if len(frame) else "Game days"
-    with st.expander(label, expanded=football and frame.empty):
-        if not football:
-            shell.say("No football in this semester, so no tailgates or watch parties are suggested.", caption=True)
-            return
+    with st.expander(label, expanded=frame.empty):
+        if hoops:
+            _basketball_days(hoops)
+            st.markdown("**Football**")
         if frame.empty:
-            shell.say("No game schedule yet — ask the treasurer to fetch it." if not identity.can_write else
+            shell.say("No game schedule yet. Ask the treasurer to fetch it." if not identity.can_write else
                       "No game schedule yet. Fetch it once with AI, or type the games in below.", caption=True)
         else:
             shown = pd.DataFrame({
@@ -1020,26 +1013,23 @@ def _idea_list() -> None:
     if todo.empty:
         return
     with st.expander(f"From your idea list ({len(todo)})"):
-        shell.say("No cost yet — set one when you add it.", caption=True)
         for i, idea in enumerate(todo["idea"].tolist()):
             if st.button(f"Plan: {idea}", key=f"event_plan_idea_{_wk(idea)}_{i}", disabled=not can_edit, width="stretch"):
-                st.session_state[OPEN_KEY] = ("new", f"idea:{idea}")
-                _rerun_fragment()
+                S.open_next = ("new", f"idea:{idea}")
 
 
 def _suggestions() -> None:
     recs = S.recs
     _game_days()
-    st.markdown(f"#### Suggestions · {len(recs)}")
+    st.markdown(f"#### Suggestions · {len(recs)}",
+                help="From what this committee held before: when it usually happens, how many come and what it cost. "
+                     "Nothing is planned until you add it.")
     if not profiles:
         shell.say(
             f"{escape(title)} has no past events with a date to learn from yet, so there's nothing to suggest. "
             "You can still add events by hand: click a day on the calendar, or use Add event.", caption=True)
     elif not recs:
         shell.say("Every suggestion for this semester is planned or skipped.", caption=True)
-    else:
-        shell.say("From what this committee held before. Add or skip each one; open a card to change people or "
-                  "costs and the budget follows.", caption=True)
     st.toggle("Show one-off ideas", key=f"event_plan_one_offs_{committee_id}",
               help="Things the committee did only once. Off by default.")
     free_count = sum(1 for p in profiles if getattr(p, "free_event", False))
@@ -1051,32 +1041,19 @@ def _suggestions() -> None:
     addable, left_out = _bulk(fitting)
     bulk_total = sum(r.estimated_cost for r in addable)
     all_left, restore_right = st.columns(2)
-    if all_left.button(f"Add all that fit ({len(addable)} · {format_currency(bulk_total)})", key="event_plan_add_all",
-                       type="primary", disabled=not can_edit or not addable, width="stretch"):
-        st.session_state[ADD_ALL] = True
+    if all_left.button(f"Add all that fit ({len(addable)})", key="event_plan_add_all",
+                       type="primary", disabled=not can_edit or not addable, width="stretch",
+                       help=f"{format_currency(bulk_total)} in all. {left_out} Undo last change takes them all back.".strip()):
+        added = _pick_many(addable, f"added {len(addable)} suggestions")
+        if added:
+            _say(f"Added {_plural(added, 'event')} to your plan.")
+            _rerun_fragment()
     if restore_right.button(f"Restore skipped ({len(S.dismissed)})", key="event_plan_restore",
                             disabled=not can_edit or not S.dismissed, width="stretch"):
         before = sorted(S.dismissed)
         if _save_settings(set()):
             _set_undo("skipped", "restored the skipped suggestions", before=before)
             _rerun_fragment()
-    if st.session_state.get(ADD_ALL):
-        if not addable:
-            st.session_state[ADD_ALL] = False
-        else:
-            shell.notify("warning", f"Adds {_plural(len(addable), 'event')}, {format_currency(bulk_total)}. "
-                                    f"{left_out} Add them?".replace("  ", " "))
-            yes, no = st.columns(2)
-            if yes.button("Yes, add them", key="event_plan_add_all_yes", type="primary", width="stretch"):
-                added = _pick_many(addable, f"added {len(addable)} suggestions")
-                st.session_state[ADD_ALL] = False
-                if added:
-                    _say(f"Added {_plural(added, 'event')} to your plan.")
-                _rerun_fragment()
-            if no.button("Not now", key="event_plan_add_all_no", width="stretch"):
-                st.session_state[ADD_ALL] = False
-                _rerun_fragment()
-
     with st.container(height=760, border=False):
         tabs = st.tabs([label for _, label in TIERS])
         for (tier, label), tab in zip(TIERS, tabs):
@@ -1099,15 +1076,12 @@ def _suggestions() -> None:
 
 # --- The editor dialog -----------------------------------------------------------------
 
-_TIME = re.compile(r"^\s*([01]?\d|2[0-3]):([0-5]\d)\s*$")
-
-
-def _clock(text: str) -> tuple[str | None, bool]:
-    """(normalised 'HH:MM' or None, valid)."""
-    if not text.strip():
-        return None, True
-    match = _TIME.match(text)
-    return (f"{int(match.group(1)):02d}:{match.group(2)}", True) if match else (None, False)
+def _time_of(text: object) -> time | None:
+    match = re.match(r"^\s*(\d{1,2}):(\d{2})", _text(text))
+    try:
+        return time(int(match.group(1)), int(match.group(2))) if match else None
+    except ValueError:
+        return None
 
 
 def _refresh() -> None:
@@ -1115,36 +1089,144 @@ def _refresh() -> None:
     _rerun_fragment()
 
 
+DIALOG = "event_plan_dialog_"
+
+
+def _forget_dialog() -> None:
+    """The dialog closed: what was typed in it goes, so opening it again starts from what is saved."""
+    for key in [k for k in st.session_state if str(k).startswith(DIALOG)]:
+        st.session_state.pop(key, None)
+
+
+def _past_costs(kind: str | None) -> list[tuple[str, float]]:
+    """What this kind of event cost before: the usual figure, then the last few, newest first."""
+    profile = next((p for p in profiles if kind and getattr(p, "kind", None) == kind), None)
+    if profile is None:
+        return []
+    out = []
+    usual = float(profile.fixed_cost or 0) + float(profile.per_head_cost or 0) * int(profile.median_attendance or 0)
+    if usual > 0:
+        out.append(("Usual", round(usual, 2)))
+    seen = []
+    for row in getattr(profile, "evidence_rows", ()) or ():
+        when, _, _, linked, confirmed = row
+        day, cost = pd.to_datetime(when, errors="coerce"), float(confirmed or linked or 0)
+        if pd.notna(day) and cost > 0:
+            seen.append((day, cost))
+    return out + [(f"{day:%b %Y}", round(cost, 2)) for day, cost in sorted(seen, reverse=True)[:3]]
+
+
+def _use_cost(key: str, amount: float) -> None:
+    st.session_state[key] = float(amount)
+
+
+def _add_item(key: str, count: int) -> None:
+    rows = st.session_state[key]
+    rows.append({"uid": max([r["uid"] for r in rows], default=0) + 1, "name": "", "each": 0.0, "count": max(int(count), 1)})
+
+
+def _drop_item(key: str, uid: int) -> None:
+    st.session_state[key] = [r for r in st.session_state[key] if r["uid"] != uid]
+
+
+def _cost_editor(prefix: str, base: dict, kind: str | None, people: int, locked: bool) -> tuple[float, list[dict]]:
+    """A rough figure, or a list of things to buy that adds itself up. Returns (estimate, items)."""
+    items_key, rough_key = prefix + "items", prefix + "rough"
+    if items_key not in st.session_state:
+        st.session_state[items_key] = [{"uid": n, **item} for n, item in enumerate(plan_costs.clean_items(base["items"]), 1)]
+    rows = st.session_state[items_key]
+    st.session_state.setdefault(rough_key, float(base["cost"]))
+    rough = st.number_input("Rough cost", min_value=0.0, max_value=event_ideas.MAX_COST, step=10.0, format="%.2f",
+                            key=rough_key, disabled=locked or bool(rows),
+                            help="Your best guess is fine. If you itemize below, the items' total is used instead.")
+    past = [] if rows else _past_costs(kind)
+    if past and not locked:
+        with st.container(horizontal=True, vertical_alignment="center", key=prefix + "past"):
+            st.caption(f"{kind} before:")
+            for n, (label, amount) in enumerate(past):
+                st.button(f"{label} {_whole(amount)}".replace("$", "\\$"), key=f"{prefix}past_{n}",
+                          on_click=_use_cost, args=(rough_key, amount), help="Use this figure")
+    items = []
+    with st.expander(f"Itemize the cost ({len(rows)})" if rows else "Itemize the cost", expanded=bool(rows)):
+        for n, row in enumerate(rows):
+            uid = row["uid"]
+            with st.container(key=f"{prefix}item_{uid}"):
+                name_col, each_col, count_col, sum_col, drop_col = st.columns([3, 1.7, 1.4, 1.2, .7],
+                                                                              vertical_alignment="bottom")
+                shown = "visible" if n == 0 else "collapsed"
+                name = name_col.text_input("Item", value=row["name"], placeholder="Pizza", max_chars=plan_costs.MAX_NAME,
+                                           key=f"{prefix}name_{uid}", label_visibility=shown, disabled=locked)
+                each = each_col.number_input("Price each", min_value=0.0, max_value=plan_costs.MAX_EACH, step=1.0,
+                                             format="%.2f", value=float(row["each"]), key=f"{prefix}each_{uid}",
+                                             label_visibility=shown, disabled=locked)
+                count = count_col.number_input("How many", min_value=0, max_value=plan_costs.MAX_COUNT, step=1,
+                                               value=int(row["count"]), key=f"{prefix}count_{uid}",
+                                               label_visibility=shown, disabled=locked)
+                items.append({"name": name, "each": each, "count": count})
+                with sum_col:
+                    shell.html(f'<div class="ais-plan-linesum">{_whole(each * count)}</div>')
+                drop_col.button("", icon=":material/close:", key=f"{prefix}drop_{uid}", type="tertiary",
+                                help="Remove this item", on_click=_drop_item, args=(items_key, uid), disabled=locked)
+        if not locked and len(rows) < plan_costs.MAX_ITEMS:
+            with st.container(horizontal=True):
+                st.button("Add item", icon=":material/add:", key=prefix + "add_item", on_click=_add_item,
+                          args=(items_key, 1))
+                if people:
+                    st.button(f"Add one per person ({people})", icon=":material/group:", key=prefix + "add_each",
+                              type="tertiary", on_click=_add_item, args=(items_key, people))
+    return plan_costs.estimate(items, rough), plan_costs.clean_items(items)
+
+
 def _editor(mode: str, ref: str | None) -> None:
     """One form for every field of a planned event, a suggestion, or a new event."""
     ctx = st.session_state.get("_event_plan_ctx") or {"rows": [], "by_key": {}}
     rec = ctx["by_key"].get(ref) if mode == "suggested" else None
-    row = next((r for r in ctx["rows"] if str(r["planned_event_id"]) == str(ref)), None) if mode == "planned" else None
-    if mode == "suggested" and rec is None or mode == "planned" and row is None:
+    row = club = game = None
+    if mode == "planned":
+        wanted = outbox.real_id(int(ref))
+        row = next((r for r in ctx["rows"] if outbox.real_id(int(r["planned_event_id"])) == wanted), None)
+    if mode == "club" and not club_term.empty:
+        match = club_term[club_term["event_id"].astype(int) == int(ref)]
+        club = match.iloc[0].to_dict() if not match.empty else None
+    if mode == "new" and str(ref or "").startswith("game:"):
+        game = next((g for g in game_schedule.basketball_home_games(*window)
+                     if g["date"].isoformat() == str(ref)[5:]), None)
+    if (mode == "suggested" and rec is None) or (mode == "planned" and row is None) or (mode == "club" and club is None):
         shell.say("This event is no longer in the plan.", caption=True)
         return
-    prefix = f"event_plan_dialog_{mode}_{_wk(str(ref))}_"
+    prefix = f"{DIALOG}{mode}_{_wk(str(ref))}_"
     if row is not None:
         start_day = pd.to_datetime(row.get("event_date"), errors="coerce")
         base = {"title": str(row["title"]), "day": start_day.date() if pd.notna(start_day) else None,
                 "start": _text(row.get("start_time")), "end": _text(row.get("end_time")),
                 "place": _text(row.get("location")), "people": int(row.get("expected_attendance") or 0),
-                "fixed": float(row.get("fixed_cost") or 0), "head": float(row.get("per_head_cost") or 0),
+                "cost": float(row.get("estimated_cost") or 0), "items": row.get("cost_items") or [],
                 "note": _text(row.get("note"))}
-        if not base["fixed"] and not base["head"] and row.get("estimated_cost"):
-            base["fixed"] = float(row["estimated_cost"])  # an older row with only a total keeps that total
     elif rec is not None:
         base = {"title": rec.title, "day": rec.event_date, "start": rec.start_time or "", "end": "",
-                "place": rec.location or "", "people": int(rec.expected_attendance or 0), "fixed": float(rec.fixed_cost),
-                "head": float(rec.per_head_cost), "note": rec.reason[:event_ideas.MAX_NOTE]}
+                "place": rec.location or "", "people": int(rec.expected_attendance or 0),
+                "cost": 0.0 if _no_cost(rec) else round(float(rec.estimated_cost), 2), "items": [], "note": ""}
+    elif club is not None:
+        base = {"title": str(club["title"])[:event_ideas.MAX_TITLE], "day": club["day"], "start": _text(club.get("start_time")),
+                "end": _text(club.get("end_time")), "place": _text(club.get("location"))[:120],
+                "people": int(club["attendance"]) if not _blank(club.get("attendance")) else 0,
+                "cost": 0.0, "items": [], "note": ""}
+    elif game is not None:
+        rank = f"No. {game['rank']} " if game["rank"] else ""
+        base = {"title": f"Basketball vs {game['opponent']}", "day": game["date"], "start": game["time"] or "", "end": "",
+                "place": "O'Connell Center", "people": 0, "cost": 0.0, "items": [],
+                "note": f"Home game against {rank}{game['opponent']}" + (f", on {game['tv']}" if game["tv"] else "")}
     else:
         idea = str(ref)[5:] if ref and str(ref).startswith("idea:") else ""
-        pre = date.fromisoformat(ref) if ref and not idea else None
-        base = {"title": idea[:event_ideas.MAX_TITLE], "day": pre or max(window[0], min(TODAY, window[1])), "start": "", "end": "", "place": "",
-                "people": 0, "fixed": 0.0, "head": 0.0, "note": ""}
+        pre = date.fromisoformat(ref) if ref and re.fullmatch(r"\d{4}-\d\d-\d\d", str(ref)) else None
+        base = {"title": idea[:event_ideas.MAX_TITLE], "day": pre or max(window[0], min(TODAY, window[1])), "start": "",
+                "end": "", "place": "", "people": 0, "cost": 0.0, "items": [], "note": ""}
 
     if rec is not None:
-        shell.say("A suggestion: it isn't in your plan until you add it. " + escape(rec.reason), caption=True)
+        shell.say(escape(rec.reason), caption=True)
+    if club is not None or (row and plan_costs.club_event_id(row.get("suggestion_key"))):
+        shell.say("Already on the club calendar. What you save here stays in your plan; the club calendar isn't changed.",
+                  caption=True)
     locked = not can_edit
     name = st.text_input("Event name", value=base["title"], max_chars=event_ideas.MAX_TITLE, key=prefix + "title",
                          disabled=locked)
@@ -1154,70 +1236,45 @@ def _editor(mode: str, ref: str | None) -> None:
     when, begins, ends = st.columns([2, 1, 1])
     day = when.date_input("Date", value=day_value, min_value=window[0], max_value=window[1], key=prefix + "day",
                           disabled=locked)
-    start_text = begins.text_input("Starts", value=base["start"], placeholder="18:30", key=prefix + "start",
-                                   help="24-hour time, like 18:30. Leave empty if it isn't set.", disabled=locked)
-    end_text = ends.text_input("Ends", value=base["end"], placeholder="20:00", key=prefix + "end", disabled=locked)
-    place = st.text_input("Location", value=base["place"], max_chars=120, key=prefix + "place", disabled=locked)
-    people_col, head_col, fixed_col = st.columns(3)
+    begin = begins.time_input("Starts", value=_time_of(base["start"]), key=prefix + "start", step=900, disabled=locked)
+    finish = ends.time_input("Ends", value=_time_of(base["end"]), key=prefix + "end", step=900, disabled=locked)
+    place_col, people_col = st.columns([2, 1])
+    place = place_col.text_input("Location", value=base["place"], max_chars=120, key=prefix + "place", disabled=locked)
     people = people_col.number_input("People expected", min_value=0, max_value=5000, step=5, value=base["people"],
                                      key=prefix + "people", disabled=locked)
-    per_head = head_col.number_input("$ per person", min_value=0.0, max_value=1000.0, step=0.5, format="%.2f",
-                                     value=base["head"], key=prefix + "head", disabled=locked)
-    fixed = fixed_col.number_input("Fixed $", min_value=0.0, max_value=event_ideas.MAX_COST, step=5.0, format="%.2f",
-                                   value=base["fixed"], key=prefix + "fixed", disabled=locked)
-    total = round(float(fixed) + float(per_head) * int(people), 2)
-    shell.say(f"**Estimated cost: {format_currency(total)}** ({format_currency(fixed)} fixed + "
-              f"{format_currency(per_head)} x {int(people)} people)")
-    note = st.text_area("Note", value=base["note"], max_chars=event_ideas.MAX_NOTE, key=prefix + "note", disabled=locked)
+    kind = (row.get("kind") if row else rec.kind if rec else None) or event_ideas.event_kind(name)[0]
+    total, items = _cost_editor(prefix, base, kind, int(people), locked)
+    note = st.text_input("Note", value=base["note"], max_chars=event_ideas.MAX_NOTE, key=prefix + "note", disabled=locked)
+    shell.html(f'<div class="ais-plan-total"><span>{"Total of your items" if items else "Estimated cost"}</span>'
+               f'<b>{format_currency(total)}</b></div>')
     if locked:
         return
 
-    confirm_key = prefix + "confirm_delete"
-    if row is not None and st.session_state.get(confirm_key):
-        shell.notify("warning", f"Delete {row['title']}? It was planned at "
-                                f"{format_currency(float(row.get('estimated_cost') or 0))}. "
-                                "Undo last change brings it back right after.")
-        yes, keep, _ = st.columns([1.3, 1, 3])
-        if yes.button("Yes", type="primary", key=prefix + "yes"):
-            result = repo.delete_planned_event(int(row["planned_event_id"]), allowed, identity.email)
-            if result.error:
-                shell.notify("warning", result.error)
-            else:
-                _set_undo("deleted", f"deleted {row['title']}", row=_row_snapshot(row))
-                _say(f"Deleted {row['title']}.")
-                st.rerun()
-        if keep.button("No", key=prefix + "keep"):
-            st.session_state[confirm_key] = False
-            _refresh()
-        return
-
     save_col, cancel_col, delete_col = st.columns([1.4, 1, 1.4])
-    label = {"planned": "Save changes", "suggested": "Add to plan", "new": "Add to plan"}[mode]
+    label = {"planned": "Save changes", "suggested": "Add to plan", "new": "Add to plan", "club": "Add to plan"}[mode]
     if cancel_col.button("Cancel", key=prefix + "cancel"):
+        _forget_dialog()
         st.rerun()
     if save_col.button(label, type="primary", key=prefix + "save"):
-        start_clock, start_ok = _clock(start_text)
-        end_clock, end_ok = _clock(end_text)
-        if not (start_ok and end_ok):
-            shell.notify("warning", "Times need to look like 18:30, or be left empty.")
-            return
         frame = pd.DataFrame([{
             "title": name, "event_date": day, "estimated_cost": total, "expected_attendance": int(people),
-            "note": note, "kind": row.get("kind") if row else (rec.kind if rec else None),
+            "note": note, "kind": kind,
         }])
         cleaned, problems = event_ideas.clean_planned_events(frame, window, semester)
         if problems or not cleaned:
             for problem in dict.fromkeys(problems or ["Every event needs a name."]):
                 shell.notify("warning", problem)
             return
-        values = {**cleaned[0], "start_time": start_clock, "end_time": end_clock, "location": place.strip() or None,
-                  "fixed_cost": round(float(fixed), 2), "per_head_cost": round(float(per_head), 2)}
+        values = {**cleaned[0], "location": place.strip() or None, "cost_items": items,
+                  "start_time": f"{begin:%H:%M}" if begin else None, "end_time": f"{finish:%H:%M}" if finish else None,
+                  "fixed_cost": total, "per_head_cost": 0.0}
         if row is not None:
             values["planned_event_id"] = int(row["planned_event_id"])
         elif rec is not None:
             values = {**rec.as_planned_event(), **values}
         else:
             values["source"] = "manual"
+            values["suggestion_key"] = plan_costs.club_key(int(ref)) if club is not None else ref if game is not None else None
         result, new_id = repo.save_planned_event(int(committee_id), semester, values, allowed, identity.email)
         if result.error:
             shell.notify("warning", result.error)
@@ -1230,29 +1287,41 @@ def _editor(mode: str, ref: str | None) -> None:
             _set_undo("added", f"added {cleaned[0]['title']}", pids=[new_id], edits=edits)
         if rec is not None:
             st.session_state.get(EDITS, {}).pop(rec.key, None)
+        _forget_dialog()
         _say(f"{'Saved' if row is not None else 'Added'} {cleaned[0]['title']}.")
         st.rerun()
     if row is not None and delete_col.button("Delete event", key=prefix + "delete"):
-        st.session_state[confirm_key] = True
-        _refresh()
+        result = repo.delete_planned_event(int(row["planned_event_id"]), allowed, identity.email)
+        if result.error:
+            shell.notify("warning", result.error)
+            return
+        _set_undo("deleted", f"deleted {row['title']}", row=_row_snapshot(row))
+        _forget_dialog()
+        _say(f"Deleted {row['title']}. Undo last change brings it back.")
+        st.rerun()
 
 
-@st.dialog("Edit event" if can_edit else "Event", width="medium", on_dismiss="rerun")
+@st.dialog("Edit event" if can_edit else "Event", width="medium", on_dismiss=_forget_dialog)
 def _dialog_planned(ref):
     _editor("planned", ref)
 
 
-@st.dialog("Suggested event", width="medium", on_dismiss="rerun")
+@st.dialog("Suggested event", width="medium", on_dismiss=_forget_dialog)
 def _dialog_suggested(ref):
     _editor("suggested", ref)
 
 
-@st.dialog("Add an event", width="medium", on_dismiss="rerun")
+@st.dialog("Add an event", width="medium", on_dismiss=_forget_dialog)
 def _dialog_new(ref):
     _editor("new", ref)
 
 
-_DIALOGS = {"planned": _dialog_planned, "suggested": _dialog_suggested, "new": _dialog_new}
+@st.dialog("Add costs to this event" if can_edit else "Event", width="medium", on_dismiss=_forget_dialog)
+def _dialog_club(ref):
+    _editor("club", ref)
+
+
+_DIALOGS = {"club": _dialog_club, "planned": _dialog_planned, "suggested": _dialog_suggested, "new": _dialog_new}
 
 
 # --- The planner: one fragment ----------------------------------------------------------------
@@ -1261,6 +1330,7 @@ _DIALOGS = {"planned": _dialog_planned, "suggested": _dialog_suggested, "new": _
 @st.fragment
 def _planner() -> None:
     _sync()
+    S.open_next = None   # what a button inside a card asked to open
     to_open = st.session_state.pop(OPEN_KEY, None)
     _top()
 
@@ -1275,10 +1345,11 @@ def _planner() -> None:
     calendar_column, suggestion_column = st.columns([3, 1.45], gap="medium")
     with calendar_column:
         with st.container(key="event_plan_main"):
-            _hint_row()
-            shell.html(cal.legend_markup())
+            _tools()
+            shell.html(cal.legend_markup(suggestions=bool(st.session_state.get(SHOW_KEY))))
             dated = [pd.to_datetime(r.get("event_date"), errors="coerce") for r in S.rows]
-            first_days = [d.date() for d in dated if pd.notna(d)] + [r.event_date for r in S.recs]
+            first_days = [d.date() for d in dated if pd.notna(d)] + [r.event_date for r in S.recs] + (
+                [] if club_term.empty else [d for d in club_term["day"] if d >= TODAY])
             start = min(first_days) if first_days else (TODAY if window[0] <= TODAY <= window[1] else window[0])
             event = cal.plan_calendar(
                 start, _items(), key=f"event_plan_cal_{committee_id}_{semester}", editable=can_edit,
@@ -1290,16 +1361,12 @@ def _planner() -> None:
                 event = cal.parse_trigger(injected)
             if event is not None:
                 to_open = _from_calendar(event) or to_open
-            shell.say(
-                "Solid: your plan. Dashed: suggestions, not planned yet (+ adds one). Plain grey: already on the "
-                "club calendar. " + ("Click an empty day to add an event." if can_edit
-                                     else "Only the committee's VP edits the plan."),
-                caption=True)
             to_open = _plan_list() or to_open
     with suggestion_column:
         with st.container(key="event_plan_side"):
             _suggestions()
 
+    to_open = S.open_next or to_open
     if to_open is not None:
         mode, ref = to_open
         _DIALOGS[mode](ref)

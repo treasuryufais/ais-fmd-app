@@ -747,8 +747,60 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
   .stApp[data-test-script-state="running"]::before {{
     content: ""; position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 1000000;
     background: linear-gradient(90deg, transparent, {t.ACCENT} 50%, transparent) no-repeat;
-    background-size: 40% 100%; animation: ais-progress 1.2s linear infinite; pointer-events: none;
+    background-size: 40% 100%; pointer-events: none;
+    /* Quick reruns finish before the line would show, so an instant save doesn't flash it. */
+    animation: ais-fade .2s ease-out .5s both, ais-progress 1.2s linear infinite;
   }}
+  .ais-tip {{ position: relative; display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px;
+    border-radius: 50%; box-shadow: inset 0 0 0 1px {t.INK_MUTE}; color: {t.INK_SOFT}; font-size: 11px; font-weight: 600;
+    line-height: 1; cursor: help; vertical-align: middle; }}
+  .ais-tip::before {{ content: ""; position: absolute; inset: -10px; }}  /* a bigger target than the mark */
+  .ais-tip::after {{ content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 8px); width: max-content;
+    max-width: 250px; padding: 9px 12px; border-radius: 12px; background: {t.INK}; color: {t.CARD}; font-size: 13px;
+    font-weight: 400; line-height: 1.4; text-align: left; white-space: normal; letter-spacing: 0; text-transform: none;
+    opacity: 0; visibility: hidden; transform: translate(-50%, 4px); z-index: 60; pointer-events: none;
+    transition: opacity .15s ease-out, transform .15s {EASE}; }}
+  .ais-tip:hover::after, .ais-tip:focus::after {{ opacity: 1; visibility: visible; transform: translate(-50%, 0); }}
+  .ais-tip:focus-visible {{ outline: 2px solid {t.ACCENT}; outline-offset: 2px; }}
+
+  /* Plan: budget, spent, planned, left. */
+  .ais-plan-figs {{ display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 12px 24px;
+    align-items: end; }}
+  .ais-plan-figs .lab {{ display: flex; align-items: center; gap: 6px; font-size: 14px; color: {t.INK_SOFT}; }}
+  .ais-plan-figs .lab > i {{ width: 12px; height: 12px; border-radius: 4px; }}
+  .ais-plan-figs b {{ display: block; font-size: 26px; line-height: 1.2; font-weight: 600; color: {t.INK};
+    font-variant-numeric: tabular-nums; }}
+  .ais-plan-figs .big b {{ font-size: 38px; line-height: 1.1; }}
+  .ais-plan-figs .big .lab {{ color: {t.INK}; font-weight: 600; }}
+  .ais-plan-bar {{ position: relative; margin-top: 14px; padding-bottom: 22px; }}
+  .ais-plan-bar .track {{ display: flex; height: 22px; border-radius: 8px; overflow: hidden; background: {t.SUBTLE};
+    box-shadow: inset 0 0 0 1px {t.GRID}; }}
+  .ais-plan-bar .track i {{ display: block; transition: width .25s {EASE}; }}
+  .ais-plan-bar .tick {{ position: absolute; top: -4px; height: 32px; border-left: 2px solid {t.INK_SOFT}; }}
+  .ais-plan-bar .ticklabel {{ position: absolute; bottom: 0; font-size: 12px; color: {t.INK_SOFT}; white-space: nowrap; }}
+  .ais-plan-say {{ margin-top: 8px; font-weight: 600; color: {t.INK}; }}
+  .ais-plan-linesum {{ height: 40px; display: flex; align-items: center; font-weight: 600; font-variant-numeric: tabular-nums; }}
+  .ais-plan-total {{ display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0 2px;
+    border-top: 1px solid {t.GRID}; color: {t.INK_SOFT}; }}
+  .ais-plan-total b {{ font-size: 24px; color: {t.INK}; font-variant-numeric: tabular-nums; }}
+  @media (max-width: 640px) {{
+    .ais-plan-figs {{ grid-template-columns: 1fr 1fr; }}
+    /* Tips open inside the screen: from the left edge for the left column, from the right for the right. */
+    .ais-tip::after {{ max-width: 210px; }}
+    .ais-plan-figs .fig:nth-child(odd) .ais-tip::after {{ left: -60px; transform: translateY(4px); }}
+    .ais-plan-figs .fig:nth-child(odd) .ais-tip:hover::after, .ais-plan-figs .fig:nth-child(odd) .ais-tip:focus::after {{ transform: none; }}
+    .ais-plan-figs .big {{ grid-column: 1 / -1; order: -1; }}
+    /* A cost item keeps to two lines on a phone: the name, then price, count, total and remove. */
+    [class*="event_plan_dialog_"][class*="_item_"] [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; gap: .4rem; }}
+    [class*="event_plan_dialog_"][class*="_item_"] [data-testid="stColumn"] {{ flex: 1 1 18% !important; min-width: 0 !important; width: auto !important; }}
+    [class*="event_plan_dialog_"][class*="_item_"] [data-testid="stColumn"]:first-child {{ flex: 1 1 100% !important; }}
+  }}
+
+  .ais-save-failed {{ color: {t.INK}; font-size: .92rem; line-height: 1.4; }}
+  .st-key-ais_save_failures {{ position: fixed; bottom: 16px; left: 50%; translate: -50% 0; width: min(760px, calc(100vw - 32px));
+    z-index: 999980; }}
+  [class*="st-key-save_failed_"] {{ box-shadow: {t.SHADOW}; background: {t.CARD}; border: 1px solid {t.OVER}; border-radius: 16px;
+    padding: .7rem 1rem; animation: ais-fade .18s ease-out both; }}
 
   /* Inputs: one height, one radius, one label rhythm; one focus ring everywhere. */
   [data-testid="stWidgetLabel"] {{ margin-bottom: .25rem; min-height: 0; }}

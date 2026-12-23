@@ -24,6 +24,8 @@ import json
 import re
 import time
 from datetime import date, datetime, timezone
+from functools import lru_cache
+from pathlib import Path
 
 from .. import settings
 from .categorize import llm, metering
@@ -198,3 +200,41 @@ def fetch_schedule(semester: str, *, actor: str, backend=None, gate=None, client
         return rows
     except Exception:  # noqa: BLE001 - this button must never break the page
         return None
+
+
+# --- Men's basketball at home -----------------------------------------------------
+
+BASKETBALL_PATH = Path(__file__).resolve().parents[1] / "config" / "basketball_games.json"
+
+
+@lru_cache(maxsize=1)
+def _basketball() -> dict:
+    try:
+        return json.loads(BASKETBALL_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def basketball_home_games(start: date, end: date) -> list[dict]:
+    """The home games worth planning around inside a semester: {date, opponent, time, tv, rank}, by date."""
+    out = []
+    for game in _basketball().get("games", []):
+        try:
+            day = date.fromisoformat(str(game["date"]))
+            opponent = str(game["opponent"]).strip()
+        except (KeyError, ValueError):
+            continue
+        if opponent and start <= day <= end:
+            out.append({"date": day, "opponent": opponent, "time": game.get("time"), "tv": game.get("tv"),
+                        "rank": game.get("rank")})
+    return sorted(out, key=lambda g: g["date"])
+
+
+def basketball_note() -> str:
+    """Where the list came from and how old it is."""
+    data = _basketball()
+    checked, ranked = (date.fromisoformat(data[k]) if data.get(k) else None for k in ("checked_on", "rank_as_of"))
+    said = "SEC and top-ranked opponents at the O'Connell Center. Times are Eastern and can still move."
+    if checked:
+        said += f" Checked {checked:%b} {checked.day}, {checked.year}."
+    return said + (f" Ranks: AP poll of {ranked:%b} {ranked.day}." if ranked else "")

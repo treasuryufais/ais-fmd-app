@@ -56,9 +56,11 @@ def _css() -> str:
 .ais-meter .bar {{ flex:0 0 160px; height:6px; border-radius:999px; background:{t.GRID}; overflow:hidden; display:block; }}
 .ais-meter .bar i {{ display:block; height:6px; background:{t.INK}; }}
 .ais-meter b {{ color:{t.INK}; font-weight:600; }}
-.st-key-ais-savebar {{ position:sticky; bottom:12px; z-index:20; background:{t.INK}; color:{t.ON_INK};
+/* Sticky belongs on the wrapper: the bar itself has no room to travel inside it. */
+[data-testid="stLayoutWrapper"]:has(> [class*="st-key-ais-savebar"]) {{ position:sticky; bottom:12px; z-index:20; }}
+[class*="st-key-ais-savebar"] {{ background:{t.INK}; color:{t.ON_INK};
   border-radius:24px; padding:10px 14px 10px 22px; box-shadow:{t.SHADOW_HOVER}; }}
-.st-key-ais-savebar p, .st-key-ais-savebar strong {{ color:{t.ON_INK}; margin:0; }}
+[class*="st-key-ais-savebar"] p, [class*="st-key-ais-savebar"] strong {{ color:{t.ON_INK}; margin:0; }}
 .ais-glance {{ display:flex; flex-wrap:wrap; gap:8px; }}
 .ais-glance span {{ background:{t.SUBTLE}; border-radius:999px; padding:5px 12px; font-size:14px; }}
 </style>

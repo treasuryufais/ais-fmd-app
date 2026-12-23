@@ -19,7 +19,7 @@ from ais_fmd import settings
 from ais_fmd.config.categories import committee_name
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import model_runs
-from ais_fmd.ui import inbox, shell
+from ais_fmd.ui import batch, inbox, shell
 from ais_fmd.ui.flags import load_flags_or_none
 
 _FLASH = "_spend_review_flash"
@@ -172,15 +172,22 @@ def _flash() -> None:
         shell.notify(kind, text)
 
 
+FINE = "Fine as booked"
+HANDLED = "I handled it"
+_STATUS = {FINE: "dismissed", HANDLED: "resolved"}
+
+
+@st.fragment
 def _open_flags(open_reviews: pd.DataFrame, transactions: pd.DataFrame, identity) -> None:
     if open_reviews.empty:
         return
     charges = transactions.set_index("transactionid")
+    open_reviews = open_reviews[open_reviews["transaction_id"].astype(int).isin(charges.index)]
+    keys = {int(i): f"spend_verdict_{int(i)}" for i in open_reviews["review_id"]}
+    batch.choose_rest("spend", "The rest are fine as booked", keys.values(), FINE, disabled=identity.read_only)
     for _, review in open_reviews.iterrows():
         review_id = int(review["review_id"])
         tid = int(review["transaction_id"])
-        if tid not in charges.index:
-            continue
         charge = charges.loc[tid]
         booked = committee_name(review["booked_committee_id"]) or "no committee"
         with st.container(border=True):
@@ -205,17 +212,19 @@ def _open_flags(open_reviews: pd.DataFrame, transactions: pd.DataFrame, identity
             else:
                 st.caption("For you, not a VP: check it against the bank record or the roster.")
 
-            left, right = st.columns(2)
-            if left.button("Done", key=f"spend_done_{review_id}", disabled=identity.read_only):
-                _close(review_id, "resolved", identity)
-            if right.button("Fine as booked", key=f"spend_dismiss_{review_id}", disabled=identity.read_only):
-                _close(review_id, "dismissed", identity)
+            st.radio("Your answer", list(_STATUS), index=None, key=keys[review_id], horizontal=True,
+                     label_visibility="collapsed", disabled=identity.read_only)
+
+    ready = {rid: st.session_state.get(key) for rid, key in keys.items() if st.session_state.get(key)}
+    batch.save_bar("spend", len(ready), 0, "answer", keys.values(), lambda: _close(ready, identity),
+                   disabled=identity.read_only)
 
 
-def _close(review_id: int, status: str, identity) -> None:
-    result = repo.resolve_spend_review(review_id, status, identity.email)
-    if result.error:
-        shell.error_state("Could not close it", result.error)
+def _close(ready: dict[int, str], identity) -> None:
+    refused = [error for rid, answer in ready.items()
+               if (error := repo.resolve_spend_review(rid, _STATUS[answer], identity.email).error)]
+    if refused:
+        shell.error_state(f"Could not close {len(refused)} of {len(ready)}", refused[0])
         return
-    st.session_state[_FLASH] = ("success", "Closed.")
+    st.session_state[_FLASH] = ("success", f"Closed {len(ready)}.")
     st.rerun()
