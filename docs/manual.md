@@ -135,9 +135,15 @@ can check it.
 
 1. Export the full statements: Wells Fargo checking as CSV, Venmo as CSV.
 2. **Transactions > Import & review.** Upload each file. Overlapping dates are safe: a row already in
-   the books is skipped. Read any warning.
-3. **Reconciliation** (profile menu). Record the statement period with the opening and closing balance
-   from the statement's header. This is the step that catches a missing statement.
+   the books is skipped. Read any warning. When the file is in, the page asks **What did the bank say
+   you had?** Type the balance your bank app shows after the last charge in the file and press
+   **Save balance**. That one number ties the file to the bank: Home's first figure then reads "In the
+   bank" and moves with every later import. Until you give it, Home says "In the books, not checked
+   against the bank". A file whose rows are all in the books already still asks, so you can upload an
+   old export just to give the balance.
+3. **Reconciliation** (profile menu). The balance you gave on import is recorded here as that file's
+   period, with whether the books agree with it. You can also record a period by hand, with the opening
+   and closing balance from a statement's header. This is the step that catches a missing statement.
 4. **Transactions > Needs attention.** Three lists:
    - *Uncategorized*: charges with no committee. Book each one, largest first.
    - *Disputed by VPs*: charges a VP flagged as not theirs. Move it or explain, and reply. The VP
@@ -148,7 +154,10 @@ can check it.
 
 ### At the start of a semester
 
-1. **Treasury > Terms.** Add the term, its dues rates and price dates.
+1. **Treasury > Terms.** Add the term, its dues rates and price dates, and under **Sponsorship
+   expected** the full amount you expect from sponsors for the term (what has arrived plus what they
+   still owe). Home adds the part that has not arrived to the projected balance and takes it off as
+   each sponsor pays, even after the term ends.
 2. **Treasury > Budgets.** Give each committee its budget. "What committees asked for" lists each
    VP's request for that term with their reason; a request for a semester whose term you have not
    added yet is counted in a note until you add it. Saving a committee's budget is the answer, and
@@ -169,7 +178,8 @@ can check it.
 ### Through the semester
 
 - **Home** is the summary: bank balance, where it is heading, dues, which committees are near their
-  budget, and what needs you.
+  budget, and what needs you. Once a term is over, Home stops assuming more spending: the second
+  figure is the balance plus whatever sponsors still owe.
 - **Events > Charges.** Confirm the links between charges and events, for any committee.
 - **Events > Plan.** Pick a committee to see, and change, the same plan its VP is working on.
 - **My Committee.** Pick any committee to see exactly what its VP sees.
