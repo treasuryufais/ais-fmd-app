@@ -1,4 +1,4 @@
-"""My Plan: a VP's budget for their own committee, its three saves, and who may reach any of it."""
+"""My Plan: a VP's budget for their own committee, its two saves, and who may reach any of it."""
 
 from __future__ import annotations
 
@@ -26,16 +26,14 @@ from routes import my_plan as page_module
 from .conftest import OTHER_COMMITTEE, OWN_COMMITTEE, session_cookie
 
 PAGE = "/committee/plan"
-LINES, FILL, REQUEST = PAGE + "/lines", PAGE + "/fill", PAGE + "/request"
+LINES, FILL = PAGE + "/lines", PAGE + "/fill"
 VP = "membership@example.test"
 NOW, NEXT, LAST_SPRING = "Fall 2026", "Spring 2027", "Spring 2026"
-REASON = "Two more socials than last spring and a bigger end-of-term dinner."
 EVERYONE_ELSE = ["member", "president", "treasurer", "admin"]
 SHEET = '<table class="plansheet"'
 POSTS = {
     LINES: {"view": "this", "purpose-0": "Merch", "amount-0": "120"},
     FILL: {"view": "this", "basis": LAST_SPRING, "use": "Meeting Food"},
-    REQUEST: {"amount": "2500", "reason": REASON},
 }
 
 
@@ -68,14 +66,9 @@ def _lines(semester: str = NOW, committee: int = OWN_COMMITTEE) -> dict[str, tup
     return {r["purpose"]: (float(r["amount"]), None if pd.isna(r["note"]) else r["note"]) for r in saved.to_dict("records")}
 
 
-def _requests(semester: str = NEXT, committee: int = OWN_COMMITTEE) -> list[dict]:
-    data.forget()
-    return repo.load_budget_requests((committee,), semester).to_dict("records")
-
-
 def _nothing_stored() -> bool:
     data.forget()
-    return repo.load_plan_lines(None, None).empty and repo.load_budget_requests(None, None).empty
+    return repo.load_plan_lines(None, None).empty
 
 
 def _spent(semester: str) -> dict[str, float]:
@@ -109,12 +102,6 @@ def _sheet(text: str) -> list[dict]:
 
 def _whole(amount: float) -> str:
     return f"${amount:,.0f}"
-
-
-def _switch(visit, person: str):
-    """The same browser as someone else: the cookie the last answer set is dropped first."""
-    visit(person).cookies.clear()
-    return visit(person)
 
 
 # --- Who gets the page -------------------------------------------------------------------
@@ -389,7 +376,6 @@ def test_a_form_with_too_many_rows_or_fields_is_refused(visit):
     browser = visit("vp")
     many = _rows(*[(f"Thing {n}", "5") for n in range(page_module.MOST_ROWS + 1)])
     assert browser.post(LINES, data=many).status_code == 400
-    assert browser.post(REQUEST, data=POSTS[REQUEST] | {f"extra{n}": "x" for n in range(9)}).status_code == 400
     assert _nothing_stored()
 
 
@@ -400,8 +386,6 @@ def test_with_the_route_naming_another_committee_the_backend_still_refuses(visit
     assert plan_answer.status_code == 403 and "You can only plan for your own committee." in plan_answer.text
     fill_answer = browser.post(FILL, data=POSTS[FILL])
     assert fill_answer.status_code == 403 and "You can only plan for your own committee." in fill_answer.text
-    request_answer = browser.post(REQUEST, data=POSTS[REQUEST])
-    assert request_answer.status_code == 403 and "You can only send a request for your own committee." in request_answer.text
     assert _nothing_stored()
 
 
@@ -523,8 +507,6 @@ def test_next_semester_starts_from_what_the_same_season_cost_before(visit):
     rows = _sheet(answer.text)
     assert [(r["purpose"], r["figures"]) for r in rows[: len(spent)]] == [(c, [format_currency(a)]) for c, a in spent.items()]
     assert "Planned so far" not in answer.text
-    assert f"{plan.default_request(0.0, figures['typical']):.2f}" in re.search(r'name="amount" value="([^"]*)"', answer.text).group(1)
-    assert ">Send to the treasurer</button>" in answer.text
 
 
 @pytest.mark.parametrize("asked, used", [("150", 150), ("50", 50), ("200", 200), ("151", 100), ("45", 100), ("205", 100), ("abc", 100), ("1e2", 100), ("", 100)])
@@ -551,7 +533,6 @@ def test_with_no_earlier_term_of_that_season_there_is_no_suggestion(visit, monke
     assert "No earlier Spring term to go on, so there's no suggestion." in answer.text
     assert 'type="range"' not in answer.text
     assert '<th scope="col" class="num">Last time</th>' in answer.text
-    assert 'name="amount" value="0.00"' in answer.text
 
 
 def test_a_semester_not_named_like_one_has_no_next(visit, monkeypatch):
@@ -559,77 +540,26 @@ def test_a_semester_not_named_like_one_has_no_next(visit, monkeypatch):
     browser = visit("vp")
     answer = browser.get(PAGE, params={"view": "next"})
     assert answer.status_code == 200 and "Can't tell which semester comes next" in answer.text
-    assert browser.post(REQUEST, data=POSTS[REQUEST]).status_code == 409
     assert browser.post(LINES, data=POSTS[LINES] | {"view": "next"}).status_code == 409
     assert _nothing_stored()
 
 
-# --- The budget request ------------------------------------------------------------------
+# --- Nobody asks for a budget here -------------------------------------------------------
 
 
-def test_a_budget_request_is_stored_and_can_be_updated(visit, fresh_sample):
-    audit_before = len(repo.load_audit(5000))
-    browser = visit("vp")
-    answer = browser.post(REQUEST, data={"amount": "$4,400", "reason": f"  {REASON}  ", "scale": "120"})
-    assert (answer.status_code, answer.headers["location"]) == (303, "/committee/plan?view=next&scale=120#request")
-    stored = _requests()
-    assert len(stored) == 1
-    assert (float(stored[0]["amount"]), stored[0]["reason"], stored[0]["requested_by"]) == (4400.0, REASON, VP)
-    log = repo.load_audit(5000)
-    assert len(log) == audit_before + 1
-    entry = log[log["action"] == "budget request"].iloc[0]
-    assert (entry["actor"], entry["field"]) == (VP, f"committee {OWN_COMMITTEE} / {NEXT}")
-
-    page = browser.get(answer.headers["location"])
-    assert f"Budget request for {NEXT} sent to the treasurer." in page.text
-    assert f"for $4,400.00: {html.escape(REASON)}" in page.text
-    assert 'name="amount" value="4400.00"' in page.text and f">{html.escape(REASON)}</textarea>" in page.text
-    assert ">Update request</button>" in page.text
-
-    again = browser.post(REQUEST, data={"amount": "5000.50", "reason": "The formal moved to spring, so it now sits in this term."})
-    assert again.status_code == 303
-    stored = _requests()
-    assert len(stored) == 1 and float(stored[0]["amount"]) == 5000.5 and stored[0]["reason"].startswith("The formal moved")
-    assert _requests(NOW) == [] and _lines(NEXT) == {}
+@pytest.mark.parametrize("person", ["vp", *EVERYONE_ELSE])
+def test_there_is_no_way_to_ask_for_a_budget(visit, person):
+    """The treasurer sets every budget and a VP keeps to it (Mason, 2026-12-23). The old address takes nothing from anyone."""
+    answer = visit(person).post(PAGE + "/request", data={"amount": "2500", "reason": "Two more socials than last spring."})
+    assert answer.status_code in (404, 405)
 
 
-@pytest.mark.parametrize("amount, reason, says", [
-    ("", REASON, "Ask for an amount above $0."),
-    ("0", REASON, "Ask for an amount above $0."),
-    ("plenty", REASON, "Enter the amount as a number, such as 2500 or 2500.00."),
-    ("-50", REASON, "Enter the amount as a number"),
-    ("1e4", REASON, "Enter the amount as a number"),
-    ("100000.01", REASON, "That amount looks too large."),
-    ("2500", "socials", "Say in a sentence what the money is for."),
-    ("2500", "   ", "Say in a sentence what the money is for."),
-    ("2500", "x" * 501, "Keep the reason under 500 characters."),
-])
-def test_a_request_that_will_not_do_is_refused_and_kept(visit, amount, reason, says):
-    answer = visit("vp").post(REQUEST, data={"amount": amount, "reason": reason, "scale": "150"})
-    assert answer.status_code == 422
-    assert "Not saved" in answer.text and html.escape(says) in answer.text
-    assert f'name="amount" value="{amount}"' in answer.text and f">{reason.strip()}</textarea>" in answer.text
-    assert 'name="scale" value="150"' in answer.text        # the page comes back on the same estimate
-    assert _nothing_stored()
-
-
-def test_a_site_that_cannot_store_requests_says_so(visit, monkeypatch):
-    def missing(*_a, **_k):
-        raise RuntimeError("no such table")
-
-    monkeypatch.setattr(repo, "load_budget_requests", missing)
-    browser = visit("vp")
-    page = browser.get(PAGE, params={"view": "next"})
-    assert "Budget requests can't be sent from this site yet." in page.text and 'action="/committee/plan/request"' not in page.text
-    answer = browser.post(REQUEST, data=POSTS[REQUEST])
-    assert answer.status_code == 409
-
-
-def test_a_request_that_fails_to_send_says_so(visit, monkeypatch):
-    monkeypatch.setattr(repo, "save_budget_request", lambda *a, **k: UpdateResult(error="The database did not answer."))
-    answer = visit("vp").post(REQUEST, data=POSTS[REQUEST])
-    assert answer.status_code == 502 and "The database did not answer." in answer.text
-    assert f">{html.escape(REASON)}</textarea>" in answer.text
+@pytest.mark.parametrize("address", ["/committee", "/committee/transactions", PAGE + "?view=this", PAGE + "?view=next", "/events/plan", "/assistant"])
+def test_no_vp_page_offers_or_mentions_a_request(visit, address):
+    page = visit("vp").get(address)
+    assert page.status_code == 200
+    for words in ("budget request", "request a budget", "ask for your budget", "send to the treasurer", "/plan/request"):
+        assert words not in page.text.lower(), f"{address} says {words!r}"
 
 
 def test_the_charges_banner_leads_to_events_charges(visit, monkeypatch):

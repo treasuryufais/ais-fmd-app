@@ -223,27 +223,6 @@
   {{ editor(b.editor) }}
   {{ charts(b.charts) }}
   {{ fill(b.fill) }}
-
-  <section id="request" class="planrequest" aria-labelledby="request-title">
-    <h2 class="sectionhead small" id="request-title">Budget request</h2>
-    {% if not b.requests_stored %}
-    <p class="caption">Budget requests can't be sent from this site yet.</p>
-    {% else %}
-    {% if b.request.sent %}<p class="caption">{{ b.request.sent }}</p>{% endif %}
-    <p class="caption">The treasurer sets every budget. This tells them what you'd like and why.</p>
-    {{ oops("request") }}
-    <form method="post" action="/committee/plan/request" class="flagform">
-      <input type="hidden" name="scale" value="{{ scale }}">
-      <label class="field"><span>Amount</span>
-        <input class="control num" name="amount" value="{{ b.request.amount }}" inputmode="decimal" autocomplete="off" required>
-      </label>
-      <label class="field"><span>What it's for</span>
-        <textarea class="control" name="reason" rows="3" minlength="{{ b.request.least }}" maxlength="{{ b.request.most }}" required>{{ b.request.reason }}</textarea>
-      </label>
-      <p class="formend"><button class="btn">{{ b.request.label }}</button></p>
-    </form>
-    {% endif %}
-  </section>
   {% endif %}
   {% endif %}
 {% endif %}

@@ -326,29 +326,25 @@ def _ahead(page: str) -> str:
     return page.split('<section class="card aheadcard"')[1].split("</section>")[0] if "aheadcard" in page else ""
 
 
-def test_a_vp_between_terms_is_shown_the_next_semesters_two_jobs_in_order(visit, monkeypatch):
+def test_a_vp_between_terms_is_shown_the_next_semesters_events_to_plan(visit, monkeypatch):
     monkeypatch.setattr(committee, "term_over", lambda terms, semester: True)
     monkeypatch.setattr(committee.repo, "load_planned_events", lambda own, semester: pd.DataFrame(columns=["estimated_cost"]))
-    monkeypatch.setattr(committee.repo, "load_budget_requests", lambda own, semester: pd.DataFrame())
     page = visit("vp").get("/committee").text
     card = _ahead(page)
     assert '<h2 id="ahead-title">Next: Spring 2027</h2>' in card and "Fall 2026 ended Dec 18." in card
-    assert card.index("Plan your events") < card.index("Ask for your budget")
-    assert 'href="/events/plan?semester=Spring+2027"' in card and 'href="/committee/plan?view=next#request"' in card
-    assert "Nothing planned yet." in card and "Not sent yet." in card
-    assert card.count("radio_button_unchecked") == 2 and card.count("(not started)") == 2      # said in words too, not by the mark alone
+    assert "Plan your events" in card and "budget" not in card.lower(), "the treasurer sets the budget: a VP is not told to ask for one"
+    assert 'href="/events/plan?semester=Spring+2027"' in card and "Nothing planned yet." in card
+    assert card.count("radio_button_unchecked") == 1 and card.count("(not started)") == 1      # said in words too, not by the mark alone
     assert page.index("aheadcard") < page.index('class="tiles"'), "it leads the page: the term on it is over"
 
-    # How far each has got, read for this VP's own committee and the next semester, and nothing wider.
+    # How far it has got, read for this VP's own committee and the next semester, and nothing wider.
     asked = []
     monkeypatch.setattr(committee.repo, "load_planned_events",
                         lambda own, semester: asked.append(("plan", own, semester)) or pd.DataFrame({"estimated_cost": [120.0, 80.5, None]}))
-    monkeypatch.setattr(committee.repo, "load_budget_requests", lambda own, semester: asked.append(("ask", own, semester)) or pd.DataFrame(
-        {"amount": [3200.0], "reason": ["Two more GBMs"], "requested_at": ["2026-12-20 10:00:00"]}))
     card = _ahead(visit("vp").get("/committee").text)
-    assert "3 events planned, about $200.50." in card and "Sent Dec 20 for $3,200.00." in card
-    assert card.count("check_circle") == 2 and card.count("(started)") == 2
-    assert asked == [("plan", (OWN_COMMITTEE,), "Spring 2027"), ("ask", (OWN_COMMITTEE,), "Spring 2027")]
+    assert "3 events planned, about $200.50." in card
+    assert card.count("check_circle") == 1 and card.count("(started)") == 1
+    assert asked == [("plan", (OWN_COMMITTEE,), "Spring 2027")]
 
 
 def test_the_next_semester_card_is_only_for_a_vp_on_their_latest_term_once_it_is_over(visit, monkeypatch):
@@ -370,8 +366,5 @@ def test_the_next_semester_card_leaves_out_what_this_site_cannot_store(visit, mo
         raise RuntimeError("no such table")
 
     monkeypatch.setattr(committee, "term_over", lambda terms, semester: True)
-    monkeypatch.setattr(committee.repo, "load_budget_requests", missing)
-    card = _ahead(visit("vp").get("/committee").text)
-    assert "Plan your events" in card and "Ask for your budget" not in card
     monkeypatch.setattr(committee.repo, "load_planned_events", missing)
     assert not _ahead(visit("vp").get("/committee").text)

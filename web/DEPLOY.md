@@ -143,8 +143,8 @@ Written 2026-12-23, after Mason's go-ahead to cut over during the winter break. 
 | Branch | `main` | `web`, renamed `staging` in step D |
 | Deployed by | `.github/workflows/web-production.yml` | `.github/workflows/web-preview.yml` |
 
-It is one Vercel project with two environments, so there is no second account, project or token. Real plans and
-budget requests are made on production. Staging is for practice and for trying a change before it ships.
+It is one Vercel project with two environments, so there is no second account, project or token. Real plans
+are made on production. Staging is for practice and for trying a change before it ships.
 
 The site reads live only when two things agree: Vercel itself says the deployment is `production`, and the
 variable `AIS_FMD_DATA` says `live`. A preview deployment or a laptop can have the live key pasted into it by
