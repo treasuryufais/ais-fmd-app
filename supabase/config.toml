@@ -1,0 +1,7 @@
+# Supabase CLI configuration for the AIS FMD app.
+#
+# Only used to push reviewed migrations to the live project, through
+# scripts/prod/supabase_push.py (see supabase/README.md). The app itself never
+# reads this file. Local-stack settings (`supabase start`) are left at the CLI's
+# defaults: the sandbox runs on SQLite, not a local Postgres.
+project_id = "ais-fmd-app"

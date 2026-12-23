@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% from "_chart.html" import chart, metric %}
+{% block title %}Home{% endblock %}
+{% block heading %}
+{% macro semester_picker() %}
+  <form class="termpick" method="get" action="/">
+    <label class="field"><span>Semester</span>
+      <select class="control" name="semester" onchange="this.form.submit()" aria-describedby="termpick-note">{% for s in picker.semesters %}<option {% if s == picker.semester %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+    </label>
+    <span class="sr" id="termpick-note">Changes every number on this page.</span>
+    <noscript><button class="btn small" type="submit">Show</button></noscript>
+  </form>
+{% endmacro %}
+{% if empty %}
+<div class="homehead">
+  <div><h1>UF AIS Financial Management</h1></div>
+  {% if picker %}<div class="termside">{{ semester_picker() }}</div>{% endif %}
+</div>
+{% else %}
+<div class="homehead">
+  <div>
+    <h1>Good {{ o.greeting }}, {{ me_label }}</h1>
+    <p class="lede">{{ head.said }}</p>
+  </div>
+  <div class="termside">
+    {{ semester_picker() }}
+    {% if head.progress %}
+    <label class="termbar">
+      <span>{{ head.progress.text }}</span>
+      <progress max="100" value="{{ (head.progress.fraction * 100) | round(1) }}">{{ (head.progress.fraction * 100) | round | int }}%</progress>
+    </label>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block body %}
+{% if empty %}
+<div class="empty"><p><b>{{ empty[0] }}</b></p><p>{{ empty[1] }}</p></div>
+{% else %}
+<div class="homegrid">
+  <div class="homemain">
+    <section class="card" aria-label="Cash runway">
+      <div class="metricrow">{{ metric(o.bank) }}{{ metric(o.projected) }}</div>
+      {{ chart(o.runway, o.runway_alt ~ o.runway_note) }}
+      <p class="caption small">{{ o.runway_note }}</p>
+    </section>
+
+    <div class="pair">
+      <section class="card" aria-labelledby="pace-title">
+        <div class="cardhead"><h2 id="pace-title">Spend pace</h2><span class="pill {{ o.pace_status.kind }}">{{ o.pace_status.label }}</span></div>
+        {{ chart(o.pace, "Money spent so far this term against the budget's pace and the same term last year: " ~ o.pace_status.label) }}
+      </section>
+
+      <section class="card" aria-labelledby="watch-title">
+        <div class="cardhead"><h2 id="watch-title">Committees to watch</h2></div>
+        {% if not o.watch %}
+        <div class="empty"><p><b>No committee budgets yet</b></p><p>Set them on the Treasury page.</p></div>
+        {% else %}
+        <div class="pacerows">
+          {% for row in o.watch.rows %}
+          <div class="pacerow">
+            <div class="pacehead"><span>{{ row.name }}</span><b>{{ "%.0f" | format(row.used) }}%</b></div>
+            <div class="meter" role="img" aria-label="{{ '%.0f' | format(row.used) }}% of the budget used; {{ '%.0f' | format(o.watch.mark) }}% of the term has passed">
+              <div class="fill {{ row.status }}" style="width: {{ '%.1f' | format(row.width) }}%"></div>
+              <div class="mark" style="left: {{ '%.1f' | format(o.watch.mark) }}%"></div>
+            </div>
+            <small>{{ row.detail }}</small>
+          </div>
+          {% endfor %}
+        </div>
+        <p class="caption small">Bar: share of the budget used. Dashed mark: {{ (clock.fraction * 100) | round | int }}% of the term has passed, so a bar past the mark is spending ahead of the calendar.</p>
+        <p><a href="#{{ d.anchor }}">All {{ o.committee_count }} committees ↓</a></p>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+
+  <div class="homeside">
+    <section class="card" aria-label="Dues">
+      {{ metric(o.dues) }}
+      {{ chart(o.dues_curve, "Dues collected by day of term, against the same term last year. " ~ o.dues_note) }}
+      <p class="caption small">{{ o.dues_note }}</p>
+      {% if can_open_dues %}<p><a class="btn small" href="/dues"><span class="icon" aria-hidden="true">arrow_forward</span>Open Dues</a></p>{% endif %}
+    </section>
+
+    <section class="card" aria-labelledby="todo-title">
+      <div class="cardhead"><h2 id="todo-title">{{ o.todo.title }}</h2><span class="pill {{ o.todo.pill.kind }}">{{ o.todo.pill.label }}</span></div>
+      {% if not o.todo.shown %}
+      <div class="empty"><p><b>Nothing needs you</b></p><p>Alerts and data-quality checks are clear.</p></div>
+      {% else %}
+      <ul class="todo">
+        {% for item in o.todo.shown %}
+        <li title="{{ item.detail }}">
+          {% if item.href %}<a href="{{ item.href }}"><span class="icon" aria-hidden="true">{{ item.icon }}</span><span>{{ item.title }}</span></a>
+          {% else %}<div><span class="icon" aria-hidden="true">{{ item.icon }}</span><span>{{ item.title }}</span></div>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% if o.todo.more and o.todo.more_href %}
+      <p><a class="todomore" href="{{ o.todo.more_href }}"><span class="icon" aria-hidden="true">arrow_forward</span>{{ o.todo.more }} more on Alerts &amp; Data Quality</a></p>
+      {% elif o.todo.more %}
+      <p class="caption small">{{ o.todo.more }} more on Alerts &amp; Data Quality.</p>
+      {% endif %}
+      {% endif %}
+    </section>
+  </div>
+</div>
+
+{% include "_home_detail.html" %}
+{% endif %}
+{% endblock %}
+{% block after %}
+{% if not empty %}
+<script src="{{ plotly_src }}" crossorigin="anonymous"></script>
+<script src="{{ static('charts.js') }}"></script>
+{% endif %}
+{% endblock %}

@@ -4,8 +4,82 @@
     {
       "name": "ais-fmd",
       "runtimeExecutable": ".venv/Scripts/python.exe",
-      "runtimeArgs": ["-m", "streamlit", "run", "app.py", "--server.port", "8501", "--server.headless", "true"],
+      "runtimeArgs": [
+        "-m",
+        "streamlit",
+        "run",
+        "app.py",
+        "--server.port",
+        "8501",
+        "--server.headless",
+        "true"
+      ],
       "port": 8501
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": ".venv/bin/uvicorn",
+      "runtimeArgs": [
+        "app:app",
+        "--app-dir",
+        "web",
+        "--port",
+        "8000",
+        "--reload",
+        "--reload-dir",
+        "web"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "streamlit-mac",
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": [
+        "-m",
+        "streamlit",
+        "run",
+        "app.py",
+        "--server.port",
+        "8501",
+        "--server.headless",
+        "true"
+      ],
+      "port": 8501
+    },
+    {
+      "name": "streamlit-web-data",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "AIS_FMD_SANDBOX_DB=web/.sandbox/dev.db",
+        ".venv/bin/python",
+        "-m",
+        "streamlit",
+        "run",
+        "app.py",
+        "--server.port",
+        "8501",
+        "--server.headless",
+        "true"
+      ],
+      "port": 8501
+    },
+    {
+      "name": "web-sample",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "AIS_FMD_WEB_ENV_FILE=",
+        "AIS_FMD_ENV=sandbox",
+        ".venv/bin/uvicorn",
+        "app:app",
+        "--app-dir",
+        "web",
+        "--port",
+        "8002",
+        "--reload",
+        "--reload-dir",
+        "web"
+      ],
+      "port": 8002
     }
   ]
 }

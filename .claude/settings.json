@@ -24,5 +24,37 @@
         ]
       }
     ]
+  },
+  "permissions": {
+    "ask": [
+      "Bash(python scripts/prod/supabase_push.py push:*)",
+      "Bash(python3 scripts/prod/supabase_push.py push:*)",
+      "Bash(.venv/bin/python scripts/prod/supabase_push.py push:*)",
+      "Bash(python scripts/prod/supabase_push.py confirm-safe:*)",
+      "Bash(python3 scripts/prod/supabase_push.py confirm-safe:*)",
+      "Bash(.venv/bin/python scripts/prod/supabase_push.py confirm-safe:*)"
+    ],
+    "deny": [
+      "Bash(supabase db push:*)",
+      "Bash(supabase db reset:*)",
+      "Bash(supabase link:*)",
+      "Bash(supabase migration repair:*)",
+      "Bash(supabase login:*)",
+      "Bash(npx supabase@2 supabase db push:*)",
+      "Bash(npx supabase@2 supabase db reset:*)",
+      "Bash(npx supabase@2 supabase link:*)",
+      "Bash(npx supabase@2 supabase migration repair:*)",
+      "Bash(npx supabase@2 supabase login:*)",
+      "Bash(npx --yes supabase@2 supabase db push:*)",
+      "Bash(npx --yes supabase@2 supabase db reset:*)",
+      "Bash(npx --yes supabase@2 supabase link:*)",
+      "Bash(npx --yes supabase@2 supabase migration repair:*)",
+      "Bash(npx --yes supabase@2 supabase login:*)",
+      "Bash(npx supabase supabase db push:*)",
+      "Bash(npx supabase supabase db reset:*)",
+      "Bash(npx supabase supabase link:*)",
+      "Bash(npx supabase supabase migration repair:*)",
+      "Bash(npx supabase supabase login:*)"
+    ]
   }
 }

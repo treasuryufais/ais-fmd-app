@@ -1,0 +1,27 @@
+{
+  "_README": [
+    "Men's basketball HOME games worth planning a social around: SEC opponents and",
+    "top-ranked visitors. The Plan page lists them under Game days. EDIT THIS FILE,",
+    "not Python, when a new season comes out or a game moves.",
+    "",
+    "  time : Eastern, 24-hour, or null when the source gave none.",
+    "  rank : the opponent's AP Top 25 rank in the poll of 'rank_as_of', or null."
+  ],
+  "_SOURCES": [
+    "Dates, times and TV: floridagators.com 2026-27 schedule and the Oct 7 2026 TV announcement.",
+    "Ranks: AP Top 25 of Dec 21 2026."
+  ],
+  "checked_on": "2026-12-23",
+  "rank_as_of": "2026-12-21",
+  "games": [
+    {"date": "2027-01-06", "opponent": "Oklahoma", "time": "21:00", "tv": "ESPN2", "rank": null},
+    {"date": "2027-01-09", "opponent": "Vanderbilt", "time": null, "tv": null, "rank": 8},
+    {"date": "2027-01-20", "opponent": "Texas A&M", "time": "19:00", "tv": "ESPN2 or ESPNU", "rank": null},
+    {"date": "2027-02-02", "opponent": "South Carolina", "time": "19:00", "tv": "SEC Network", "rank": null},
+    {"date": "2027-02-06", "opponent": "Texas", "time": "12:00", "tv": "ESPN", "rank": 2},
+    {"date": "2027-02-13", "opponent": "Missouri", "time": "12:00", "tv": "ESPN or ESPN2", "rank": null},
+    {"date": "2027-02-20", "opponent": "Georgia", "time": "20:30", "tv": "SEC Network", "rank": null},
+    {"date": "2027-02-24", "opponent": "Ole Miss", "time": "21:00", "tv": "ESPN or ESPN2", "rank": null},
+    {"date": "2027-03-06", "opponent": "Kentucky", "time": "16:00", "tv": "ESPN", "rank": 25}
+  ]
+}

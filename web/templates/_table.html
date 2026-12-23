@@ -1,0 +1,93 @@
+<div class="countline">
+  <span>{{ "{:,}".format(r.total) }} of {{ "{:,}".format(r.all_total) }} transactions match.</span>
+  <label class="toggle" title="Show the description exactly as the bank wrote it.">
+    <input type="checkbox" id="rawtoggle" {% if raw %}checked{% endif %}> Bank text
+  </label>
+</div>
+
+{% if not r.rows %}
+<div class="empty"><p><b>Nothing matches these filters</b></p><p>Try widening the search.</p></div>
+{% else %}
+{# The order rides along with the filter form, wherever the table was last drawn. #}
+<input type="hidden" name="sort" form="filters" value="{{ sort }}">
+<div class="grid" id="grid">
+  <table>
+    <thead>
+      <tr>
+        {% for h in headers %}
+        <th scope="col"{% if h.numeric %} class="num"{% endif %}{% if h.aria %} aria-sort="{{ h.aria }}"{% endif %}>
+          {% if can_edit and h.key in ("committee", "purpose") %}<span class="icon" aria-hidden="true" title="You can change this column">edit_note</span>{% endif %}
+          {% if h.href %}<a class="sort" href="{{ h.href }}" title="{{ h.hint }}" hx-get="{{ h.href }}" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true">{{ h.label }}{% if h.aria %}<span class="icon" aria-hidden="true">{{ "arrow_downward" if h.aria == "descending" else "arrow_upward" }}</span>{% endif %}</a>
+          {% else %}{{ h.label }}{% endif %}
+        </th>
+        {% endfor %}
+        {% if can_edit %}<th scope="col" class="center"><span class="icon" aria-hidden="true">edit_note</span>Confirm</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for t in r.rows %}
+      <tr>
+        <td class="date" data-label="Date">{{ t.date }}</td>
+        <td class="num" data-label="Amount">{{ t.amount | dollar }}</td>
+        <td class="details" data-label="Details" title="{{ t.raw }}">{{ t.raw if raw else t.details }}</td>
+        {% if can_edit %}
+        <td class="edit" data-label="Committee">
+          <select name="committee-{{ t.id }}" form="saveform" data-original="{{ t.committee_id or '' }}" aria-label="Committee for {{ t.details }}">
+            <option value="">—</option>
+            {% for c in r.committees %}<option value="{{ c.id }}" {% if c.id == t.committee_id %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+            {# What is stored is always one of the choices, so saving a page never clears a value the list does not offer. #}
+            {% if t.committee_id and t.committee_id not in r.committee_ids %}<option value="{{ t.committee_id }}" selected>{{ t.committee_label or t.committee_id }}</option>{% endif %}
+          </select>
+        </td>
+        <td class="edit" data-label="Purpose">
+          <select name="purpose-{{ t.id }}" form="saveform" data-original="{{ t.purpose or '' }}" aria-label="Purpose for {{ t.details }}">
+            <option value="">—</option>
+            {% for p in r.purposes %}<option value="{{ p }}" {% if p == t.purpose %}selected{% endif %}>{{ p }}</option>{% endfor %}
+            {% if t.purpose and t.purpose not in r.purposes %}<option value="{{ t.purpose }}" selected>{{ t.purpose }}</option>{% endif %}
+          </select>
+        </td>
+        {% else %}
+        <td data-label="Committee">{{ t.committee_label or "—" }}</td>
+        <td data-label="Purpose">{{ t.purpose or "—" }}</td>
+        {% endif %}
+        <td class="event" data-label="Event">{{ t.event }}</td>
+        <td data-label="Match">{{ t.match }}</td>
+        {% if can_edit %}
+        <td class="center" data-label="Confirm">
+          <input type="checkbox" name="confirm-{{ t.id }}" value="1" form="saveform" data-original="" aria-label="Confirm the suggested event for {{ t.details }}"
+                 {% if not t.event or t.match == "Confirmed" %}disabled{% endif %}>
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <th scope="row">Total</th>
+        <td class="num" data-label="Net">{{ r.net | dollar }}</td>
+        <td colspan="{{ 6 if can_edit else 5 }}" data-label="Of all {{ '{:,}'.format(r.total) }}">In {{ r.money_in | dollar }} · out {{ r.money_out | dollar }}{% if r.pages > 1 %} · all {{ "{:,}".format(r.total) }} that match, not only this page{% endif %}</td>
+      </tr>
+    </tfoot>
+  </table>
+</div>
+
+{% if r.pages > 1 %}
+<div class="pager">
+  <span>Page {{ r.page }} of {{ r.pages }} (showing {{ r.size }} at a time)</span>
+  <button type="button" class="btn" {% if r.page <= 1 %}disabled{% endif %} hx-get="/transactions/table" hx-include="#filters" hx-vals='{"page": {{ r.page - 1 }}}' hx-target="#results">Previous</button>
+  <button type="button" class="btn" {% if r.page >= r.pages %}disabled{% endif %} hx-get="/transactions/table" hx-include="#filters" hx-vals='{"page": {{ r.page + 1 }}}' hx-target="#results">Next</button>
+</div>
+{% endif %}
+
+{% if not can_edit %}
+<p class="caption">Read-only. Treasurer access is required to make changes.</p>
+{% endif %}
+
+{% if can_edit %}
+{# Without JavaScript the button posts the page as it stands; the server writes only the rows that differ. #}
+<div class="saverow">
+  <button type="submit" form="saveform" class="btn primary" id="save">Save changes</button>
+  <span class="caption" id="status">Unchanged rows are not written.</span>
+</div>
+{% endif %}
+{% endif %}

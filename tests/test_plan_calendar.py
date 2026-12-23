@@ -67,7 +67,7 @@ def test_planned_and_suggested_chips_drag_but_club_chips_do_not():
     assert 'tabindex="-1"' in _chip(markup, "s:a") and 'role="button"' in _chip(markup, "p:1")
     assert 'aria-roledescription="draggable event"' in _chip(markup, "p:1")
     assert 'aria-label="Suggested: GBM, Fri Feb 12, $300 · ~50 people.' in _chip(markup, "s:a")
-    assert 'aria-label="Club calendar (read only)' in _chip(markup, "c:9")
+    assert 'aria-label="On the club calendar' in _chip(markup, "c:9") and "aria-disabled" not in _chip(markup, "c:9")
     assert 'role="group" aria-label="Friday, February 12"' in markup and "Wednesday, February 10, today" in markup
 
 
@@ -178,3 +178,10 @@ def test_no_cost_chips_get_the_amber_dot_and_the_announcement_reaches_the_compon
     chip = _chip(cal.build_markup(MONTH, [item], today=TODAY), "s:z")
     assert 'class="pc-dot"' in chip and "No cost yet" in chip and "no cost yet" in chip
     assert "ais-plan-live" in cal._JS and "data.announce" in cal._JS and "altKey" in cal._JS
+
+
+def test_weeks_start_on_sunday():
+    markup = cal.build_markup(MONTH, [], today=TODAY)
+    assert re.findall(r'<div class="pc-dow"[^>]*>(\w+)</div>', markup) == ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    first = re.search(r'<div class="pc-day[^>]*data-date="([\d-]+)"', markup).group(1)
+    assert date.fromisoformat(first).weekday() == 6

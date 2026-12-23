@@ -302,15 +302,17 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
 
   /* Onest everywhere except icon glyphs and code. */
   .stApp, .stApp p, .stApp span, .stApp div, .stApp label, .stApp button,
-  .stApp input, .stApp textarea, .stApp h1, .stApp h2, .stApp h3, .stApp h4 {{
+  .stApp input, .stApp textarea, .stApp h1, .stApp h2, .stApp h3, .stApp h4,
+  /* Dialogs and popovers are drawn outside .stApp and fell back to Streamlit's font. */
+  :is([role="dialog"], [data-testid="stPopoverBody"]) :is(p, span, div, label, button, input, textarea, h1, h2, h3, h4) {{
     font-family: {FONT};
   }}
-  .stApp code, .stApp pre {{ font-family: revert; }}
+  .stApp code, .stApp pre, [role="dialog"] :is(code, pre, code *), [data-testid="stPopoverBody"] :is(code, pre, code *) {{ font-family: monospace; }}
   /* Icon glyphs keep their own font: the nav icons (stIconMaterial), the
      alert icons (stAlertDynamicIcon -- st.info's lock showed as the word
      "lock") and our own spans by class. */
   .stApp [data-testid="stIconMaterial"], .stApp [data-testid$="DynamicIcon"],
-  .stApp .material-symbols-rounded {{
+  .stApp .material-symbols-rounded, :is([role="dialog"], [data-testid="stPopoverBody"]) :is([data-testid="stIconMaterial"], [data-testid$="DynamicIcon"]) {{
     font-family: 'Material Symbols Rounded';
   }}
 
@@ -336,10 +338,15 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
 
   /* Profile menu (shell.profile_menu): rendered in the page body, pinned over
      the right of the fixed header. toolbarMode is "minimal" in
-     .streamlit/config.toml, which removes Streamlit's Deploy button and ⋮ menu,
-     so nothing else sits there. */
+     .streamlit/config.toml, which removes Streamlit's Deploy button and ⋮ menu.
+     Streamlit Cloud still puts its own Share, star, edit, GitHub and ⋮ buttons
+     there for whoever owns the app, on top of this one: clicking "Admin" opened
+     the GitHub repo. They are hidden; the same actions are at
+     share.streamlit.io and under Manage app. */
+  header :is([data-testid="stToolbarActions"], [data-testid="stMainMenu"]) {{ display: none !important; }}
   .st-key-ais-profile {{
     position: fixed; top: 8px; right: 16px; z-index: 999991; width: auto !important;
+    pointer-events: auto;
   }}
   /* Leave room for it: the nav moves pages into "N more" before reaching it.
      With no toolbar the header justifies the nav to the right; order and
@@ -374,35 +381,83 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
   .ais-profile-who b {{ color: {t.INK}; font-weight: 600; }}
   .ais-profile-who span {{ color: {t.INK_SOFT}; font-size: .85rem; }}
 
-  /* Sandbox banner: one slim, quiet line, still impossible to miss. The three
-     zero-height helpers rendered ahead of it (this stylesheet, the appearance
-     iframe, the profile menu's wrapper) each cost a 16px flex gap, which left
-     a ~75px empty band under the nav; they are taken out of the flow instead. */
+  /* The three zero-height helpers rendered ahead of the page (this stylesheet, the
+     appearance iframe, the profile menu's wrapper) each cost a 16px flex gap, which
+     left an empty band under the nav; they are taken out of the flow instead. */
   [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > .st-key-ais_appearance_frame,
   [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(> .st-key-ais-profile),
   [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] >
     [data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] [data-testid="stMarkdownContainer"] > style:only-child) {{
     position: absolute; width: 0; height: 0; margin: 0; overflow: hidden; pointer-events: none;
   }}
-  .ais-banner {{
-    display: flex; align-items: center; gap: .5rem; width: fit-content; max-width: 100%;
-    background: {t.ACCENT_TINT}; color: {t.ACCENT_DIM};
-    padding: .2rem .75rem; border-radius: 999px;
-    font-size: .76rem; line-height: 1.4; margin-bottom: .25rem;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+
+  /* "Seeing the app as the Membership VP" strip (auth.view_as_banner). */
+  .st-key-ais-view-as {{
+    background: {t.ACCENT_TINT}; border-radius: 16px; padding: 8px 8px 8px 16px; justify-content: space-between;
   }}
-  .ais-banner b {{ color: {t.ACCENT_DIM}; letter-spacing: .06em; font-weight: 600; font-size: .7rem; }}
-  .ais-banner-text {{ overflow: hidden; text-overflow: ellipsis; }}
-  .ais-banner-prod {{ background: {t.INK}; color: {t.ON_INK}; }}
-  .ais-banner-prod b {{ color: {t.ON_INK}; }}
+  .st-key-ais-view-as p {{ margin: 0; color: {t.INK}; }}
+
+  /* Which database the site uses (Treasury only). */
+  .ais-env-note {{ color: {t.INK_SOFT}; font-size: .85rem; line-height: 1.4; margin-bottom: 1rem; }}
+  .ais-env-note b {{ font-weight: 600; }}
+
+  /* THE READING LADDER (2026-12-22). Every page reads in the same four steps, so
+     the eye always knows what is next. Size, weight and colour move together:
+
+       1  the figure or the job   30px / 600 / ink     metrics, .ais-lead b, .ais-rv strong
+       2  the section's name      20px / 600 / ink     card titles, #### headings
+       3  what you read or click  15-16px / 400-500 / ink
+       4  what explains it        13px / 400 / soft    captions, labels, help
+
+     The page title names where you are and no longer outweighs the page. Bold is
+     for steps 1 and 2; a caption is never bold. */
+  .stApp [data-testid="stMarkdownContainer"] :is(h3, h4) {{
+    font-size: 1.25rem; font-weight: 600; letter-spacing: -.015em; line-height: 1.25; color: {t.INK};
+    padding: 0; margin: .75rem 0 .25rem;
+  }}
+  .stApp [data-testid="stMarkdownContainer"] :is(h5, h6) {{
+    font-size: 1rem; font-weight: 600; line-height: 1.3; color: {t.INK}; padding: 0; margin: .5rem 0 .25rem;
+  }}
+  :is(.stApp, [role="dialog"]) [data-testid="stCaptionContainer"] p {{
+    font-size: 13px; line-height: 1.5; color: {t.INK_SOFT}; opacity: 1; max-width: 80ch; text-wrap: pretty;
+  }}
+  [data-testid="stCaptionContainer"] {{ opacity: 1; }}
+  :is(.stApp, [role="dialog"]) [data-testid="stCaptionContainer"] strong {{ font-weight: 500; color: {t.INK}; }}
+  [role="dialog"] h2 {{ font-size: 1.25rem; font-weight: 600; letter-spacing: -.015em; }}
+
+  /* A card that asks for something: the job, large, then one line of context. */
+  .ais-lead {{ display: flex; flex-direction: column; gap: 4px; margin-bottom: 1rem; }}
+  .ais-lead b {{ font-size: 30px; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; color: {t.INK}; text-wrap: balance; }}
+  .ais-lead span {{ font-size: 15px; color: {t.INK_SOFT}; line-height: 1.4; }}
+
+  /* One charge under review: amount, who, then when and what in grey. */
+  .ais-rv {{ display: flex; flex-direction: column; margin-bottom: 1rem; }}
+  .ais-rv strong {{ font-size: 36px; font-weight: 600; letter-spacing: -.035em; line-height: 1.1; color: {t.INK}; font-variant-numeric: tabular-nums; }}
+  .ais-rv b {{ font-size: 20px; font-weight: 600; letter-spacing: -.015em; line-height: 1.3; color: {t.INK}; margin-top: 4px; }}
+  .ais-rv span {{ font-size: 14px; color: {t.INK_SOFT}; line-height: 1.5; margin-top: 2px; }}
+  .st-key-charge_match {{ background: {t.SUBTLE}; border: 1px solid {t.GRID}; border-radius: 16px; padding: 16px; }}
+  .ais-rv-match {{ display: flex; flex-direction: column; gap: 2px; margin-bottom: 1rem; }}
+  .ais-rv-match small {{ font-size: 13px; color: {t.INK_SOFT}; }}
+  .ais-rv-match b {{ font-size: 18px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; color: {t.INK}; text-wrap: balance; }}
+  .ais-rv-match span {{ font-size: 14px; line-height: 1.5; color: {t.INK_SOFT}; }}
+  .st-key-event_charges [data-testid="stCheckbox"] label > span + div {{ box-shadow: 0 0 0 1.5px {t.INK_MUTE}; }}
+  .st-key-event_charges [data-testid="stCheckbox"] label:has(input:checked) > span + div {{ box-shadow: none; }}
+  /* On a phone the two month arrows would each take a row of their own; the month list is enough. */
+  @media (max-width: 640px) {{ [data-testid="stColumn"]:has(.st-key-charges_prev), [data-testid="stColumn"]:has(.st-key-charges_next) {{ display: none; }} }}
+  .ais-rv-lead {{ font-size: 13px; color: {t.INK_SOFT}; margin-bottom: 4px; }}
+  .ais-rv-list {{ list-style: none; margin: 0 0 1rem; padding: 0; font-size: 15px; color: {t.INK}; }}
+  .ais-rv-list li {{ display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; margin: 0; border-bottom: 1px solid {t.GRID}; }}
+  .ais-rv-list b {{ font-weight: 500; font-variant-numeric: tabular-nums; }}
+  .ais-rv-count {{ font-size: 13px; color: {t.INK_SOFT}; font-variant-numeric: tabular-nums; margin-bottom: 1rem; }}
+  .ais-rv-last {{ font-size: 13px; color: {t.POSITIVE}; margin-bottom: 1rem; }}
 
   /* Page header */
   /* Title, subtitle and (inside a hub) the view switcher share one rhythm: the
      subtitle wraps at a readable measure and always leaves room before the pills. */
   .ais-head {{ margin-bottom: .2rem; padding-bottom: .55rem; animation: ais-rise .56s {EASE} both; }}
   .ais-head h1 {{
-    font-size: 2.5rem; font-weight: 600; letter-spacing: -.035em; line-height: 1.05;
-    margin: 0 0 .35rem; padding: 0; color: {t.INK};
+    font-size: 1.75rem; font-weight: 600; letter-spacing: -.03em; line-height: 1.15;
+    margin: 0 0 .25rem; padding: 0; color: {t.INK};
   }}
   a.ais-todo-link {{
     color: {t.INK}; font-weight: 500; text-decoration: none;
@@ -414,11 +469,12 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
   a.ais-todo-link:hover {{ text-decoration: underline; }}
   .ais-section {{ margin: 2.4rem 0 .2rem; scroll-margin-top: 80px; }}
   .ais-section h2 {{
-    font-size: 1.6rem; font-weight: 600; letter-spacing: -.025em; line-height: 1.1;
+    font-size: 1.5rem; font-weight: 600; letter-spacing: -.025em; line-height: 1.1;
     margin: 0 0 .3rem; padding: 0; color: {t.INK};
   }}
   .ais-section p {{ color: {t.INK_SOFT}; font-size: .95rem; margin: 0; }}
-  .ais-head p {{ color: {t.INK_SOFT}; font-size: 1rem; line-height: 1.5; margin: 0; max-width: 70ch; text-wrap: pretty; }}
+  .ais-head p {{ color: {t.INK_SOFT}; font-size: .95rem; line-height: 1.5; margin: 0; max-width: 70ch; text-wrap: pretty; }}
+  .ais-head-gap {{ height: 1rem; }}
   .ais-rule {{ height: 0; background: none; margin: 1.2rem 0; border: 0; }}
 
   /* Cards */
@@ -435,9 +491,24 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
   [class*="st-key-hero-"] * {{ color: {on_accent}; }}
 {_STAGGER}
 
+  /* Cards side by side end level. Only where the card is all its column holds:
+     in a column that stacks several, the spare height would open gaps inside them. */
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"]:has(> [data-testid="stLayoutWrapper"]:only-child > [class*="st-key-card-"]),
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"]:only-child > [data-testid="stMetric"]) {{
+    height: 100%;
+  }}
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:only-child:has(> [class*="st-key-card-"]),
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:only-child:has(> [data-testid="stMetric"]) {{
+    flex: 1 0 auto; display: flex; flex-direction: column;
+  }}
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:only-child > [class*="st-key-card-"],
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:only-child > [data-testid="stMetric"] {{
+    flex: 1 0 auto;
+  }}
+
   .ais-card-head {{
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    min-height: 36px; font-size: 16.5px; font-weight: 600; letter-spacing: -.01em; color: {t.INK};
+    min-height: 36px; font-size: 20px; font-weight: 600; letter-spacing: -.015em; line-height: 1.25; color: {t.INK};
   }}
   .ais-legend {{ display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; font-weight: 400; color: {t.INK_SOFT}; }}
   .ais-legend span {{ display: inline-flex; align-items: center; gap: 6px; }}
@@ -452,9 +523,9 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
   [class*="st-key-hero-"] [data-testid="stMetric"] {{
     background: transparent; box-shadow: none; padding: 0; animation: none;
   }}
-  [data-testid="stMetricLabel"] p {{ font-size: 14.5px; font-weight: 500; color: {t.INK_SOFT}; }}
+  [data-testid="stMetricLabel"] p {{ font-size: 13.5px; font-weight: 400; color: {t.INK_SOFT}; }}
   [data-testid="stMetricValue"] {{
-    font-size: 28px; font-weight: 600; letter-spacing: -.035em; color: {t.INK};
+    font-size: 30px; font-weight: 600; letter-spacing: -.035em; line-height: 1.2; color: {t.INK};
     font-variant-numeric: tabular-nums;
   }}
   [data-testid="stMetricDelta"] {{
@@ -551,24 +622,36 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
   /* Segmented controls and tabs: ink pill for the active choice. */
   /* Streamlit 1.62 renders segmented-control options as role="radio" buttons
      in a stButtonGroup; the selected one carries aria-checked="true". */
-  [data-testid="stButtonGroup"] button[role="radio"] {{ border-radius: 999px; }}
+  /* Streamlit joins the options by overlapping them 1px and hiding the shared
+     border, which cuts a corner off a separate pill. Space them and draw every border. */
+  [data-testid="stButtonGroup"] [role="radiogroup"] {{ gap: 6px; }}
+  [data-testid="stButtonGroup"] button[role="radio"] {{
+    border-radius: 999px; margin: 0 !important; border: 1px solid {t.GRID} !important;
+  }}
   [data-testid="stButtonGroup"] button[role="radio"][aria-checked="true"],
   [data-testid="stButtonGroup"] button[role="radio"][aria-checked="true"]:hover {{
     background: {t.INK} !important; border-color: {t.INK} !important; color: {t.ON_INK};
   }}
   [data-testid="stButtonGroup"] button[role="radio"][aria-checked="true"] * {{ color: {t.ON_INK} !important; }}
-  /* st.tabs match the hub switcher: same 32px pill, 14px label, ink when active. */
-  .stTabs [data-baseweb="tab-list"] {{ gap: 4px; background: transparent; padding: 0; width: fit-content; border: 0; }}
-  .stTabs [data-baseweb="tab"] {{
-    border-radius: 999px; padding: 4px 16px; height: 32px; font-size: 14px; font-weight: 400;
-    background: transparent; transition: background .2s;
+  /* st.tabs match the hub switcher: same 32px pill, 14px label, ink when active.
+     By role, not Streamlit's data-baseweb attributes: 1.69 no longer sets those. */
+  .stTabs [role="tablist"] {{
+    gap: 6px; background: transparent; padding: 0; width: fit-content; border: 0; box-shadow: none;
   }}
-  .stTabs [data-baseweb="tab"] p {{ font-size: 14px; font-weight: 400; color: {t.INK}; }}
-  .stTabs [data-baseweb="tab"]:hover {{ background: {t.SUBTLE}; }}
-  .stTabs [aria-selected="true"], .stTabs [aria-selected="true"]:hover {{ background: {t.INK}; }}
+  .stTabs [role="tablist"]::before, .stTabs [role="tablist"]::after {{ display: none; }}
+  .stTabs [role="tab"] {{
+    border-radius: 999px; padding: 4px 16px; height: 32px; font-size: 14px; font-weight: 400;
+    background: transparent; border: 1px solid {t.GRID}; transition: background .2s;
+  }}
+  .stTabs [role="tab"] p {{ font-size: 14px; font-weight: 400; color: {t.INK}; }}
+  .stTabs [role="tab"]:hover {{ background: {t.SUBTLE}; }}
+  .stTabs [role="tab"][aria-selected="true"], .stTabs [role="tab"][aria-selected="true"]:hover {{
+    background: {t.INK}; border-color: {t.INK};
+  }}
   .stTabs [aria-selected="true"] p, .stTabs [aria-selected="true"] * {{ color: {t.ON_INK} !important; }}
+  .stTabs .react-aria-SelectionIndicator,
   .stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] {{ display: none; }}
-  .stTabs [data-baseweb="tab-panel"] {{ padding-top: 1rem; }}
+  .stTabs [role="tabpanel"] {{ padding-top: 1rem; }}
 
   /* Status-toned KPI tiles (My Committee): the value and a wash take the
      status colour, so on track / approaching / over read at a glance. */
@@ -664,8 +747,60 @@ def app_css(palette: "Tokens | Palette | None" = None) -> str:
   .stApp[data-test-script-state="running"]::before {{
     content: ""; position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 1000000;
     background: linear-gradient(90deg, transparent, {t.ACCENT} 50%, transparent) no-repeat;
-    background-size: 40% 100%; animation: ais-progress 1.2s linear infinite; pointer-events: none;
+    background-size: 40% 100%; pointer-events: none;
+    /* Quick reruns finish before the line would show, so an instant save doesn't flash it. */
+    animation: ais-fade .2s ease-out .5s both, ais-progress 1.2s linear infinite;
   }}
+  .ais-tip {{ position: relative; display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px;
+    border-radius: 50%; box-shadow: inset 0 0 0 1px {t.INK_MUTE}; color: {t.INK_SOFT}; font-size: 11px; font-weight: 600;
+    line-height: 1; cursor: help; vertical-align: middle; }}
+  .ais-tip::before {{ content: ""; position: absolute; inset: -10px; }}  /* a bigger target than the mark */
+  .ais-tip::after {{ content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 8px); width: max-content;
+    max-width: 250px; padding: 9px 12px; border-radius: 12px; background: {t.INK}; color: {t.CARD}; font-size: 13px;
+    font-weight: 400; line-height: 1.4; text-align: left; white-space: normal; letter-spacing: 0; text-transform: none;
+    opacity: 0; visibility: hidden; transform: translate(-50%, 4px); z-index: 60; pointer-events: none;
+    transition: opacity .15s ease-out, transform .15s {EASE}; }}
+  .ais-tip:hover::after, .ais-tip:focus::after {{ opacity: 1; visibility: visible; transform: translate(-50%, 0); }}
+  .ais-tip:focus-visible {{ outline: 2px solid {t.ACCENT}; outline-offset: 2px; }}
+
+  /* Plan: budget, spent, planned, left. */
+  .ais-plan-figs {{ display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 12px 24px;
+    align-items: end; }}
+  .ais-plan-figs .lab {{ display: flex; align-items: center; gap: 6px; font-size: 14px; color: {t.INK_SOFT}; }}
+  .ais-plan-figs .lab > i {{ width: 12px; height: 12px; border-radius: 4px; }}
+  .ais-plan-figs b {{ display: block; font-size: 26px; line-height: 1.2; font-weight: 600; color: {t.INK};
+    font-variant-numeric: tabular-nums; }}
+  .ais-plan-figs .big b {{ font-size: 38px; line-height: 1.1; }}
+  .ais-plan-figs .big .lab {{ color: {t.INK}; font-weight: 600; }}
+  .ais-plan-bar {{ position: relative; margin-top: 14px; padding-bottom: 22px; }}
+  .ais-plan-bar .track {{ display: flex; height: 22px; border-radius: 8px; overflow: hidden; background: {t.SUBTLE};
+    box-shadow: inset 0 0 0 1px {t.GRID}; }}
+  .ais-plan-bar .track i {{ display: block; transition: width .25s {EASE}; }}
+  .ais-plan-bar .tick {{ position: absolute; top: -4px; height: 32px; border-left: 2px solid {t.INK_SOFT}; }}
+  .ais-plan-bar .ticklabel {{ position: absolute; bottom: 0; font-size: 12px; color: {t.INK_SOFT}; white-space: nowrap; }}
+  .ais-plan-say {{ margin-top: 8px; font-weight: 600; color: {t.INK}; }}
+  .ais-plan-linesum {{ height: 40px; display: flex; align-items: center; font-weight: 600; font-variant-numeric: tabular-nums; }}
+  .ais-plan-total {{ display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0 2px;
+    border-top: 1px solid {t.GRID}; color: {t.INK_SOFT}; }}
+  .ais-plan-total b {{ font-size: 24px; color: {t.INK}; font-variant-numeric: tabular-nums; }}
+  @media (max-width: 640px) {{
+    .ais-plan-figs {{ grid-template-columns: 1fr 1fr; }}
+    /* Tips open inside the screen: from the left edge for the left column, from the right for the right. */
+    .ais-tip::after {{ max-width: 210px; }}
+    .ais-plan-figs .fig:nth-child(odd) .ais-tip::after {{ left: -60px; transform: translateY(4px); }}
+    .ais-plan-figs .fig:nth-child(odd) .ais-tip:hover::after, .ais-plan-figs .fig:nth-child(odd) .ais-tip:focus::after {{ transform: none; }}
+    .ais-plan-figs .big {{ grid-column: 1 / -1; order: -1; }}
+    /* A cost item keeps to two lines on a phone: the name, then price, count, total and remove. */
+    [class*="event_plan_dialog_"][class*="_item_"] [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; gap: .4rem; }}
+    [class*="event_plan_dialog_"][class*="_item_"] [data-testid="stColumn"] {{ flex: 1 1 18% !important; min-width: 0 !important; width: auto !important; }}
+    [class*="event_plan_dialog_"][class*="_item_"] [data-testid="stColumn"]:first-child {{ flex: 1 1 100% !important; }}
+  }}
+
+  .ais-save-failed {{ color: {t.INK}; font-size: .92rem; line-height: 1.4; }}
+  .st-key-ais_save_failures {{ position: fixed; bottom: 16px; left: 50%; translate: -50% 0; width: min(760px, calc(100vw - 32px));
+    z-index: 999980; }}
+  [class*="st-key-save_failed_"] {{ box-shadow: {t.SHADOW}; background: {t.CARD}; border: 1px solid {t.OVER}; border-radius: 16px;
+    padding: .7rem 1rem; animation: ais-fade .18s ease-out both; }}
 
   /* Inputs: one height, one radius, one label rhythm; one focus ring everywhere. */
   [data-testid="stWidgetLabel"] {{ margin-bottom: .25rem; min-height: 0; }}
@@ -724,7 +859,6 @@ def refine_css(palette: "Tokens | None" = None) -> str:
          charts reveal in 450ms: an Operate surface loads into a task.
       3. Browser surfaces take the palette: text selection, caret, checkboxes.
       4. Headings balance their line breaks.
-      5. Cards in one row end level.
     """
     t = palette if isinstance(palette, Tokens) else tokens()
     return f"""
@@ -750,20 +884,6 @@ def refine_css(palette: "Tokens | None" = None) -> str:
 
   /* 4 */
   .ais-head h1, .ais-section h2, .ais-card-head {{ text-wrap: balance; }}
-
-  /* 5 */
-  [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"] > [class*="st-key-card-"]) {{
-    align-items: stretch;
-  }}
-  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] > [data-testid="stVerticalBlock"]:has(> [data-testid="stLayoutWrapper"] > [class*="st-key-card-"]) {{
-    height: 100%;
-  }}
-  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(> [class*="st-key-card-"]) {{
-    flex: 1 0 auto; display: flex; flex-direction: column;
-  }}
-  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"] > [class*="st-key-card-"] {{
-    flex: 1 0 auto;
-  }}
 
   /* Neutral progress: a collection rate is a reading, not an alarm, and
      orange means "needs attention" in this palette. */

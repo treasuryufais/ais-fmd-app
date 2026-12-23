@@ -27,7 +27,6 @@ _ACTION_TARGETS = {
 
 auth.require(auth.Role.MEMBER)
 
-shell.environment_banner()
 shell.page_header(
     "Alerts & Reports",
     "What needs attention now, and a printable summary for the board.",

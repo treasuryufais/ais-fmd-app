@@ -1,0 +1,51 @@
+name: web production
+
+# Deploys the new site (web/) to Vercel's PRODUCTION environment, the one that reads the live books.
+# Merging to `main` is what ships, as it is for the Streamlit app.
+#
+# Off until the repository variable VERCEL_PRODUCTION is set to "on". Until then a merge to main
+# deploys nothing here, and the production address keeps whatever it last had.
+# Same project and the same three secrets as the staging deploy (web-preview.yml). What differs is
+# on Vercel: the Production environment has its own variables, and the site reads live only when the
+# host says "production" AND AIS_FMD_DATA says "live" (web/data.py, _guard).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "ais_fmd/**"
+      - ".vercelignore"
+      - ".github/workflows/web-production.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: web-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: vars.VERCEL_PRODUCTION == 'on' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install the Vercel CLI
+        run: npm install --global vercel@latest
+
+      # From the repository root, like the staging deploy: the project's Root Directory (web) says
+      # where the site is, and the build needs ais_fmd/ beside it. --prod is the whole difference.
+      - name: Deploy to production
+        run: |
+          url=$(vercel deploy --prod --yes --meta githubCommitRef="$GITHUB_REF_NAME" --meta githubCommitSha="$GITHUB_SHA")
+          echo "This deploy: $url" >> "$GITHUB_STEP_SUMMARY"
+          echo "It is served at the project's production addresses (Vercel > Settings > Domains)." >> "$GITHUB_STEP_SUMMARY"
+          echo "This deploy: $url"

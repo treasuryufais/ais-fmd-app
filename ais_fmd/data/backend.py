@@ -36,6 +36,30 @@ def normalize_email(value: object) -> str:
     return str(value or "").strip().lower()
 
 
+def reject_refusal(
+    committee_id: int | None, link_status: str | None, allowed_committee_ids: tuple[int, ...] | None,
+    *, exists: bool, filing: bool,
+) -> str | None:
+    """
+    Why a charge can't be set aside from an event (or filed as needing none), in words; None = go ahead.
+    `allowed_committee_ids` None = treasurer; a VP may only act on their own lines and never on a confirmed link.
+    """
+    if not exists:
+        return "That charge or event no longer exists."
+    if allowed_committee_ids is not None and committee_id not in {int(i) for i in allowed_committee_ids}:
+        return "That charge is not on your committee's budget lines."
+    if link_status == "confirmed" and (allowed_committee_ids is not None or not filing):
+        return "That link is confirmed. Only the treasurer can change it." if allowed_committee_ids is not None \
+            else "That link is confirmed. Unlink it first."
+    return None
+
+
+LINK_REFUSED = (
+    "{count} charge(s) weren't linked: a VP can link only their committee's charges, to their "
+    "committee's events, and not move a link someone has confirmed. Ask the treasurer."
+)
+
+
 @dataclass
 class UploadReceipt:
     """Result of an atomic statement upload."""
@@ -221,7 +245,7 @@ class Backend(ABC):
     ) -> UpdateResult:
         return self._unsupported("Member alias confirmation")
 
-    # Events (domain/events.py). SQLite only for now: see migrations/016.
+    # Events (domain/events.py): migrations 016, 018 and 019.
     def fetch_events(self, term_id: str | None = None) -> pd.DataFrame:
         return pd.DataFrame()
 
@@ -236,7 +260,17 @@ class Backend(ABC):
     def fetch_event_links(self) -> pd.DataFrame:
         return pd.DataFrame()
 
-    def link_transactions_to_events(self, pairs: list[tuple[int, int]], actor: str) -> UpdateResult:
+    def link_transactions_to_events(
+        self,
+        pairs: list[tuple[int, int]],
+        actor: str,
+        allowed_committee_ids: tuple[int, ...] | None = None,
+    ) -> UpdateResult:
+        """
+        Link each (transaction_id, event_id) as confirmed. None = treasurer; a VP
+        passes their budget lines and may link only their committee's charges to
+        their committee's events, never moving a confirmed link (LINK_REFUSED).
+        """
         return self._unsupported("Linking spending to events")
 
     def unlink_transaction_from_event(
@@ -247,6 +281,24 @@ class Backend(ABC):
     def load_link_rejections(self) -> pd.DataFrame:
         """Active VP rejections (transaction_id, event_id, rejected_by, reason, rejected_at)."""
         return pd.DataFrame()
+
+    def reject_event_match(
+        self, transaction_id: int, event_id: int, actor: str,
+        allowed_committee_ids: tuple[int, ...] | None = None, reason: str = "",
+    ) -> UpdateResult:
+        """
+        Remember that this charge is not for this event, so it isn't offered again.
+        `event_id` events.NO_EVENT (0) means "not for any event": the charge is filed,
+        with its label and note in `reason`.
+        """
+        return self._unsupported("Setting a charge's event aside")
+
+    def clear_event_rejection(
+        self, transaction_id: int, event_id: int, actor: str,
+        allowed_committee_ids: tuple[int, ...] | None = None,
+    ) -> UpdateResult:
+        """Undo reject_event_match."""
+        return self._unsupported("Setting a charge's event aside")
 
     def load_link_history(self, transaction_id: int) -> pd.DataFrame:
         """One charge's event-link audit rows."""
@@ -592,6 +644,19 @@ class Backend(ABC):
 
     def replace_event_ideas(self, committee_id: int, season: str, rows: list[dict], actor: str) -> UpdateResult:
         return self._unsupported("Saving an idea list")
+
+    def fetch_budget_buffers(self) -> pd.DataFrame:
+        """
+        What the treasurer holds back on top of each committee's budget, per term:
+        termid, committeeid, buffer_percent, buffer_amount. Never shown to a VP.
+        """
+        raise NotImplementedError(f"{self.name} does not store budget buffers yet.")
+
+    def save_budget_buffers(
+        self, term_id: str, percent: float, amounts: dict[int, float], actor: str
+    ) -> UpdateResult:
+        """One buffer per committee and term; saving again replaces it."""
+        return self._unsupported("Saving a budget buffer")
 
     def fetch_budget_requests(
         self, committee_ids: tuple[int, ...] | None = None, semester: str | None = None

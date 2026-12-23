@@ -1,0 +1,17 @@
+{# One Plotly chart, drawn for light and for dark (web/charts.py). `label` is what a
+   screen reader is told the picture shows; the figures beside it carry the numbers. #}
+{% macro chart(figure, label) %}
+<div class="chart" role="img" aria-label="{{ label }}">
+  {% for mode in ("light", "dark") %}<script type="application/json" data-mode="{{ mode }}">{{ figure[mode] | safe }}</script>{% endfor %}
+</div>
+{% endmacro %}
+
+{% macro metric(m) %}
+<div class="metric{% if m.hero %} hero{% endif %}">
+  <span class="metric-label">{{ m.label }}</span>
+  <span class="metric-value">{{ m.value }}</span>
+  {% if m.delta %}<span class="metric-delta {{ 'good' if m.good else 'bad' }}"><span class="icon" aria-hidden="true">{{ 'arrow_upward' if m.up else 'arrow_downward' }}</span>{{ m.delta }}</span>{% endif %}
+  {% if m.bars %}{{ chart(m.bars, m.bars_label) }}{% endif %}
+  {% if m.note %}<span class="caption small">{{ m.note }}</span>{% endif %}
+</div>
+{% endmacro %}

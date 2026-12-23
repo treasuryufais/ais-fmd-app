@@ -18,6 +18,8 @@ Link states of a charge:
   inferred   the rules linked it when history was seeded; nobody has checked
   suggested  not stored: `events.suggest_links` thinks it belongs to an event
   unlinked   no event
+  filed      a person looked and said it needs no event: general spending, an
+             impromptu social, a payback. It carries a label and maybe a note.
 
 Privacy, the same rule as the Events page. `scope_ids` limits which charges
 exist for this viewer (a VP: their committee's budget lines; None: all).
@@ -40,18 +42,18 @@ from ..config import categories
 from . import event_ideas, event_recommender
 from . import events as events_domain
 
-CONFIRMED, INFERRED, SUGGESTED, UNLINKED = "confirmed", "inferred", "suggested", "unlinked"
-STATES = (CONFIRMED, INFERRED, SUGGESTED, UNLINKED)
+CONFIRMED, INFERRED, SUGGESTED, UNLINKED, FILED = "confirmed", "inferred", "suggested", "unlinked", "filed"
+STATES = (CONFIRMED, INFERRED, SUGGESTED, UNLINKED, FILED)
 
 # One vocabulary for how sure a link is (council #7): used on boxes, list, dialog, legend, filters.
-T_CONFIRMED, T_STRONG, T_PROBABLE, T_WEAK, T_SUGGESTION, T_NONE = (
-    "confirmed", "strong", "probable", "weak", "suggestion", "none")
-TIERS = (T_CONFIRMED, T_STRONG, T_PROBABLE, T_WEAK, T_SUGGESTION, T_NONE)
+T_CONFIRMED, T_STRONG, T_PROBABLE, T_WEAK, T_SUGGESTION, T_NONE, T_FILED = (
+    "confirmed", "strong", "probable", "weak", "suggestion", "none", "filed")
+TIERS = (T_CONFIRMED, T_STRONG, T_PROBABLE, T_WEAK, T_SUGGESTION, T_NONE, T_FILED)
 TIER_WORDS = {T_CONFIRMED: "Confirmed", T_STRONG: "Strong match", T_PROBABLE: "Probable", T_WEAK: "Weak guess",
-              T_SUGGESTION: "Suggestion", T_NONE: "Not on an event"}
+              T_SUGGESTION: "Suggestion", T_NONE: "Not on an event", T_FILED: "No event needed"}
 # A text glyph so the state never depends on colour alone.
 TIER_GLYPHS = {T_CONFIRMED: "\u2713", T_STRONG: "\u2248", T_PROBABLE: "\u2248", T_WEAK: "?", T_SUGGESTION: "\u2026",
-               T_NONE: "\u2013"}
+               T_NONE: "\u2013", T_FILED: "\u2713"}
 STRONG_AT, PROBABLE_AT = 0.85, 0.5
 UNCONFIRMED_TIERS = (T_STRONG, T_PROBABLE, T_WEAK)   # stored by the rules, nobody has checked
 BULK_TIERS = (T_STRONG, T_PROBABLE)                   # what "confirm all" may touch: never weak guesses
@@ -65,6 +67,8 @@ def tier_of(charge: "ChargeItem") -> str:
         return T_SUGGESTION
     if charge.state == UNLINKED:
         return T_NONE
+    if charge.state == FILED:
+        return T_FILED
     if charge.likely or (charge.confidence is not None and charge.confidence < PROBABLE_AT):
         return T_WEAK
     if charge.confidence is not None and charge.confidence >= STRONG_AT:
@@ -77,10 +81,41 @@ def plural(n: int, word: str, many: str | None = None) -> str:
     return f"{n:,} {word if n == 1 else (many or word + 's')}"
 
 
+# --- Charges that need no event ----------------------------------------------------
+
+GENERAL, IMPROMPTU, PAYBACK, OTHER = "General spending", "Impromptu social", "Payback", "Other"
+NO_EVENT_LABELS = (GENERAL, IMPROMPTU, PAYBACK, OTHER)
+NOTE_MAX = 200
+_PAYBACK_WORDS = re.compile(r"venmo|zelle|reimburs|cash ?app|paypal", re.I)
+
+
+def no_event_reason(label: str, note: str = "") -> tuple[str, str | None]:
+    """What to store for a charge that needs no event, or ('', the problem in words)."""
+    if label not in NO_EVENT_LABELS:
+        return "", "Choose what kind of spending this was."
+    cleaned = " ".join((note or "").split())[:NOTE_MAX]
+    if label == OTHER and not cleaned:
+        return "", "Add a short note saying what this was."
+    return (f"{label}: {cleaned}" if cleaned else label), None
+
+
+def read_no_event(reason) -> tuple[str, str]:
+    """'Payback: pizza' -> ('Payback', 'pizza')."""
+    text = "" if reason is None or pd.isna(reason) else str(reason)
+    label, _, note = text.partition(":")
+    return (label, note.strip()) if label in NO_EVENT_LABELS else (OTHER, text.strip())
+
+
+def likely_label(details: str) -> str:
+    """The label to start from: money sent to a person is usually a payback."""
+    return PAYBACK if _PAYBACK_WORDS.search(details or "") else GENERAL
+
+
 # The filter chips on the Charges page.
 FILTER_REVIEW, FILTER_CONFIRMED, FILTER_ALL = "review", "confirmed", "all"
 FILTERS = (FILTER_REVIEW, FILTER_CONFIRMED, FILTER_ALL)
 _REVIEW_STATES = (INFERRED, SUGGESTED, UNLINKED)
+_DONE_STATES = (CONFIRMED, FILED)
 
 
 @dataclass(frozen=True)
@@ -103,6 +138,8 @@ class ChargeItem:
     score: float | None = None   # rule score of a suggestion (tooltip only)
     rejected_event_id: int | None = None   # an event the VP said this charge is NOT for (still waiting on the treasurer)
     rejected_at: str | None = None
+    filed_label: str | None = None   # "Payback": set when a person said this needs no event
+    filed_note: str = ""
 
     @property
     def tier(self) -> str:
@@ -110,7 +147,7 @@ class ChargeItem:
 
     @property
     def word(self) -> str:
-        return TIER_WORDS[self.tier]
+        return self.filed_label or TIER_WORDS[self.tier]
 
     @property
     def match_score(self) -> float | None:
@@ -360,18 +397,26 @@ def build(
     # Disputed (charge, event) pairs: never suggested again; the latest one per charge is shown on its box.
     rejected_pairs: set[tuple[int, int]] = set()
     rejected_latest: dict[int, tuple[int, str | None]] = {}
+    filed: dict[int, tuple[str, str]] = {}
     if rejections is not None and not rejections.empty:
         for r in rejections.to_dict("records"):
             t, e = _int_or_none(r.get("transaction_id")), _int_or_none(r.get("event_id"))
             if t is None or e is None:
                 continue
+            if e == events_domain.NO_EVENT:
+                filed[t] = read_no_event(r.get("reason"))
+                continue
             rejected_pairs.add((t, e))
+            # A dispute always carries a reason and went to the treasurer. A turned-down
+            # suggestion has none: it only stops that pair coming back.
+            if "reason" in r and (r["reason"] is None or pd.isna(r["reason"]) or not str(r["reason"]).strip()):
+                continue
             at = r.get("rejected_at")
             rejected_latest[t] = (e, None if at is None or pd.isna(at) else str(at))
 
     suggestions: dict[int, events_domain.Suggestion] = {}
     if include_suggestions and charge_rows and event_rows:
-        scoped_tx = tx[tx["transactionid"].isin(charge_rows)]
+        scoped_tx = tx[tx["transactionid"].isin(set(charge_rows) - set(filed))]
         allowed_events = (
             ev if money_ids is None
             else ev[pd.to_numeric(ev["committee_id"], errors="coerce").isin(money_ids)]
@@ -428,7 +473,7 @@ def build(
             state, event_id, reason, label = SUGGESTED, suggestion.event_id, suggestion.reason, suggestion.confidence
             score = suggestion.score
         else:
-            state = UNLINKED
+            state = FILED if tid in filed else UNLINKED
         cid = categories.current_committee_id(row.get("budget_category"))
         details = "" if row.get("details") is None or pd.isna(row.get("details")) else str(row["details"])
         charges[tid] = ChargeItem(
@@ -436,8 +481,9 @@ def build(
             details=details, committee_id=cid, category=category_label(row.get("budget_category"), row.get("purpose")),
             color_key=cid, state=state, event_id=event_id, confidence=confidence, confidence_label=label,
             reason=reason, week=week_start(row["_day"]), likely=likely, score=score,
-            rejected_event_id=rejected_latest[tid][0] if tid in rejected_latest and state != CONFIRMED else None,
-            rejected_at=rejected_latest[tid][1] if tid in rejected_latest and state != CONFIRMED else None,
+            rejected_event_id=rejected_latest[tid][0] if tid in rejected_latest and state not in _DONE_STATES else None,
+            rejected_at=rejected_latest[tid][1] if tid in rejected_latest and state not in _DONE_STATES else None,
+            filed_label=filed[tid][0] if state == FILED else None, filed_note=filed[tid][1] if state == FILED else "",
         )
         if event_id is not None and state != UNLINKED:
             edges.append(Edge(tid, event_id, state))
@@ -497,7 +543,7 @@ def filtered(model: ViewModel, mode: str) -> ViewModel:
         return model
     keep = {
         i: c for i, c in model.charges.items()
-        if (c.state in _REVIEW_STATES if mode == FILTER_REVIEW else c.state == CONFIRMED)
+        if (c.state in _REVIEW_STATES if mode == FILTER_REVIEW else c.state in _DONE_STATES)
     }
     return replace(
         model, charges=keep, edges=tuple(e for e in model.edges if e.charge_id in keep),
@@ -511,13 +557,34 @@ def progress(model: ViewModel) -> dict[str, int]:
 
     `need_you` counts links someone has to look at (inferred or suggested);
     `unlinked` are charges with no event, which may be nothing to do with one.
+    `done` is everything a person has settled: confirmed, or filed as needing no event.
     """
     counts = model.counts()
     return {
         "total": len(model.charges), "confirmed": counts[CONFIRMED],
         "need_you": counts[INFERRED] + counts[SUGGESTED], "inferred": counts[INFERRED],
         "suggested": counts[SUGGESTED], "unlinked": counts[UNLINKED],
+        "filed": counts[FILED], "done": counts[CONFIRMED] + counts[FILED],
     }
+
+
+# --- The review queue ---------------------------------------------------------------
+
+_REVIEW_ORDER = {T_STRONG: 0, T_PROBABLE: 1, T_WEAK: 2, T_SUGGESTION: 3, T_NONE: 4}
+
+
+def review_queue(model: ViewModel) -> list[int]:
+    """Charges still to settle, clearest matches first, then by date. One waiting on the treasurer's answer is left out."""
+    waiting = [c for c in model.charges.values() if c.state in _REVIEW_STATES and c.rejected_event_id is None]
+    return [c.id for c in sorted(waiting, key=lambda c: (_REVIEW_ORDER[c.tier], c.day, -c.amount, c.id))]
+
+
+def next_to_review(queue: list[int], current: int | None) -> int | None:
+    """The charge after `current`, back to the start at the end; None when `current` is the only one left."""
+    if current not in queue:
+        return queue[0] if queue else None
+    others = queue[queue.index(current) + 1:] + queue[:queue.index(current)]
+    return others[0] if others else None
 
 
 def inferred_ids(model: ViewModel, allowed: set[int] | None = None) -> list[int]:
@@ -591,11 +658,11 @@ def confirmed_cost_count(model: ViewModel, event_id: int | None) -> int | None:
 def money_picture(model: ViewModel) -> dict[str, tuple[float, int]]:
     """
     Dollars and counts for the month, never mixing confirmed with the rest:
-    confirmed / not yet confirmed (strong + probable + weak) / suggestions / not on an event.
+    confirmed / no event needed / not yet confirmed (strong + probable + weak) / suggestions / not on an event.
     """
-    out = {"confirmed": [0.0, 0], "unconfirmed": [0.0, 0], "suggestion": [0.0, 0], "none": [0.0, 0]}
+    out = {"confirmed": [0.0, 0], "filed": [0.0, 0], "unconfirmed": [0.0, 0], "suggestion": [0.0, 0], "none": [0.0, 0]}
     for c in model.charges.values():
-        key = {T_CONFIRMED: "confirmed", T_SUGGESTION: "suggestion", T_NONE: "none"}.get(c.tier, "unconfirmed")
+        key = {T_CONFIRMED: "confirmed", T_FILED: "filed", T_SUGGESTION: "suggestion", T_NONE: "none"}.get(c.tier, "unconfirmed")
         out[key][0] += c.amount
         out[key][1] += 1
     return {k: (v[0], v[1]) for k, v in out.items()}
@@ -609,6 +676,8 @@ def committee_table(model: ViewModel, today: date, names: dict[int, str] | None 
                                                "review": 0, "oldest": None})
         if c.tier == T_CONFIRMED:
             row["confirmed"] += c.amount
+            continue
+        if c.tier == T_FILED:
             continue
         row["review"] += 1
         if c.tier in UNCONFIRMED_TIERS:
@@ -671,6 +740,29 @@ def plain_why(reason: str | None, event_title: str | None, *, committee: str | N
     if likely:
         sentence += " (weaker evidence)"
     return sentence + "."
+
+
+def possible_charges(
+    transactions: pd.DataFrame, event_id: int, events: pd.DataFrame, near: ViewModel, committees: pd.DataFrame | None = None,
+    *, rejected: pd.DataFrame | None = None, minimum: float = 0.5, limit: int = 8,
+) -> list[tuple[int, float]]:
+    """
+    The other way round from `runner_ups`: the open charges in `near` (nobody has
+    settled them, and they aren't guessed onto another event) that this event
+    could explain, best score first: [(charge_id, score)].
+    """
+    open_ids = {c.id for c in near.charges.values() if c.state in (UNLINKED, SUGGESTED)}
+    if transactions is None or transactions.empty or not open_ids:
+        return []
+    scored = []
+    one = events[events["event_id"] == event_id]
+    for charge_id in open_ids:
+        for _, score in runner_ups(transactions, charge_id, one, committees, rejected=rejected, minimum=minimum, limit=1):
+            # A charge pointing at another event has a better home already.
+            if near.charges[charge_id].event_id in (None, event_id):
+                scored.append((charge_id, score))
+    scored.sort(key=lambda item: (-item[1], near.charges[item[0]].day, item[0]))
+    return scored[:limit]
 
 
 def runner_ups(

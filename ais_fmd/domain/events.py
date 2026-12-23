@@ -354,33 +354,50 @@ def parse_upload(data: bytes, filename: str, terms: pd.DataFrame) -> ParseResult
 # --- Spending -> events ----------------------------------------------------------
 
 # Kinds of merchant, and the kinds of event they usually pay for. Lower-case
-# substrings of the bank description.
+# substrings of the bank description. "bar" is drinking there, so it is spent on
+# the night; "drinks" is a shop, so it is bought beforehand.
 MERCHANT_KINDS: dict[str, tuple[str, ...]] = {
-    "food": ("publix", "costco", "walmart", "target", "chick-fil-a", "domino", "pizza",
-             "chipotle", "menchies", "insomnia", "dunkin", "starbucks", "krispy", "panera",
-             "jersey mike", "wawa", "food park", "catering"),
-    "bar": ("salty dog", "total wine", "barcade", "abc fine wine", "macdinton", "social",
-            "the backyard", "first magnitude", "bourbon", "dog"),
-    "venue": ("reitz", "o'connell", "bowl", "dave & buster", "dave and buster", "ichetucknee"),
-    "print": ("sticker mule", "canva", "vistaprint", "fedex"),
+    "food": ("publix", "costco", "walmart", "wal-mart", "wm supercenter", "sams club", "samsclub", "aldi",
+             "target", "chick-fil-a", "domino", "pizza", "chipotle", "menchies", "insomnia", "dunkin",
+             "starbucks", "krispy", "panera", "jersey mike", "wawa", "food park", "catering", "ezcater",
+             "instacart", "panda express", "piesanos"),
+    "bar": ("salty dog", "saloon", "tavern", "barcade", "arcade bar", "macdinton", "lil rudy", "the backyard",
+            "first magnitude", "the grove", "moms og", "cantina", "palomino", "jj's"),
+    "drinks": ("total wine", "abc fine wine", "liquor", "beverage", "bourbon"),
+    "venue": ("reitz", "o'connell", "bowl", "dave & buster", "dave and buster", "ichetucknee", "busch gardens",
+              "escapology", "game room"),
+    "print": ("sticker mule", "canva", "vistaprint", "fedex", "target copy"),
 }
 EVENT_KINDS: dict[str, tuple[str, ...]] = {
     "food": ("gbm", "brunch", "coffee", "snack", "pastr", "donut", "ice cream", "picnic",
-             "study", "meeting", "kickoff", "workshop", "mixer"),
-    "bar": ("tab", "pregame", "after hours", "social", "champagne", "wine", "party",
-            "tailgate", "mystery", "watch party", "barcade"),
-    "venue": ("bowling", "trip", "dave", "springs", "game"),
+             "study", "meeting", "kickoff", "workshop", "mixer", "charcuterie", "gingerbread"),
+    "bar": ("tab", "pregame", "after hours", "social", "bar golf", "bar crawl", "billiard",
+            "mystery", "barcade"),
+    "drinks": ("tab", "pregame", "champagne", "wine", "party", "tailgate", "mystery", "wedding", "formal"),
+    "venue": ("bowling", "trip", "dave", "springs", "game", "scream", "tournament", "escape"),
     "print": ("headshot", "mixer", "gbm"),
 }
-STOPWORDS = {"the", "and", "with", "after", "game", "party", "event", "hough", "room",
+# Too common to tie a charge to one event. A committee's own name is on every
+# one of its paybacks and every one of its meetings, so it says nothing.
+STOPWORDS = {"the", "and", "with", "after", "game", "party", "event", "events", "hough", "room",
              "apartment", "apt", "place", "house", "general", "body", "meeting", "night",
-             "gainesville", "purchase", "authorized", "card"}
+             "gainesville", "purchase", "authorized", "card", "committee", "consulting", "membership",
+             "marketing", "operations", "treasury", "president", "professional", "development", "social",
+             "food", "drink", "drinks", "misc", "travel", "reimbursement", "reimburse", "supplies"}
+
+# Money sent to a person: who it was for is in the memo or nowhere.
+_TO_A_PERSON = re.compile(r"zelle|venmo|cash ?app|reimburs", re.IGNORECASE)
+# Ordered online and delivered whenever: the date says nothing about which event it was for.
+_ONLINE = re.compile(r"amazon|amzn|prime video", re.IGNORECASE)
+_TRAVEL = re.compile(r"\btravel|\bmileage|\bgas money|\bairbnb|\bhotel", re.IGNORECASE)
 
 HIGH, MEDIUM, LOW = "High", "Medium", "Low"
 
 
 def _kind(text: str, table: dict[str, tuple[str, ...]]) -> set[str]:
     lowered = text.lower()
+    if "target copy" in lowered and table is MERCHANT_KINDS:   # a print shop, not Target
+        return {"print"}
     return {kind for kind, needles in table.items() if any(n in lowered for n in needles)}
 
 
@@ -391,7 +408,10 @@ def _tokens(*texts: object) -> set[str]:
     return words
 
 
-AUTHORIZED_ON = re.compile(r"AUTHORIZED ON (\d{2})/(\d{2})", re.IGNORECASE)
+# `\s+`, not a space: Wells Fargo exports pad this with runs of spaces
+# ("PURCHASE      AUTHORIZED ON   10/30 PUBLIX"). A single space missed those,
+# and the purchase was dated by its posting day, up to four days late.
+AUTHORIZED_ON = re.compile(r"AUTHORIZED\s+ON\s+(\d{2})/(\d{2})", re.IGNORECASE)
 
 
 def spend_day(details: object, posted: date) -> date:
@@ -424,13 +444,38 @@ class Suggestion:
 
 
 def _score(txn: dict, event: dict, committees: dict[int, str]) -> tuple[float, list[str]]:
+    """
+    How well this event explains this charge, and why. The date opens the door;
+    something else has to agree: a word they share, what the charge was filed
+    as ("ISOM Passport" and a Passport event), the kind of merchant, or the
+    committee. Some charges need that word, because their date means nothing:
+    money sent to a person, an online order, and travel.
+    """
     details = str(txn.get("details") or "")
+    purpose = "" if txn.get("purpose") is None or pd.isna(txn.get("purpose")) else str(txn["purpose"])
+    title = str(event.get("title") or "")
     is_reimbursement = "reimburse" in details.lower()
+    to_a_person = _TO_A_PERSON.search(details) is not None
+    merchant = _kind(details, MERCHANT_KINDS)
+    if "meeting food" in purpose.lower():   # filed as food for a meeting, whoever sold it
+        merchant = merchant | {"food"}
+    event_kinds = _kind(f"{title} {event.get('location')}", EVENT_KINDS)
     gap = (txn["_day"] - event["_day"]).days  # negative: spent before the event
+    # The bank printed the purchase date, so there is no posting lag to allow
+    # for: money spent after an event didn't pay for it. One day after still
+    # counts, weakly, for a bar tab closed past midnight; an online order or a
+    # shop the next day does not. Nobody drinks at a bar the day before, either.
+    dated = AUTHORIZED_ON.search(details) is not None and not is_reimbursement
+    if dated and (gap > 1 or (gap == 1 and "bar" not in merchant)):
+        return 0.0, []
+    if dated and "bar" in merchant and gap < 0:
+        return 0.0, []
     if gap == 0:
         score, when = 1.0, "same day"
+    elif dated and gap == 1:
+        score, when = 0.45, "1 day after"
     elif -1 <= gap <= 1:
-        score, when = 0.8, f"{abs(gap)} day {'before' if gap < 0 else 'after'}"
+        score, when = 0.7, f"{abs(gap)} day {'before' if gap < 0 else 'after'}"
     elif -6 <= gap <= 2:
         score, when = 0.5, f"{abs(gap)} days {'before' if gap < 0 else 'after'}"
     elif is_reimbursement and 0 < gap <= 21:
@@ -439,16 +484,32 @@ def _score(txn: dict, event: dict, committees: dict[int, str]) -> tuple[float, l
         return 0.0, []
     reasons = [when]
 
-    shared = _tokens(details) & _tokens(event.get("location"), event.get("title"))
+    # A person's name can be in an event's location ("Austin's apartment"), so a
+    # payment to a person is compared with the title only.
+    shared = _tokens(details) & _tokens(title, None if to_a_person else event.get("location"))
+    filed_as = _tokens(purpose) & _tokens(title)
     if shared:
         score += 0.7
         reasons.append(f"“{sorted(shared)[0].title()}” is in the event's location or name")
-    kinds = _kind(details, MERCHANT_KINDS) & _kind(f"{event.get('title')} {event.get('location')}", EVENT_KINDS)
+    elif filed_as:
+        score += 0.7
+        reasons.append(f"“{sorted(filed_as)[0].title()}” is in the event's name and the charge's category")
+    kinds = set() if to_a_person else merchant & event_kinds
     if kinds:
         score += 0.25
         kind = sorted(kinds)[0]
         reasons.append({"food": "a food purchase for a food event", "bar": "a bar or drinks purchase for a social",
+                        "drinks": "a bar or drinks purchase for a social",
                         "venue": "a venue or activity charge", "print": "printing or design for this event"}[kind])
+
+    named = bool(shared or filed_as)
+    if not named:
+        if to_a_person or _ONLINE.search(details):
+            return 0.0, []
+        if _TRAVEL.search(f"{details} {purpose}") and "venue" not in event_kinds:
+            return 0.0, []
+        if gap <= -3 and not kinds:
+            return 0.0, []
 
     category = txn.get("budget_category")
     if category is not None and not pd.isna(category) and event.get("committee_id") is not None:
@@ -530,6 +591,21 @@ def suggest_links(
             )
         )
     return suggestions
+
+
+# `event_link_rejections` says "this charge is not for that event". Event 0 is
+# no real event: a row with it says "this charge is not for ANY event" (general
+# spending, an impromptu social, a payback), with its label and note in `reason`.
+NO_EVENT = 0
+
+
+def keep_open_suggestions(suggestions: list[Suggestion], rejections: pd.DataFrame | None) -> list[Suggestion]:
+    """Suggestions minus the pairs somebody turned down and the charges filed as needing no event."""
+    if rejections is None or rejections.empty:
+        return suggestions
+    pairs = {(int(t), int(e)) for t, e in zip(rejections["transaction_id"], rejections["event_id"])}
+    return [s for s in suggestions
+            if (s.transaction_id, s.event_id) not in pairs and (s.transaction_id, NO_EVENT) not in pairs]
 
 
 def _sentence(text: str) -> str:

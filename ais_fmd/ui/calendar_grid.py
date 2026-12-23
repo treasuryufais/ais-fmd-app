@@ -120,8 +120,8 @@ def agenda(year: int, month: int, chips: dict[date, list[Chip]], *, today: date 
 def month_grid(year: int, month: int, chips: dict[date, list[Chip]], *, today: date | None = None) -> str:
     """The month as a grid; on a phone, CSS swaps in the day list drawn alongside it."""
     today = today or date.today()
-    cells = [f'<div class="ais-cal-dow">{name}</div>' for name in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")]
-    for week in calendar.Calendar().monthdatescalendar(year, month):
+    cells = [f'<div class="ais-cal-dow">{name}</div>' for name in ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")]
+    for week in calendar.Calendar(calendar.SUNDAY).monthdatescalendar(year, month):
         for day in week:
             inside = day.month == month
             drawn = []

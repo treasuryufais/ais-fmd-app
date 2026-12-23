@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block rule %}{% endblock %}
+{% block body %}
+<div class="signin">
+  <h1>UF AIS Financial Management</h1>
+
+  {% if google_failed %}
+  <p class="notice warn" role="alert">Google sign-in did not finish. Try again.</p>
+  {% endif %}
+  {% if lookup_failed %}
+  <p class="notice warn" role="alert">Signed in with Google, but access could not be checked right now. Try again shortly, or ask the treasurer.</p>
+  {% endif %}
+  {% if denied_email %}
+  <p class="notice error" role="alert"><b>{{ denied_email }}</b> is not set up for access. Ask the treasurer to add it under Officer Access, or sign in below with the treasury password.</p>
+  {% endif %}
+
+  {% if not session_set %}
+  <p class="notice error" role="alert"><b>Not configured.</b> This deployment has no <code>WEB_SESSION_SECRET</code> (32 characters or more), so it cannot keep anyone signed in. Add it to the host's environment variables.</p>
+  {% else %}
+
+  {% if google %}
+  <section aria-labelledby="vp-access">
+    <p class="caption" id="vp-access">VP access</p>
+    <a class="btn primary" href="/auth/google{% if next %}?next={{ next | urlencode }}{% endif %}">Sign in with Google</a>
+  </section>
+  <hr class="rule">
+  {% endif %}
+
+  <section aria-labelledby="treasury-access">
+    <p class="caption" id="treasury-access">Treasury access</p>
+    {% if not password_set %}
+    <p class="notice error" role="alert"><b>Not configured.</b> No treasury password is set, so nobody can be verified. Add <code>TREASURY_PASSWORD</code> to the host's environment variables.</p>
+    {% elif locked %}
+    <p class="notice error" role="alert">Too many attempts. Try again in 15 minutes.</p>
+    {% else %}
+    <form method="post" action="/login">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label class="field"><span>Password</span>
+        <input class="control" type="password" name="password" autocomplete="current-password" required autofocus
+               {% if wrong_password %}aria-invalid="true" aria-describedby="wrong"{% endif %}>
+      </label>
+      {% if wrong_password %}<p class="notice error" id="wrong" role="alert">Incorrect password.</p>{% endif %}
+      <button class="btn primary" type="submit">Sign in</button>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

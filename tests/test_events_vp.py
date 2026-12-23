@@ -38,8 +38,11 @@ def _day(offset: int) -> str:
 def events_db(seeded_db, use_db):
     path = use_db(seeded_db)
     with sqlite3.connect(path) as db:
+        # The term in session today or, between terms (winter and summer break),
+        # the one that ended last: the page shows that one then, and the seed has
+        # no term for the break, which made every test here fail from Dec 19.
         term = db.execute(
-            "SELECT TermID FROM terms WHERE start_date <= ? AND end_date >= ?", (TODAY.isoformat(),) * 2
+            "SELECT TermID FROM terms WHERE start_date <= ? ORDER BY start_date DESC LIMIT 1", (TODAY.isoformat(),)
         ).fetchone()[0]
         db.execute("DELETE FROM event_links")
         db.execute("DELETE FROM events")

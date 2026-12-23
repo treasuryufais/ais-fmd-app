@@ -22,8 +22,11 @@ from typing import Iterator
 import pandas as pd
 
 from .. import settings
+from ..config.categories import current_committee_id
 from ..domain import flags as flags_domain
-from .backend import Backend, TransactionChange, UpdateResult, UploadReceipt, normalize_email
+from .backend import (
+    LINK_REFUSED, Backend, TransactionChange, UpdateResult, UploadReceipt, normalize_email, reject_refusal,
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS committees (
@@ -441,6 +444,21 @@ CREATE TABLE IF NOT EXISTS budget_requests (
     requested_by TEXT NOT NULL,
     requested_at TEXT DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (committee_id, semester)
+);
+
+-- The treasurer's hidden buffer (2026-12-22). `committeebudgets.budget_amount`
+-- stays the figure a VP sees on every page. What is held back on top of it for
+-- one committee and term lives here, in a table no VP page reads, so it cannot
+-- leak through a `SELECT *` on budgets. Real budget = budget_amount + buffer_amount.
+-- `buffer_percent` is what the treasurer typed, kept to refill the form.
+CREATE TABLE IF NOT EXISTS budget_buffers (
+    termid         TEXT NOT NULL,
+    committeeid    INTEGER NOT NULL,
+    buffer_percent REAL NOT NULL DEFAULT 0,
+    buffer_amount  REAL NOT NULL DEFAULT 0,
+    updated_by     TEXT,
+    updated_at     TEXT DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (termid, committeeid)
 );
 
 -- Events a VP plans for a semester (My Plan, 2026-11-09): what, roughly when,
@@ -1779,23 +1797,55 @@ class SqliteBackend(Backend):
     def fetch_event_links(self) -> pd.DataFrame:
         return self._read("SELECT * FROM event_links ORDER BY linked_at")
 
-    def link_transactions_to_events(self, pairs: list[tuple[int, int]], actor: str) -> UpdateResult:
+    def link_transactions_to_events(
+        self,
+        pairs: list[tuple[int, int]],
+        actor: str,
+        allowed_committee_ids: tuple[int, ...] | None = None,
+    ) -> UpdateResult:
         """
         Record that each (transaction_id, event_id) paid for that event.
 
         Audited per transaction, because which event a purchase belongs to is
         what a committee's per-event costs are later built from.
+
+        `allowed_committee_ids` None = treasurer. A VP passes their budget
+        lines, and a pair is refused (listed in `failed`, with `error` saying
+        why) unless the charge is on those lines, the event is their
+        committee's, and the charge is not already confirmed on an event.
+        Checked here against stored rows, not by the page, so a modified
+        client cannot link another committee's charge or overwrite a
+        confirmed link.
         """
         result = UpdateResult()
+        allowed = None if allowed_committee_ids is None else {int(i) for i in allowed_committee_ids}
+        refused = 0
         try:
             with self._connect() as connection:
                 for transaction_id, event_id in pairs:
                     title = connection.execute(
-                        "SELECT title, event_date FROM events WHERE event_id = ?", (event_id,)
+                        "SELECT title, event_date, committee_id FROM events WHERE event_id = ?", (event_id,)
                     ).fetchone()
                     if title is None:
                         result.failed.append(int(transaction_id))
                         continue
+                    if allowed is not None:
+                        charge = connection.execute(
+                            "SELECT t.budget_category, l.status FROM transactions t "
+                            "LEFT JOIN event_links l ON l.transaction_id = t.transactionid "
+                            "WHERE t.transactionid = ?",
+                            (int(transaction_id),),
+                        ).fetchone()
+                        if (
+                            charge is None
+                            or current_committee_id(charge["budget_category"]) not in allowed
+                            or title["committee_id"] is None
+                            or int(title["committee_id"]) not in allowed
+                            or charge["status"] == "confirmed"
+                        ):
+                            result.failed.append(int(transaction_id))
+                            refused += 1
+                            continue
                     before = connection.execute(
                         "SELECT e.title FROM event_links l JOIN events e USING (event_id) "
                         "WHERE l.transaction_id = ?",
@@ -1810,6 +1860,12 @@ class SqliteBackend(Backend):
                         "confirmed_at = CURRENT_TIMESTAMP",
                         (int(transaction_id), int(event_id), actor, actor),
                     )
+                    # It has an event now, so it is no longer filed as needing none.
+                    connection.execute(
+                        "UPDATE event_link_rejections SET cleared_at = CURRENT_TIMESTAMP, cleared_by = ? "
+                        "WHERE transaction_id = ? AND event_id = 0 AND cleared_at IS NULL",
+                        (actor, int(transaction_id)),
+                    )
                     self._audit(
                         connection,
                         transaction_id=int(transaction_id),
@@ -1823,6 +1879,9 @@ class SqliteBackend(Backend):
                 connection.commit()
         except sqlite3.Error as exc:
             result.error = str(exc)
+            return result
+        if refused:
+            result.error = LINK_REFUSED.format(count=refused)
         return result
 
     def unlink_transaction_from_event(
@@ -1869,7 +1928,7 @@ class SqliteBackend(Backend):
                         "INSERT INTO event_links (transaction_id, event_id, linked_by, status, confidence, reason) "
                         "SELECT ?, ?, ?, 'inferred', ?, ? WHERE EXISTS (SELECT 1 FROM events WHERE event_id = ?) "
                         "AND NOT EXISTS (SELECT 1 FROM event_link_rejections "
-                        "WHERE transaction_id = ? AND event_id = ? AND cleared_at IS NULL) "
+                        "WHERE transaction_id = ? AND event_id IN (?, 0) AND cleared_at IS NULL) "
                         "ON CONFLICT(transaction_id) DO NOTHING",
                         (
                             int(link["transaction_id"]), int(link["event_id"]), actor,
@@ -1904,7 +1963,8 @@ class SqliteBackend(Backend):
         ).fetchone()
         if row is None:
             return None
-        if allowed is not None and (row["budget_category"] is None or int(row["budget_category"]) not in allowed):
+        # A retired line counts as the committee it folds into (data/fold.py), as the pages show it.
+        if allowed is not None and current_committee_id(row["budget_category"]) not in allowed:
             return None
         return row
 
@@ -2004,6 +2064,86 @@ class SqliteBackend(Backend):
                     )
                 connection.commit()
             result.updated = 1
+        except sqlite3.Error as exc:
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
+    def reject_event_match(
+        self, transaction_id: int, event_id: int, actor: str,
+        allowed_committee_ids: tuple[int, ...] | None = None, reason: str = "",
+    ) -> UpdateResult:
+        """
+        See backend.py. A link the rules guessed to that event goes with it (any
+        link, for event 0). A confirmed link stands unless the treasurer is
+        filing the charge as needing no event.
+        """
+        result = UpdateResult()
+        tid, eid = int(transaction_id), int(event_id)
+        try:
+            with self._connect() as connection:
+                charge = connection.execute(
+                    "SELECT t.budget_category, l.event_id, l.status, e.title FROM transactions t "
+                    "LEFT JOIN event_links l ON l.transaction_id = t.transactionid "
+                    "LEFT JOIN events e ON e.event_id = l.event_id WHERE t.transactionid = ?", (tid,),
+                ).fetchone()
+                event = connection.execute("SELECT title FROM events WHERE event_id = ?", (eid,)).fetchone()
+                problem = reject_refusal(
+                    None if charge is None else current_committee_id(charge["budget_category"]),
+                    charge["status"] if charge else None, allowed_committee_ids,
+                    exists=charge is not None and (eid == 0 or event is not None), filing=eid == 0,
+                )
+                if problem:
+                    result.error = problem
+                    return result
+                if charge["event_id"] is not None and (eid == 0 or int(charge["event_id"]) == eid):
+                    connection.execute("DELETE FROM event_links WHERE transaction_id = ?", (tid,))
+                connection.execute(
+                    "INSERT INTO event_link_rejections (transaction_id, event_id, rejected_by, reason) "
+                    "VALUES (?, ?, ?, ?) ON CONFLICT(transaction_id, event_id) DO UPDATE SET "
+                    "rejected_by = excluded.rejected_by, reason = excluded.reason, "
+                    "rejected_at = CURRENT_TIMESTAMP, cleared_at = NULL, cleared_by = NULL",
+                    (tid, eid, actor, (reason or "").strip() or None),
+                )
+                self._audit(
+                    connection, transaction_id=tid, action="event_link", actor=actor, field="event",
+                    old_value=charge["title"],
+                    new_value=f"no event needed: {reason.strip()}" if eid == 0 else f"not for {event['title']}",
+                )
+                connection.commit()
+            result.updated = 1
+        except sqlite3.Error as exc:
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
+    def clear_event_rejection(
+        self, transaction_id: int, event_id: int, actor: str,
+        allowed_committee_ids: tuple[int, ...] | None = None,
+    ) -> UpdateResult:
+        result = UpdateResult()
+        tid, eid = int(transaction_id), int(event_id)
+        try:
+            with self._connect() as connection:
+                charge = connection.execute(
+                    "SELECT budget_category FROM transactions WHERE transactionid = ?", (tid,)
+                ).fetchone()
+                problem = reject_refusal(
+                    None if charge is None else current_committee_id(charge["budget_category"]),
+                    None, allowed_committee_ids, exists=charge is not None, filing=eid == 0,
+                )
+                if problem:
+                    result.error = problem
+                    return result
+                done = connection.execute(
+                    "UPDATE event_link_rejections SET cleared_at = CURRENT_TIMESTAMP, cleared_by = ? "
+                    "WHERE transaction_id = ? AND event_id = ? AND cleared_at IS NULL", (actor, tid, eid),
+                ).rowcount
+                if done:
+                    self._audit(connection, transaction_id=tid, action="event_link", actor=actor,
+                                field="event", new_value="back in review")
+                    result.updated = 1
+                else:
+                    result.unchanged = 1
+                connection.commit()
         except sqlite3.Error as exc:
             result.error = f"{type(exc).__name__}: {exc}"
         return result
@@ -2474,6 +2614,52 @@ class SqliteBackend(Backend):
             result.error = f"{type(exc).__name__}: {exc}"
         return result
 
+    def fetch_budget_buffers(self) -> pd.DataFrame:
+        return self._read("SELECT * FROM budget_buffers ORDER BY termid, committeeid")
+
+    def save_budget_buffers(
+        self, term_id: str, percent: float, amounts: dict[int, float], actor: str
+    ) -> UpdateResult:
+        result = UpdateResult()
+        try:
+            with self._connect() as connection:
+                connection.execute("BEGIN")
+                for committee_id, amount in amounts.items():
+                    existing = connection.execute(
+                        "SELECT buffer_percent, buffer_amount FROM budget_buffers "
+                        "WHERE termid = ? AND committeeid = ?",
+                        (term_id, int(committee_id)),
+                    ).fetchone()
+                    if existing is not None and (
+                        float(existing["buffer_amount"]) == float(amount)
+                        and float(existing["buffer_percent"]) == float(percent)
+                    ):
+                        result.unchanged += 1
+                        continue
+                    connection.execute(
+                        "INSERT INTO budget_buffers "
+                        "(termid, committeeid, buffer_percent, buffer_amount, updated_by) "
+                        "VALUES (?, ?, ?, ?, ?) ON CONFLICT (termid, committeeid) DO UPDATE SET "
+                        "buffer_percent = excluded.buffer_percent, "
+                        "buffer_amount = excluded.buffer_amount, "
+                        "updated_by = excluded.updated_by, updated_at = CURRENT_TIMESTAMP",
+                        (term_id, int(committee_id), float(percent), float(amount), actor),
+                    )
+                    self._audit(
+                        connection,
+                        transaction_id=None,
+                        action="budget buffer",
+                        actor=actor,
+                        field=f"{term_id}/committee {int(committee_id)}",
+                        old_value=existing["buffer_amount"] if existing is not None else None,
+                        new_value=float(amount),
+                    )
+                    result.updated += 1
+                connection.commit()
+        except sqlite3.Error as exc:
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
     def insert_term(
         self, term_id: str, semester: str, start_date: str, end_date: str, actor: str
     ) -> UpdateResult:
@@ -2725,7 +2911,7 @@ class SqliteBackend(Backend):
         with self._connect() as connection:
             tables = [
                 "spend_reviews", "llm_runs",
-                "committee_plan_lines", "budget_requests", "planned_events",
+                "committee_plan_lines", "budget_requests", "budget_buffers", "planned_events",
                 "transaction_flags", "event_links",  # before transactions, which they reference
                 "receipts", "reimbursements", "transaction_audit", "statement_balances",
                 "merchants", "uploaded_files", "transactions", "committeebudgets",

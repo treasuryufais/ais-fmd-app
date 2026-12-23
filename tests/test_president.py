@@ -17,7 +17,6 @@ from streamlit.testing.v1 import AppTest
 from ais_fmd import auth, nav
 from ais_fmd.data import repositories as repo
 from ais_fmd.data.sqlite_backend import SqliteBackend
-from ais_fmd.ui.flags import VERDICT_KEEP
 
 # Fixtures and helpers shared with the other VP tests.
 from tests.test_flags import NOTE, VP, _flagged, charge_in, snapshot  # noqa: F401
@@ -259,8 +258,8 @@ def test_the_president_sees_the_flags_but_cannot_decide_them(seeded_db, use_db):
     assert_clean(app, "Review Queue as the President")
     assert any(NOTE in block.value for block in app.markdown), "the open flag is not shown"
 
-    app.radio(key=f"flag_verdict_{flag_id}").set_value(VERDICT_KEEP).run()
-    assert app.button(key=f"flag_apply_{flag_id}").disabled
+    assert app.radio(key=f"flag_verdict_{flag_id}").disabled
+    assert app.button(key="flags_apply").disabled
     assert backend.fetch_flags().iloc[0]["status"] == "open"
 
 

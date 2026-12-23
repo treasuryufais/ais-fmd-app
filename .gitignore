@@ -38,3 +38,8 @@ secrets.toml
 *.xls
 *.xlsm
 *private_test*
+
+# Supabase CLI: the link (project ref, pooler URL) and branch state are per
+# machine. Never commit them.
+supabase/.temp/
+supabase/.branches/

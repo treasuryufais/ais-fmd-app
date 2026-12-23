@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% from "_chart.html" import chart %}
+{% block title %}Scenario Planner{% endblock %}
+{% block heading %}
+<h1>Scenario Planner</h1>
+<p class="lede">Model next term against what actually happened last term, rather than against a guess.</p>
+{% endblock %}
+
+{# A slider beside a box for the exact figure. The box is what is sent; the slider only moves it. #}
+{% macro slider(name, label, value, most, step, exact, suffix="") %}
+<div class="field sliderfield">
+  <label for="plan-{{ name }}">{{ label }}</label>
+  <span class="sliderrow">
+    <input type="range" min="0" max="{{ most }}" step="{{ step }}" value="{{ value }}" data-for="plan-{{ name }}" hidden>
+    <input class="control num" id="plan-{{ name }}" name="{{ name }}" type="number" min="0" max="{{ most }}" step="{{ exact }}" value="{{ value }}" inputmode="decimal" autocomplete="off">{% if suffix %}<span class="unit">{{ suffix }}</span>{% endif %}
+  </span>
+</div>
+{% endmacro %}
+
+{% block body %}
+{% if state == "no-terms" %}
+<div class="empty"><p><b>No terms defined</b></p></div>
+{% else %}
+{# Choosing another term starts again from that term's own figures. #}
+<form class="pick" method="get" action="/planner">
+  <label class="field"><span>Base the projection on</span>
+    <select class="control" name="base" onchange="this.form.submit()">{% for s in semesters %}<option {% if s == base %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+  </label>
+  <noscript><button class="btn" type="submit">Show</button></noscript>
+</form>
+
+{% if state == "quiet" %}
+<div class="empty"><p><b>No activity recorded in {{ base }}</b></p><p>Choose a term with transactions to project from.</p></div>
+{% else %}
+<p class="caption">{{ says }}</p>
+<hr class="rule">
+
+<form id="scenario" method="get" action="/planner" hx-get="/planner" hx-target="#outcome" hx-select="#outcome" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change delay:150ms">
+  <input type="hidden" name="base" value="{{ base }}">
+  <div class="pair planinputs">
+    <section class="card" aria-labelledby="dues-title">
+      <div class="cardhead plain"><h2 id="dues-title">Membership and dues</h2></div>
+      <p class="caption">What you expect to charge, and how many members will pay it.</p>
+      {{ slider("rate", "Dues rate ($)", rate, limits.rate, limits.rate_step, "0.01") }}
+      {{ slider("members", "Expected paying members", members, limits.members, limits.members_step, "1") }}
+      <label class="field"><span>Change in other income (sponsorship, events)</span>
+        <input class="control num" name="income" type="number" step="0.01" value="{{ income }}" inputmode="decimal" autocomplete="off" aria-describedby="income-help">
+      </label>
+      <p class="caption small" id="income-help">Positive raises non-dues income; negative reduces it.</p>
+    </section>
+
+    <section class="card" aria-labelledby="spend-title">
+      <div class="cardhead plain"><h2 id="spend-title">Committee spending</h2></div>
+      <p class="caption">Percentage of what each committee actually spent in the baseline term.</p>
+      {% if not committees %}
+      <p class="caption">No committee spending in the baseline term to adjust.</p>
+      {% else %}
+      {{ slider("all", "Adjust every committee", every, limits.percent, limits.percent_step, "1", "%") }}
+      <details class="payfold ownfold" {% if own_open %}open{% endif %}>
+        <summary>Adjust individually</summary>
+        <p class="caption small">A committee left empty follows "Adjust every committee".</p>
+        {% for c in committees %}
+        <label class="field ownrow"><span>{{ c.label }}</span>
+          <span class="sliderrow"><input class="control num" name="c{{ c.id }}" type="number" min="0" max="{{ limits.percent }}" step="1" value="{{ c.own }}" placeholder="{{ every }}" inputmode="numeric" autocomplete="off" data-follows><span class="unit">%</span></span>
+        </label>
+        {% endfor %}
+      </details>
+      {% endif %}
+      <label class="field"><span>Change in other expenses</span>
+        <input class="control num" name="expenses" type="number" step="0.01" value="{{ expenses }}" inputmode="decimal" autocomplete="off">
+      </label>
+    </section>
+  </div>
+  <noscript><p class="formend"><button class="btn primary" type="submit">Show the outcome</button></p></noscript>
+</form>
+
+<hr class="rule">
+<div id="outcome" aria-live="polite">
+  <div class="outcomehead">
+    <h2 class="sectionhead small">Projected outcome</h2>
+    {% if start_again %}<a class="btn small" href="{{ start_again }}">Start again from {{ base }}</a>{% endif %}
+  </div>
+  <div class="kpis">
+    {% for t in tiles %}
+    <div class="card"><div class="metric">
+      <span class="metric-label">{{ t.label }}</span>
+      <span class="metric-value">{{ t.value }}</span>
+      {% if t.delta %}<span class="metric-delta {{ t.delta.tone }}">{% if t.delta.up is not none %}<span class="icon" aria-hidden="true">{{ 'arrow_upward' if t.delta.up else 'arrow_downward' }}</span>{% endif %}{{ t.delta.text }}<span class="sr"> against the baseline</span></span>{% endif %}
+      {% if t.help %}<span class="caption small">{{ t.help }}</span>{% endif %}
+    </div></div>
+    {% endfor %}
+  </div>
+  <p class="notice {{ verdict[0] }}">{{ verdict[1] }}</p>
+
+  <div class="pair plandetail">
+    <section class="card" aria-labelledby="lines-title">
+      <div class="cardhead plain"><h2 id="lines-title">Line by line</h2></div>
+      <div class="grid plain"><table class="planlines">
+        <thead><tr><th scope="col">Line</th><th scope="col" class="num">Baseline</th><th scope="col" class="num">Scenario</th><th scope="col" class="num">Change</th></tr></thead>
+        <tbody>
+          {% for r in lines %}
+          <tr{% if r.total %} class="sum"{% endif %}><th scope="row">{{ r.line }}</th><td class="num" data-label="Baseline">{{ r.baseline | dollar }}</td><td class="num" data-label="Scenario">{{ r.scenario | dollar }}</td><td class="num" data-label="Change">{{ r.change | dollar }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+    </section>
+    <section class="card" aria-labelledby="compare-title">
+      <div class="cardhead plain"><h2 id="compare-title">Baseline against scenario</h2></div>
+      {{ chart(compare, "Total income, total expenses and net for the baseline term beside the scenario. Line by line has the same figures.") }}
+    </section>
+  </div>
+
+  {% if by_committee %}
+  <section class="card plancommittees" aria-labelledby="bycommittee-title">
+    <div class="cardhead plain"><h2 id="bycommittee-title">By committee</h2></div>
+    <div class="grid plain"><table>
+      <thead><tr><th scope="col">Committee</th><th scope="col" class="num">Baseline</th><th scope="col" class="num">Scenario</th><th scope="col" class="num">Change</th></tr></thead>
+      <tbody>
+        {% for r in by_committee %}
+        <tr><td data-label="Committee">{{ r.committee }}</td><td class="num" data-label="Baseline">{{ r.baseline | dollar }}</td><td class="num" data-label="Scenario">{{ r.scenario | dollar }}</td><td class="num" data-label="Change">{{ r.change | dollar }}</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot><tr><th scope="row">Total</th><td class="num" data-label="Baseline">{{ committee_total.baseline | dollar }}</td><td class="num" data-label="Scenario">{{ committee_total.scenario | dollar }}</td><td class="num" data-label="Change">{{ committee_total.change | dollar }}</td></tr></tfoot>
+    </table></div>
+  </section>
+  {% endif %}
+
+  <p class="caption">Projections assume next term resembles the baseline in everything not adjusted here. They are a planning aid, not a forecast.</p>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}
+
+{% block after %}
+{% if state == "plan" %}
+<script src="{{ plotly_src }}" crossorigin="anonymous"></script>
+<script src="{{ static('charts.js') }}"></script>
+<script>
+  // Each slider moves the box beside it, and the box moves the slider. The box is what the form sends.
+  document.querySelectorAll("#scenario input[type=range][data-for]").forEach((range) => {
+    const box = document.getElementById(range.dataset.for);
+    range.hidden = false;      // without this script the slider would move nothing, so it stays hidden
+    range.setAttribute("aria-label", box.labels[0].textContent + ", slider");
+    range.addEventListener("input", () => { box.value = range.value; follow(box); });
+    box.addEventListener("input", () => { range.value = box.value; follow(box); });
+  });
+  // Keep the address short: a box left empty says nothing, so it is not sent.
+  document.getElementById("scenario").addEventListener("htmx:configRequest", (e) => {
+    for (const [name, value] of Object.entries(e.detail.parameters)) if (value === "") delete e.detail.parameters[name];
+  });
+  // A committee left empty follows "Adjust every committee": its hint shows the figure it will use.
+  function follow(box) {
+    if (box.name !== "all") return;
+    document.querySelectorAll("#scenario [data-follows]").forEach((own) => { own.placeholder = box.value; });
+  }
+</script>
+{% endif %}
+{% endblock %}

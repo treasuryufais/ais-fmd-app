@@ -57,6 +57,31 @@ def secrets(monkeypatch):
     return _install
 
 
+# --- Production or staging -----------------------------------------------------
+
+STAGING_URL = f"https://{settings.STAGING_SUPABASE_REF}.supabase.co"
+LIVE_URL = f"https://{settings.LIVE_SUPABASE_REF}.supabase.co"
+
+
+@pytest.mark.parametrize("values, label", [
+    ({"AIS_FMD_ENV": "production", "supabase": {"url": STAGING_URL}}, "STAGING"),
+    ({"AIS_FMD_ENV": "production", "SUPABASE_URL": STAGING_URL}, "STAGING"),
+    ({"AIS_FMD_ENV": "production", "supabase": {"url": LIVE_URL}}, "PRODUCTION"),
+    ({"AIS_FMD_ENV": "production"}, "PRODUCTION"),
+    # The staging URL alone does not leave the sandbox: AIS_FMD_ENV still decides that.
+    ({"supabase": {"url": STAGING_URL}}, "SANDBOX"),
+])
+def test_staging_is_judged_by_the_database_actually_configured(secrets, values, label):
+    secrets(values)
+    assert settings.environment_label() == label
+    assert settings.banner_text().startswith(label)
+
+
+def test_staging_never_claims_to_be_live(secrets):
+    secrets({"AIS_FMD_ENV": "production", "supabase": {"url": STAGING_URL}})
+    assert "live database" not in settings.banner_text()
+
+
 # --- The launch bug -----------------------------------------------------------
 
 def test_production_is_reachable_from_a_secrets_file_alone(secrets):

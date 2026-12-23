@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% from "_chart.html" import chart %}
+{% block title %}Assistant{% endblock %}
+{% block heading %}
+<h1>Assistant</h1>
+<p class="lede">Ask about the finances, or where something is in the app. Answers are computed from the data by named tools, so every number is checkable.</p>
+{% endblock %}
+
+{% block body %}
+{% if empty %}
+<div class="empty"><p><b>No data to ask about yet</b></p></div>
+{% else %}
+{# With scripts on, an answer is added under the last one; without, the page is drawn again with it. #}
+{% set ask %}hx-get="/assistant" hx-target="#talk" hx-select="#talk > .turn" hx-swap="beforeend" hx-push-url="true" hx-indicator="#asking"{% endset %}
+<section class="ask" aria-label="Ask a question">
+  <p class="ask-try"><b>Try one of these</b></p>
+  <div class="ask-examples">
+    {% for e in examples %}<a class="btn" href="{{ e.href }}" hx-get="{{ e.href }}" hx-target="#talk" hx-select="#talk > .turn" hx-swap="beforeend" hx-push-url="true" hx-indicator="#asking">{{ e.text }}</a>{% endfor %}
+  </div>
+  <form class="ask-form" method="get" action="/assistant" role="search" {{ ask }}>
+    <label class="sr" for="ask-q">Your question</label>
+    <input class="control" id="ask-q" type="text" name="q" maxlength="{{ most }}" required autocomplete="off" placeholder="Ask a question about AIS finances…"{% if not turn %} autofocus{% endif %}>
+    <button class="btn primary" type="submit"><span class="icon" aria-hidden="true">send</span>Ask</button>
+  </form>
+  <p class="caption small ask-wait" id="asking" role="status">Working it out…</p>
+</section>
+
+<div id="talk" class="talk" aria-live="polite">
+  {% if turn %}
+  <article class="turn" data-status="{{ turn.status }}">
+    <p class="turn-q"><span class="sr">You asked: </span>{{ turn.question }}</p>
+    <div class="turn-a">
+      <div class="turn-text">{{ turn.text }}</div>
+      <p class="caption small turn-how">Answered by the <code>{{ turn.tool }}</code> tool{% if turn.arguments %} with {{ turn.arguments }}{% endif %}{% if turn.source %} · Check it on {% if turn.source.href %}<a href="{{ turn.source.href }}"><b>{{ turn.source.path }}</b></a>{% else %}<b>{{ turn.source.path }}</b>{% endif %}{% endif %}</p>
+      {% if turn.table %}
+      <div class="grid plain">
+        <table>
+          <thead><tr>{% for c in turn.table.columns %}<th scope="col"{% if c.num %} class="num"{% endif %}>{{ c.name }}</th>{% endfor %}</tr></thead>
+          <tbody>
+            {% for row in turn.table.rows %}<tr>{% for cell in row %}<td data-label="{{ cell.label }}"{% if cell.num %} class="num"{% elif cell.wrap %} class="wrap"{% endif %}>{{ cell.text }}</td>{% endfor %}</tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if turn.table.more %}<p class="caption small">The first {{ turn.table.rows | length }} rows; {{ turn.table.more }} more are not shown.</p>{% endif %}
+      {% endif %}
+      {% if turn.chart %}{{ chart(turn.chart, turn.chart_says) }}{% endif %}
+    </div>
+  </article>
+  {% endif %}
+</div>
+<p class="ask-clear"{% if not turn %} hidden{% endif %} id="ask-clear"><a class="btn small" href="/assistant">Clear conversation</a></p>
+
+<hr class="rule">
+<details class="payfold ask-how">
+  <summary>How this works, and why it was rebuilt</summary>
+  <div class="ask-how-body">
+    <p>The previous assistant routed questions through an <code>if</code>/<code>elif</code> chain that tested for the word <b>committee</b> before it tested for spending, income or budget — and returned early with just the committee roster. Its own first advertised example question, <i>"What's the total spending for the Marketing committee this semester?"</i>, never reached the spending branch: the model received a list of names with no financial data attached and answered from that.</p>
+    <p>Reordering those branches would have fixed one question and kept the shape that produced it. Instead each capability is a <b>tool</b> with declared parameters. A question selects a tool by score across all of them, the tool computes a real answer from the data, and you get numbers, a table and a chart.</p>
+    <p>When a model is configured it only <b>chooses</b> the tool and its details (which committee, which dates). It never sees a transaction and never writes the answer: the text you read is the tool's output. Who may see what is checked in code after the model has chosen, so an officer gets only their own committee's figures however the question is phrased. A question no tool covers gets "I don't know".</p>
+    <div class="grid plain">
+      <table>
+        <thead><tr><th scope="col">Tool</th><th scope="col">What it answers</th></tr></thead>
+        <tbody>{% for t in tools %}<tr><td data-label="Tool"><code>{{ t["Tool"] }}</code></td><td data-label="What it answers" class="wrap">{{ t["What it answers"] }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    <p class="caption small">No model is contacted on this site. A keyword router chooses the tool, which is why the page works with no API key and no network.</p>
+  </div>
+</details>
+{% endif %}
+{% endblock %}
+
+{% block after %}
+{% if not empty %}
+<script src="{{ plotly_src }}" crossorigin="anonymous"></script>
+<script src="{{ static('charts.js') }}"></script>
+<script src="{{ static('assistant.js') }}"></script>
+{% endif %}
+{% endblock %}

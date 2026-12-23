@@ -17,7 +17,6 @@ from ais_fmd.ui import shell, theme
 
 auth.require(auth.Role.MEMBER)
 
-shell.environment_banner()
 # TRIAL 2026-12-01: design-skills refinements on this page only (theme.refine_css).
 st.markdown(theme.refine_css(), unsafe_allow_html=True)
 shell.page_header(

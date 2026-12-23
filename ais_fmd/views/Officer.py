@@ -38,16 +38,14 @@ from ais_fmd.domain.terms import (
     default_semester_index,
     ordered_semesters,
 )
-from ais_fmd.ui import charts, committee_charts, committee_panels, shell, theme
+from ais_fmd.ui import committee_charts, committee_panels, shell
 from ais_fmd.ui import flags as flag_ui
 
 identity = auth.require(auth.Role.OFFICER)
 
-shell.environment_banner()
 shell.page_header(
     "My Committee",
-    "Your budget, where the money went, and how this term compares — for your "
-    "committee only.",
+    "Your committee's budget and where the money went.",
 )
 
 bundle = repo.load_bundle()
@@ -243,32 +241,32 @@ flag_ui.updates_panel(
 # beside it. It replaced a by-purpose waterfall: every committee books under one
 # purpose, so that chart only ever had a single bar.
 
+PAIR_HEIGHT = 360   # both charts, so the two cards end level
 flow_column, pace_column = st.columns(2, gap="large")
 
+# By kind of spending (food, bar tabs, supplies...), not by payee: forty
+# restaurants each with 2% told a VP nothing (2026-11-09).
+spending = scoped if scoped.empty else scoped[~budget_domain.is_transfer(scoped)]
+kinds = spend_kinds.kind_split(spending)
+stores = [k for k in kinds["Kind"] if k in set(spend_kinds.BIG_STORES.values())]
 with flow_column, shell.card("committee-flow", order=3):
-    st.subheader("Where the money went")
-    # By kind of spending (food, bar tabs, supplies...), not by payee: forty
-    # restaurants each with 2% told a VP nothing (2026-11-09).
-    spending = scoped if scoped.empty else scoped[~budget_domain.is_transfer(scoped)]
-    kinds = spend_kinds.kind_split(spending)
+    st.subheader(
+        "Where the money went",
+        help="Grouped by what the merchant sells. The small kinds are added together in the last bar."
+        + (f" {', '.join(stores)} {'is' if len(stores) == 1 else 'are'} shown by name: a big-store receipt "
+           "could be food, drinks or supplies, and the bank doesn't say which." if stores else ""),
+    )
     if kinds.empty:
         shell.empty_state("Nothing spent yet", f"No charges are booked to {chosen_name} in {semester}.")
     else:
-        shell.chart(
-            committee_charts.kind_bars(kinds, committee_charts.committee_color(committee_id)),
-            key="committee_kinds",
-        )
-        stores = [k for k in kinds["Kind"] if k in set(spend_kinds.BIG_STORES.values())]
-        shell.say(
-            "Grouped by what the merchant sells."
-            + (f" {', '.join(stores)} {'is' if len(stores) == 1 else 'are'} shown by name: a big-store "
-               "receipt could be food, drinks or supplies, and the bank doesn't say which."
-               if stores else ""),
-            caption=True,
-        )
+        kinds_figure = committee_charts.kind_bars(
+            spend_kinds.fold_small(kinds), committee_charts.committee_color(committee_id))
+        kinds_figure.update_layout(height=PAIR_HEIGHT)
+        shell.chart(kinds_figure, key="committee_kinds")
 
 with pace_column, shell.card("committee-pace", order=3):
-    st.subheader("Spending pace")
+    st.subheader("Spending pace", help="Solid: what you have spent. Dashed: an even spend across the term, "
+                 "so above it means ahead of pace.")
     term_window = date_range_for_semester(bundle.terms, semester)
     if term_window is None:
         shell.empty_state("No term dates on record", f"{semester} has no start and end dates set.")
@@ -282,15 +280,18 @@ with pace_column, shell.card("committee-pace", order=3):
             term_end,
             today=pd.Timestamp.today().normalize(),
         )
-        pace_figure.update_layout(height=360)
+        pace_figure.update_layout(height=PAIR_HEIGHT)
         shell.chart(pace_figure, key="committee_pace")
-        shell.say(
-            "Solid: what you have spent. Dashed: an even spend across the term, so "
-            "above it means ahead of pace.",
-            caption=True,
-        )
 
-income_split = budget_domain.categorize_flow(scoped, budget_domain.INCOME)
+if len(kinds) > spend_kinds.FOLD_TO:
+    with st.expander(f"All {len(kinds)} kinds of spending"):
+        shell.dataframe(
+            kinds,
+            column_config={
+                "Amount": st.column_config.NumberColumn(format="dollar"),
+                "Share": st.column_config.NumberColumn(format="%.0f%%"),
+            },
+        )
 
 # A committee that owns several budget lines keeps a per-line breakdown. None do
 # today, so this is invisible until one does.
@@ -308,19 +309,6 @@ if len(line_names) > 1:
             "Status": st.column_config.TextColumn(width="small"),
         },
     )
-
-if not income_split.empty:
-    with shell.card("committee-income", order=4):
-        shell.heading("Money received")
-        shell.chart(
-            charts.ranked_bar(
-                income_split,
-                label_column="Category",
-                value_column="Amount",
-                color=theme.active().income,
-            ),
-            key="committee_income_split",
-        )
 
 # Where this committee stood at the same point in earlier terms: the other half of
 # "is 95% spent unusual?". Shown only when there is something meaningful to say.
@@ -369,52 +357,6 @@ if past_terms is not None:
 
 st.markdown('<hr class="ais-rule" />', unsafe_allow_html=True)
 
-# --- Trend and burn rate -----------------------------------------------------
-
-st.subheader("Across semesters")
-
-# Projected burn is shown for some committees only (see `vp_committees`). Everyone
-# else gets the semester chart at full width.
-show_burn = vp_committees.shows_projected_burn(line_ids)
-if show_burn:
-    trend_column, burn_column = st.columns([3, 2])
-else:
-    trend_column, burn_column = st.container(), None
-
-with trend_column, shell.card("committee-trend", order=5):
-    history = vp_metrics.historical(mine, bundle.budgets, bundle.terms, line_names)
-    shell.chart(charts.trend_bars(history), key="committee_trend")
-
-if burn_column is not None:
-    with burn_column, shell.card("committee-burn", order=5):
-        shell.heading("Projected burn")
-        burn = budget_domain.burn_rate_projection(
-            transactions, bundle.budgets, bundle.terms, semester
-        )
-        burn = burn[burn["Committee_Name"].isin(line_names)]
-        at_risk = burn[
-            burn["Note"].isin({"Projected to exhaust before term end", "Already over budget"})
-        ]
-        if at_risk.empty:
-            st.caption("Nothing projected to overrun: at the current pace you finish within budget.")
-        else:
-            compact = at_risk.copy()
-            compact["Risk"] = compact["Note"].map(
-                lambda note: "Over budget" if note == "Already over budget" else "Will exhaust"
-            )
-            shell.dataframe(
-                compact[["Committee_Name", "Daily Burn", "Projected Exhaustion", "Risk"]].rename(
-                    columns={"Committee_Name": "Budget line", "Daily Burn": "Per day"}
-                ),
-                column_config={
-                    "Per day": st.column_config.NumberColumn(format="dollar"),
-                    "Projected Exhaustion": st.column_config.DateColumn(format="MMM D, YYYY"),
-                    "Risk": st.column_config.TextColumn(width="small"),
-                },
-            )
-
-st.markdown('<hr class="ais-rule" />', unsafe_allow_html=True)
-
 # --- Reimbursements ----------------------------------------------------------
 #
 # Reimbursements are cut from the MVP: the page is unloaded from app.py's
@@ -459,7 +401,7 @@ else:
         if not outstanding.empty:
             shell.say(
                 f"{len(outstanding)} outstanding, totalling "
-                f"{format_currency(outstanding['amount'].sum())} — this is committed "
+                f"{format_currency(outstanding['amount'].sum())}: this is committed "
                 f"but not yet reflected in the spend figure above.",
                 caption=True,
             )

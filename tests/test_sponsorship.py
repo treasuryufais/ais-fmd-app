@@ -202,3 +202,20 @@ def test_transactions_for_semester_carries_transaction_id(transactions, terms):
     ).set_index("Details")
     assert detail.loc["ACME CORP SPONSORSHIP", "transactionid"] == 1
     assert detail.loc["WIDGETCO DONATION", "transactionid"] == 2
+
+
+def test_still_expected_counts_late_payments_against_the_term_they_were_for():
+    from ais_fmd.domain.sponsorship import still_expected
+
+    terms = pd.DataFrame([
+        {"TermID": "SP26", "Semester": "Spring 2026", "start_date": "2026-01-05", "end_date": "2026-05-01", "sponsorship_goal": None},
+        {"TermID": "FA26", "Semester": "Fall 2026", "start_date": "2026-08-01", "end_date": "2026-12-12", "sponsorship_goal": 14000.0},
+        {"TermID": "SP27", "Semester": "Spring 2027", "start_date": "2027-01-01", "end_date": "2027-05-08", "sponsorship_goal": None},
+    ])
+    rows = pd.DataFrame([
+        {"transaction_date": d, "amount": a, "purpose": "Sponsorship / Donation", "budget_category": 6}
+        for d, a in [("2026-03-01", 900.0), ("2026-11-10", 2500.0), ("2027-01-15", 4000.0)]
+    ])
+    assert still_expected(rows.iloc[:2], terms, "Fall 2026") == 11500.0
+    assert still_expected(rows, terms, "Spring 2027") == 7500.0
+    assert still_expected(rows, terms, "Spring 2026") is None

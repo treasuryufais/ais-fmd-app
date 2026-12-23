@@ -24,7 +24,6 @@ _MATCH_CONFIG = {
     "Amount": st.column_config.NumberColumn(format="dollar"),
 }
 
-shell.environment_banner()
 auth.read_only_notice(identity)
 shell.page_header(
     "Roster & dues reconciliation",

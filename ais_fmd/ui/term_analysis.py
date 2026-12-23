@@ -60,25 +60,31 @@ def _readout_column(figure, t) -> None:
     figure.update_xaxes(tickfont=dict(color=t.INK_SOFT, size=12))
 
 
-def render(bundle, semesters: list[str], *, as_page: bool = False) -> None:
-    """The analysis for `bundle`. `as_page` titles it "Dashboard"; otherwise it is a Home section."""
+def render(bundle, semesters: list[str], *, as_page: bool = False, semester: str | None = None) -> None:
+    """
+    The analysis for `bundle`. `as_page` titles it "Dashboard"; otherwise it is a
+    Home section. With `semester` the page above has already chosen the term, so
+    this section draws no pickers of its own.
+    """
     t = theme.tokens()
-    title_column, scope_column, term_column = st.columns([2.4, 1.2, 1], vertical_alignment="bottom")
-
-    with term_column:
-        selected_semester = st.selectbox(
-            "Semester",
-            semesters,
-            index=default_semester_index(bundle.transactions, bundle.terms),
-            key="dash_semester",
-            label_visibility="collapsed",
-        )
-
-    committee_options = ["Organization"] + [committee_name(cid) for cid in BUDGETED_COMMITTEE_IDS]
-    with scope_column:
-        selected_committee = st.selectbox(
-            "Scope", committee_options, key="dash_committee", label_visibility="collapsed"
-        )
+    selected_semester, selected_committee = semester, "Organization"
+    if semester is None:
+        title_column, scope_column, term_column = st.columns([2.4, 1.2, 1], vertical_alignment="bottom")
+        with term_column:
+            selected_semester = st.selectbox(
+                "Semester",
+                semesters,
+                index=default_semester_index(bundle.transactions, bundle.terms),
+                key="dash_semester",
+                label_visibility="collapsed",
+            )
+        committee_options = ["Organization"] + [committee_name(cid) for cid in BUDGETED_COMMITTEE_IDS]
+        with scope_column:
+            selected_committee = st.selectbox(
+                "Scope", committee_options, key="dash_committee", label_visibility="collapsed"
+            )
+    else:
+        title_column = st.container()
     committee_filter = None if selected_committee == "Organization" else selected_committee
     committee_id = next(
         (cid for cid in BUDGETED_COMMITTEE_IDS if committee_name(cid) == committee_filter), None
@@ -188,13 +194,13 @@ def render(bundle, semesters: list[str], *, as_page: bool = False) -> None:
     if sponsorship_summary.goal is None:
         shell.say(
             f"Sponsorship raised this term: **${sponsorship_summary.raised:,.2f}** "
-            "— no goal set. Set one on the Treasury page (Terms tab).",
+            "(no expected amount set; add one under Treasury > Terms).",
             caption=True,
         )
     else:
         shell.say(
             f"Sponsorship: **${sponsorship_summary.raised:,.2f}** of "
-            f"${sponsorship_summary.goal:,.2f} goal — "
+            f"${sponsorship_summary.goal:,.2f} expected, "
             f"**{sponsorship_summary.percent_of_goal:.0f}%**",
             caption=True,
         )

@@ -1,5 +1,5 @@
 """
-Page shell: header, banner, metrics, empty states.
+Page shell: header, metrics, empty states.
 
 FINDING (consistency). Every page in the original invented its own introduction,
 its own filter placement, and its own way of saying "no data". One shell means
@@ -40,7 +40,7 @@ import streamlit as st
 
 from .. import auth, settings
 from ..domain.money import format_currency, format_delta
-from . import appearance, theme
+from . import appearance, saves, theme
 
 _HUB_PENDING_KEY = "_ais_hub_pending"
 _VIEWS_DIR = Path(__file__).resolve().parent.parent / "views"
@@ -63,24 +63,19 @@ def bootstrap(page_title: str = "UF AIS Financial Management") -> None:
     st.markdown(theme.app_css(), unsafe_allow_html=True)
 
 
-def environment_banner() -> None:
-    """Impossible to mistake the sandbox for the real system."""
+def environment_note() -> None:
+    """
+    Which database this site uses, as one quiet line.
+
+    Every page carried this as a banner until 2026-12-22. It now shows only on
+    Treasury, for the people who might need to check.
+    """
     from html import escape
 
-    sandbox = settings.is_sandbox()
-    label = "SANDBOX" if sandbox else "PRODUCTION"
-    css_class = "ais-banner" if sandbox else "ais-banner ais-banner-prod"
-    # banner_text() opens with the label itself; drawing both read "SANDBOX — SANDBOX —".
-    text = settings.banner_text()
-    for prefix in (f"{label} — ", f"{label} - ", label):
-        if text.startswith(prefix):
-            text = text[len(prefix):]
-            break
-    st.markdown(
-        f'<div class="{css_class}" title="{escape(text, quote=True)}"><b>{label}</b>'
-        f'<span class="ais-banner-text">{escape(text)}</span></div>',
-        unsafe_allow_html=True,
-    )
+    label = settings.environment_label()
+    # banner_text() opens with the label itself, and the label is drawn separately.
+    text = settings.banner_text().removeprefix(label).lstrip(" —-")
+    html(f'<div class="ais-env-note"><b>{label.title()} site.</b> {escape(text[:1].upper() + text[1:])}</div>')
 
 
 def page_header(title: str, subtitle: str = "") -> None:
@@ -112,7 +107,9 @@ def page_header(title: str, subtitle: str = "") -> None:
                 "View", labels, key=key, selection_mode="single", label_visibility="collapsed"
             )
     show_flash()
-    st.markdown('<hr class="ais-rule" />', unsafe_allow_html=True)
+    saves.watch()
+    # Only spacing: the title already separates the header from the page.
+    st.markdown('<div class="ais-head-gap"></div>', unsafe_allow_html=True)
 
 
 def section_header(title: str, subtitle: str = "", *, anchor: str | None = None) -> None:
@@ -129,6 +126,14 @@ def html(markup: str) -> None:
     `money_safe`.
     """
     st.markdown(markup.replace("$", "&#36;"), unsafe_allow_html=True)
+
+
+def tip(text: str) -> str:
+    """A "?" whose words show on hover, focus or tap: for explanations most people read once."""
+    from html import escape
+
+    said = escape(text, quote=True)
+    return f'<span class="ais-tip" tabindex="0" role="note" aria-label="{said}" data-tip="{said}">?</span>'
 
 
 def card(name: str, *, order: int = 1, hero: bool = False):
@@ -606,6 +611,9 @@ def profile_menu(links: Iterable, sandbox_controls=None) -> None:
             # choice is made here; see ui/appearance.py for how the choice lands.
             st.markdown('<hr class="ais-rule" />', unsafe_allow_html=True)
             appearance.control()
+
+            if auth.view_as_people():
+                auth.view_as_control()
 
             if settings.is_sandbox() and not settings.sandbox_login_enabled():
                 st.markdown('<hr class="ais-rule" />', unsafe_allow_html=True)

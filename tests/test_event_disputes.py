@@ -219,8 +219,32 @@ def test_the_queue_shows_an_event_dispute_as_its_own_card_and_restore_closes_it(
     assert "Disputed event link" in text and "Tuesday meeting snacks" in text and "Zzmembership Social" in text
     assert "Move it to" not in " ".join(str(w.label) for w in [*app.selectbox])
     flag_id = int(SqliteBackend(charges_db).fetch_flags().iloc[0]["flag_id"])
-    next(b for b in app.button if b.key == f"dispute_restore_{flag_id}").click().run()
+    app.radio(key=f"dispute_verdict_{flag_id}").set_value("Restore the link").run()
+    app.button(key="flags_apply").click().run()
     assert_clean(app, "restore")
     assert _link(charges_db, "a")[0] == "m-1" and _link(charges_db, "a")[1] == "confirmed"
     assert SqliteBackend(charges_db).fetch_flags().iloc[0]["status"] == "resolved"
     assert SqliteBackend(charges_db).load_link_rejections().empty
+
+
+def test_a_filed_charge_loses_its_guess_is_never_guessed_again_and_can_come_back(tmp_path):
+    backend, _, txn, e1, e2, _ = disputed(tmp_path)
+    assert backend.reject_event_match(txn, 0, TREASURER, None, "Payback: pizza").updated == 1
+    guess = [{"transaction_id": txn, "event_id": e2, "confidence": 0.9}]
+    assert backend.record_inferred_links(guess, "seed").updated == 0
+    assert backend.clear_event_rejection(txn, 0, TREASURER).updated == 1
+    assert backend.clear_event_rejection(txn, 0, TREASURER).unchanged == 1
+    assert backend.record_inferred_links(guess, "seed").updated == 1
+    # Filing it again drops the guess; linking it files it no longer.
+    assert backend.reject_event_match(txn, 0, TREASURER, None, "Payback").updated == 1 and txn not in links(backend)
+    assert backend.link_transactions_to_events([(txn, e2)], TREASURER).updated == 1
+    assert [int(e) for e in backend.load_link_rejections()["event_id"]] == [e1]
+
+
+def test_a_vp_can_only_set_aside_their_own_unconfirmed_charges(tmp_path):
+    backend, _, txn, e1, e2, _ = disputed(tmp_path)
+    assert "committee" in backend.reject_event_match(txn, 0, VP, (999,), "Payback").error
+    assert "no longer exists" in backend.reject_event_match(txn, 12345, TREASURER).error
+    backend.link_transactions_to_events([(txn, e2)], TREASURER)
+    assert "confirmed" in backend.reject_event_match(txn, e2, TREASURER).error
+    assert links(backend)[txn] == (e2, "confirmed")

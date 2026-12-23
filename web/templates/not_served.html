@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Not configured{% endblock %}
+{% block envpill %}{% endblock %}
+{% block rule %}{% endblock %}
+{% block body %}
+<div class="signin">
+  <h1>UF AIS Financial Management</h1>
+  <div class="notice error big" role="alert">
+    <p><b>This site is not configured yet.</b></p>
+    <p>It resolved to sample mode, which is only ever served on the machine running it. If this is a
+      deployment, its environment variables are missing: <code>AIS_FMD_ENV</code> must be
+      <code>production</code>, with the FMD Staging database settings beside it (see web/DEPLOY.md).</p>
+  </div>
+</div>
+{% endblock %}

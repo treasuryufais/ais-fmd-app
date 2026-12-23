@@ -111,6 +111,34 @@ def is_production() -> bool:
     return get_env() is Env.PRODUCTION
 
 
+# --- Production or its staging copy ---------------------------------------------
+#
+# Staging runs the production code path against a second Supabase project
+# ("FMD Staging") holding a copy of live. Which one this is comes from the
+# database the app actually reads, not from a flag someone could forget to set
+# or set wrongly: a banner that says STAGING over live data would be worse than
+# no banner at all. The refs are not secrets; each is in every API URL.
+
+LIVE_SUPABASE_REF = "tcdzceodgsftvfdczjpt"
+STAGING_SUPABASE_REF = "fwvrnluxkechvhitsgyu"
+
+
+def supabase_url() -> str:
+    """The configured Supabase URL, in either documented shape, or empty."""
+    return (_setting("SUPABASE_URL") or str(secret_section("supabase").get("url", "") or "")).strip()
+
+
+def is_staging() -> bool:
+    """Production code reading the FMD Staging copy rather than the live database."""
+    return is_production() and STAGING_SUPABASE_REF in supabase_url()
+
+
+def environment_label() -> str:
+    if is_sandbox():
+        return "SANDBOX"
+    return "STAGING" if is_staging() else "PRODUCTION"
+
+
 def assert_external_call_allowed(what: str) -> None:
     """Gate every outbound network call in the app through this."""
     if is_sandbox():
@@ -251,4 +279,6 @@ def banner_text() -> str:
             "SANDBOX — local SQLite database, no network calls, no real money. "
             "Nothing here can reach Supabase or GitHub."
         )
+    if is_staging():
+        return "STAGING — a copy of live in FMD Staging. Changes here never reach the real database."
     return "PRODUCTION — writes affect the live database."

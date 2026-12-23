@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Transactions{% endblock %}
+{% block heading %}
+<h1>Transactions</h1>
+<p class="lede">{% if can_edit %}Search, filter and correct categorisation. Changes are staged locally and saved in one batch.{% else %}Search and filter every transaction.{% endif %}</p>
+{% endblock %}
+{% block body %}
+  {% if read_only %}<p class="notice"><span class="icon" aria-hidden="true">lock</span> You are signed in as President: this page is read-only for you.</p>{% endif %}
+  <form id="filters" class="filters" hx-get="/transactions/table" hx-target="#results" hx-trigger="change, input from:#q delay:300ms">
+    <label class="field"><span>Semester</span>
+      <select class="control" name="semester">
+        {% for s in r.semesters %}<option {% if s == r.semester %}selected{% endif %}>{{ s }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="field"><span>Categorisation</span>
+      <select class="control" name="status">
+        {% for v, l in [("all","All"),("needs","Needs a category"),("done","Categorised")] %}<option value="{{ v }}" {% if r.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="field"><span>Type</span>
+      <select class="control" name="kind">
+        {% for v, l in [("all","All"),("in","Income"),("out","Expense")] %}<option value="{{ v }}" {% if r.kind == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="field"><span>Search details</span>
+      <input class="control" id="q" name="q" type="search" value="{{ r.q }}" placeholder="merchant, note, member…" autocomplete="off" spellcheck="false">
+    </label>
+    <input type="hidden" name="raw" id="raw" value="{{ '1' if raw else '' }}">
+  </form>
+
+  <div id="results" aria-live="polite">{% include "_table.html" %}</div>
+  {% if can_edit %}
+  {# The table's controls belong to this form by their form="saveform". Edits staged on rows no longer on
+     screen are added to it when it is sent; `back` is the list as it is filtered now. #}
+  <form id="saveform" method="post" action="/transactions/save"><input type="hidden" name="back" value="{{ address }}"></form>
+  {% endif %}
+{% endblock %}
+{% block after %}
+<script>
+  // Staged edits, kept across filter changes by field name ("committee-412"), like
+  // the old editor: only rows that differ from what is stored count.
+  const staged = new Map();
+  const idOf = (name) => name.split("-")[1];
+  let sending = false;
+  function refresh() {
+    document.querySelectorAll("[data-original]").forEach((el) => {
+      if (staged.has(el.name)) {
+        if (el.type === "checkbox") el.checked = staged.get(el.name) === "1"; else el.value = staged.get(el.name);
+      }
+    });
+    document.querySelectorAll("#grid tbody tr").forEach((tr) =>
+      tr.classList.toggle("staged", [...tr.querySelectorAll("[data-original]")].some((el) => staged.has(el.name))));
+    const names = [...staged.keys()];
+    const rows = new Set(names.filter((n) => !n.startsWith("confirm-")).map(idOf)).size;
+    const confirms = names.filter((n) => n.startsWith("confirm-")).length;
+    const pending = rows + confirms;
+    const save = document.getElementById("save");
+    if (!save) return;
+    save.disabled = !pending;
+    save.textContent = `Save ${pending} change${pending === 1 ? "" : "s"}`;
+    const parts = [];
+    if (rows) parts.push(`${rows} row(s) differ from what is stored`);
+    if (confirms) parts.push(`${confirms} event match(es) to confirm`);
+    document.getElementById("status").textContent = pending
+      ? parts.join("; ") + ". Unchanged rows are not written."
+      : "No changes staged.";
+  }
+  document.addEventListener("change", (e) => {
+    const el = e.target;
+    if (!el.matches("[data-original]")) return;
+    e.stopPropagation();
+    const value = el.type === "checkbox" ? (el.checked ? "1" : "") : el.value;
+    if (value === el.dataset.original) staged.delete(el.name); else staged.set(el.name, value);
+    refresh();
+  }, true);
+  document.addEventListener("change", (e) => {
+    if (e.target.id !== "rawtoggle") return;
+    document.getElementById("raw").value = e.target.checked ? "1" : "";
+    htmx.trigger("#filters", "change");
+  });
+  const saveform = document.getElementById("saveform");
+  if (saveform) {
+    saveform.addEventListener("submit", () => {
+      // Come back to the list as it is filtered now, and send the edits staged on rows that are off screen.
+      saveform.elements.back.value = location.pathname + location.search;
+      saveform.querySelectorAll("input[data-staged]").forEach((el) => el.remove());
+      for (const [name, value] of staged) {
+        if (document.querySelector(`#grid [name="${name}"]`)) continue;
+        const field = Object.assign(document.createElement("input"), { type: "hidden", name, value });
+        field.dataset.staged = "1";
+        saveform.append(field);
+      }
+      sending = true;
+    });
+    // Leaving with edits staged and not saved asks first.
+    window.addEventListener("beforeunload", (e) => { if (staged.size && !sending) e.preventDefault(); });
+  }
+  document.body.addEventListener("htmx:afterSwap", refresh);
+  refresh();
+</script>
+{% endblock %}

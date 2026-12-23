@@ -353,7 +353,7 @@ def test_the_treasurer_sees_every_open_flag_and_can_close_one(demo_db):
 
     target = int(open_before.iloc[0]["flag_id"])
     app.radio(key=f"flag_verdict_{target}").set_value(VERDICT_FIXED).run()
-    app.button(key=f"flag_apply_{target}").click().run()
+    app.button(key="flags_apply").click().run()
     assert_clean(app, "closing a flag")
     assert backend.fetch_flags().set_index("flag_id").loc[target, "status"] == "resolved"
 

@@ -93,7 +93,8 @@ def test_the_treasurer_closes_a_flag(seeded_db, use_db, model):
     assert len(open_reviews) >= 2
     review_id = int(open_reviews.iloc[0]["review_id"])
 
-    app.button(key=f"spend_dismiss_{review_id}").click().run()
+    app.radio(key=f"spend_verdict_{review_id}").set_value("Fine as booked").run()
+    app.button(key="spend_apply").click().run()
     assert_clean(app, "after closing a spend review flag")
     stored = SqliteBackend().fetch_spend_reviews().set_index("review_id")
     assert stored.loc[review_id, "status"] == "dismissed"

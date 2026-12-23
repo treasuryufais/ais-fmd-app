@@ -17,7 +17,6 @@ from ais_fmd.ui import shell
 
 auth.require(auth.Role.TREASURER)
 
-shell.environment_banner()
 shell.page_header(
     "Audit Log",
     "Who changed what, and when. Written by the data layer — there is no write "

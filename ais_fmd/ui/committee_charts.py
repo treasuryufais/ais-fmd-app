@@ -182,9 +182,13 @@ def kind_bars(split: pd.DataFrame, color: str) -> go.Figure:
         text=[f"${amount:,.0f} · {share:.0f}%" for amount, share in zip(data["Amount"], data["Share"])],
         textposition="outside", cliponaxis=False,
         textfont=dict(color=t.INK_SOFT, size=12),
-        customdata=data["Charges"],
-        hovertemplate="<b>%{y}</b><br>$%{x:,.2f} across %{customdata} charge(s)<extra></extra>",
+        customdata=[[int(count), f"<br><br>{parts}" if parts else ""]
+                    for count, parts in zip(data["Charges"], data.get("Parts", [""] * len(data)))],
+        hovertemplate="<b>%{y}</b><br>$%{x:,.2f} across %{customdata[0]} charge(s)%{customdata[1]}<extra></extra>",
     ))
+    if len(data) and str(data["Kind"].iloc[0]).endswith("smaller kinds"):
+        # The folded row is a sum of little ones, not a kind: neutral, so it doesn't compete.
+        figure.update_traces(marker_color=[t.INK_MUTE] + [color] * (len(data) - 1))
     figure.update_layout(
         height=max(220, 70 + 44 * len(data)), showlegend=False, bargap=0.35,
         margin=dict(l=8, r=8, t=8, b=8),

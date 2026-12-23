@@ -33,7 +33,7 @@ import pandas as pd
 import streamlit as st
 from streamlit.errors import StreamlitAPIException
 
-from ais_fmd import auth
+from ais_fmd import auth, settings
 from ais_fmd.config import vp_committees
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import events as events_domain
@@ -51,7 +51,6 @@ can_add = can_edit or (identity.committee_scoped and not identity.read_only)
 scoped = identity.committee_scoped
 TODAY = date.today()
 
-shell.environment_banner()
 if scoped and identity.committee_id is None:
     shell.page_header("Events", "The club calendar, and what your committee's events cost.")
     shell.empty_state("No committee assigned to your account", " Ask the treasurer to add your email under Officer Access.")
@@ -73,6 +72,10 @@ committee_names = dict(zip(committees["CommitteeID"].astype(int), committees["Co
 # Money comes only from transactions this identity may see. For a VP that is
 # their own committee's rows, picked before anything else touches them.
 my_ids = set(vp_committees.budget_ids_for(identity.committee_id)) if scoped else None
+# What the backend lets this identity link: None (the treasurer) or a VP's own
+# lines. The backend checks every pair against stored rows, so editing the
+# page's widgets cannot link another committee's charge.
+link_scope = None if can_edit else tuple(sorted(my_ids or ()))
 money = bundle.transactions
 if scoped:
     money = money[pd.to_numeric(money["budget_category"], errors="coerce").isin(my_ids)]
@@ -100,15 +103,24 @@ def _sync_status() -> None:
     with google_column, shell.card("events-google", order=1):
         shell.heading("Google Calendar", shell.pill("Preview · not connected", "muted"))
         short_id = f"{calendar_id[:14]}…{calendar_id.split('@')[-1]}" if calendar_id else "not found yet"
+        why_not = (
+            "The sandbox has no network"
+            if settings.is_sandbox()
+            else "Calendar sync isn't set up yet"
+        )
         shell.say(
             f"AIS Events calendar (`{short_id}`), found in the schedule workbook. Connected, it "
-            "would sync every hour. The sandbox has no network, so for now events come from the "
+            f"would sync every hour. {why_not}, so for now events come from the "
             "spreadsheets on the right.",
             caption=True,
         )
         st.button(
             "Connect Google Calendar", icon=":material/calendar_month:", disabled=True,
-            help="Needs Google sign-in, which isn't available in the sandbox.",
+            help=(
+                "Needs Google sign-in, which isn't available in the sandbox."
+                if settings.is_sandbox()
+                else "Google Calendar sync isn't set up yet."
+            ),
             key="events_connect_google",
         )
     with files_column, shell.card("events-files", order=2):
@@ -205,7 +217,7 @@ term_events["InferredPurchases"] = term_events["InferredPurchases"].fillna(0).as
 # purchases linked to it -- the event's cost belongs to its committee.
 term_events.loc[~term_events["committee_id"].map(is_mine), ["Spent", "Purchases", "Inferred", "InferredPurchases"]] = 0
 
-suggestions = events_domain.suggest_links(money, all_events, links, committees)
+suggestions = repo.open_suggestions(events_domain.suggest_links(money, all_events, links, committees))
 term_ids = set(term_events.loc[term_events["committee_id"].map(is_mine), "event_id"])
 term_suggestions = [s for s in suggestions if s.event_id in term_ids]
 
@@ -370,7 +382,7 @@ def _event_panel(event_id: int) -> None:
                 key=f"events_move_{event_id}_{tid}", label_visibility="collapsed",
             )
             if target is not None:
-                result = repo.link_transactions_to_events([(tid, int(target))], identity.email)
+                result = repo.link_transactions_to_events([(tid, int(target))], identity.email, link_scope)
                 if result.error:
                     shell.notify("warning", result.error)
                 else:
@@ -381,7 +393,8 @@ def _event_panel(event_id: int) -> None:
                 _changed("Unlinked.")
 
     nearby = _money_near(day)
-    here = [s for s in events_domain.suggest_links(nearby, all_events, links_now, committees) if s.event_id == event_id]
+    here = [s for s in repo.open_suggestions(events_domain.suggest_links(nearby, all_events, links_now, committees))
+            if s.event_id == event_id]
     if here:
         shell.heading("Suggested for this event", shell.pill(str(len(here)), "muted"))
         for s in sorted(here, key=lambda s: -s.score):
@@ -392,7 +405,7 @@ def _event_panel(event_id: int) -> None:
             cells[2].write(format_currency(-float(row["amount"])))
             cells[3].caption(s.confidence, help=s.reason)
             if can_add and cells[4].button("Link", key=f"events_suggest_{event_id}_{s.transaction_id}"):
-                repo.link_transactions_to_events([(s.transaction_id, event_id)], identity.email)
+                repo.link_transactions_to_events([(s.transaction_id, event_id)], identity.email, link_scope)
                 _changed("Linked.")
         if not can_add:
             shell.say("The treasurer confirms these.", caption=True)
@@ -415,7 +428,7 @@ def _event_panel(event_id: int) -> None:
                   "event yet. To move or unlink a purchase, ask the treasurer."),
         )
         if st.button("Link purchase", disabled=choice is None, key=f"events_add_go_{event_id}"):
-            repo.link_transactions_to_events([(int(choice), event_id)], identity.email)
+            repo.link_transactions_to_events([(int(choice), event_id)], identity.email, link_scope)
             _changed("Linked.")
 
 
@@ -585,7 +598,7 @@ else:
         chosen = edited[edited["Link"] | moved]
         if st.button(f"Link {len(chosen)} purchase(s)", type="primary", disabled=chosen.empty, key="events_link"):
             result = repo.link_transactions_to_events(
-                list(zip(chosen["_transaction"].astype(int), chosen["Event"].astype(int))), identity.email
+                list(zip(chosen["_transaction"].astype(int), chosen["Event"].astype(int))), identity.email, link_scope
             )
             if result.error:
                 shell.notify("error", result.error)

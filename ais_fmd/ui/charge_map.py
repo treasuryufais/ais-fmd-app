@@ -24,6 +24,7 @@ weight and dash plus a text glyph, never by fading (all >= 3:1 on the band):
     Weak guess        1.4px dashed 2 5       "? Weak guess" (and a "?" badge on the box)
     Suggestion        1.2px dotted, soft ink "… Suggestion"
     Not on an event   no line
+    No event needed   no line      "✓ Payback" (its label), once a person filed it
 
 Hovering a charge or an event outlines it and its partners (no dimming). Only a
 SELECTED charge dims the rest, after a short delay. On a narrow screen the lines
@@ -197,7 +198,11 @@ export default function (component) {
 
   const pick = (target) => {
     const item = target.closest('[data-pick]');
-    if (item && root.contains(item)) send(item.getAttribute('data-pick'));
+    if (!item || !root.contains(item)) return;
+    const value = item.getAttribute('data-pick');
+    // Answer the click at once; the redraw that follows replaces the button.
+    if (value.startsWith('confirm')) { item.textContent = 'Saving\u2026'; item.classList.add('busy'); }
+    send(value);
   };
   root.onclick = (e) => pick(e.target);
   root.onkeydown = (e) => {
@@ -276,6 +281,7 @@ def aria_label(charge: cl.ChargeItem, event: cl.EventItem | None) -> str:
         cl.T_WEAK: f"Weak guess for {where}.",
         cl.T_SUGGESTION: f"Suggestion: {where}.",
         cl.T_NONE: "Not on an event.",
+        cl.T_FILED: f"No event needed: {charge.word}.",
     }[charge.tier]
     return f"{charge.label}, {_money(charge.amount)}, {_dow(charge.day)}, {charge.category}. {sentence} Press Enter for options."
 
@@ -306,53 +312,49 @@ def css() -> str:
   color:var(--mute); text-transform:uppercase; letter-spacing:.05em; padding:0 4px; }}
 .cm-head span:last-child {{ grid-column:3; }}
 .cm-week {{ background:var(--subtle); border-radius:14px; padding:8px 10px 10px; }}
-.cm-week.empty {{ padding:6px 10px; }}
-.cm-week.empty .cm-wk {{ margin:0; font-weight:400; color:var(--mute); }}
 .cm-wk {{ font-size:.8rem; font-weight:600; color:var(--soft); margin-bottom:8px; display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }}
 .cm-wk small {{ font-weight:400; color:var(--mute); }}
 .cm-wk .cm-weekok {{ margin-left:auto; }}
 .cm-row {{ display:grid; grid-template-columns:minmax(0,1.15fr) minmax(70px,.5fr) minmax(0,1fr); align-items:start; }}
-.cm-col {{ display:flex; flex-direction:column; gap:8px; min-width:0; }}
+.cm-col {{ display:flex; flex-direction:column; gap:6px; min-width:0; }}
 .cm-col.events {{ grid-column:3; }}
 .cm-none {{ color:var(--mute); font-size:.78rem; padding:8px 10px; border:1px dashed var(--edge); border-radius:10px; }}
-.cm-charge, .cm-event, .cm-li {{ background:var(--card); border-radius:10px; padding:7px 9px; box-shadow:var(--shadow);
-  border:1.5px solid var(--edge); color:var(--ink); min-width:0; position:relative; z-index:1; min-height:48px; box-sizing:border-box;
+.cm-charge, .cm-event, .cm-li {{ background:var(--card); border-radius:10px; padding:6px 10px; box-shadow:var(--shadow);
+  border:1.5px solid var(--edge); color:var(--ink); min-width:0; position:relative; z-index:1; min-height:44px; box-sizing:border-box;
   transition:outline-color .12s ease; }}
 .cm-charge, .cm-li {{ border-left:4px solid var(--c); cursor:pointer; }}
 .cm-charge[draggable="true"] {{ cursor:grab; }}
 .cm-charge.confirmed, .cm-li.confirmed {{ border-style:solid; border-color:var(--ok); border-left-color:var(--c); }}
 .cm-charge.inferred, .cm-li.inferred {{ border-style:dashed; border-color:var(--warn); border-left-color:var(--c); }}
 .cm-charge.suggested, .cm-li.suggested {{ border-style:dotted; border-color:var(--soft); border-left-color:var(--c); }}
-.cm-charge.unlinked, .cm-li.unlinked {{ border-color:var(--edge); border-left-color:var(--c); }}
+.cm-charge.unlinked, .cm-li.unlinked, .cm-charge.filed, .cm-li.filed {{ border-color:var(--edge); border-left-color:var(--c); }}
 .cm-charge.sel, .cm-li.sel {{ outline:2px solid var(--accent); outline-offset:1px; }}
 .cm-charge.hl, .cm-event.hl {{ outline:2px solid var(--soft); outline-offset:1px; }}
 .cm-charge.sel.hl {{ outline-color:var(--accent); }}
 .cm-charge.dragging {{ opacity:.6; }}
 .cm-charge:focus-visible, .cm-event:focus-visible, .cm-li:focus-visible {{ outline:2px solid var(--accent); outline-offset:1px; }}
-.cm-top {{ display:flex; justify-content:space-between; gap:8px; font-size:.86rem; }}
+.cm-top {{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; font-size:.95rem; }}
 .cm-top b {{ font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }}
 .cm-amt {{ font-variant-numeric:tabular-nums; font-weight:600; white-space:nowrap; }}
-.cm-meta {{ display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; font-size:.72rem; color:var(--mute); margin-top:3px; }}
-.cm-chip {{ display:inline-block; max-width:100%; padding:1px 7px; border-radius:999px; font-size:.68rem; font-weight:600;
-  color:var(--ink); background:color-mix(in srgb, var(--c) 18%, transparent); border:1px solid color-mix(in srgb, var(--c) 55%, transparent);
+.cm-meta {{ display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; font-size:.75rem; color:var(--soft); margin-top:3px; }}
+.cm-chip {{ display:inline-block; max-width:100%; font-size:.75rem; font-weight:400; color:var(--soft);
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }}
 .cm-state {{ font-weight:600; color:var(--soft); }}
-.cm-state.t-confirmed {{ color:var(--ok); }}
+.cm-state.t-none {{ font-weight:400; color:var(--mute); }}
+.cm-state.t-confirmed, .cm-state.t-filed {{ color:var(--ok); }}
 .cm-state.t-strong, .cm-state.t-probable, .cm-state.t-weak {{ color:var(--warn); }}
 .cm-q {{ position:absolute; top:-8px; right:-6px; width:18px; height:18px; border-radius:50%; background:var(--card); color:var(--warn);
   border:1.5px solid var(--warn); font-size:.7rem; font-weight:700; display:flex; align-items:center; justify-content:center; z-index:3; }}
 .cm-note {{ font-size:.72rem; color:var(--soft); margin-top:3px; }}
 .cm-ok {{ margin-left:auto; min-height:24px; min-width:24px; padding:0 9px; border-radius:6px; border:1.5px solid var(--ok); background:var(--card);
-  color:var(--ok); font:inherit; font-size:.72rem; font-weight:700; cursor:pointer; visibility:hidden; }}
+  color:var(--ok); font:inherit; font-size:.72rem; font-weight:700; cursor:pointer; }}
+.cm-ok.busy, .cm-weekok.busy {{ pointer-events:none; opacity:.7; }}
 .cm-ok:hover {{ background:var(--ok); color:var(--card); }}
-.cm-charge:hover .cm-ok, .cm-charge:focus-within .cm-ok, .cm-li .cm-ok {{ visibility:visible; }}
 .cm-ok:focus-visible {{ outline:2px solid var(--accent); outline-offset:1px; }}
 .cm-weekok {{ min-height:24px; padding:0 9px; border-radius:6px; border:1.5px solid var(--ok); background:var(--card); color:var(--ok);
   font:inherit; font-size:.72rem; font-weight:700; cursor:pointer; }}
 .cm-weekok:hover {{ background:var(--ok); color:var(--card); }}
-@media (hover:none) {{ .cm-ok {{ visibility:visible; }} }}
 @media (max-width:1023px) {{
-  .cm-ok {{ visibility:visible; }}
   .cm-top b {{ white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }}
 }}
 .cm-event {{ border-left:4px solid var(--c); border-color:var(--edge); border-left-color:var(--c); cursor:pointer; }}
@@ -365,11 +367,11 @@ def css() -> str:
 .cm-totals .mute {{ color:var(--mute); }}
 .cm-list {{ display:none; }}
 .cm-group {{ background:var(--subtle); border-radius:14px; padding:8px 10px; margin-bottom:10px; display:flex; flex-direction:column; gap:6px; }}
-.cm-group > .cm-event {{ cursor:default; }}
 .cm-strip {{ margin:.25rem 0 .5rem; }}
 .cm-strip .bar {{ display:flex; height:14px; border-radius:7px; overflow:hidden; background:var(--subtle); border:1px solid var(--edge); }}
 .cm-strip .bar span {{ display:block; min-width:0; }}
 .cm-strip .bar .s-confirmed {{ background:var(--ok); }}
+.cm-strip .bar .s-filed {{ background:color-mix(in srgb, var(--ok) 45%, var(--card)); }}
 .cm-strip .bar .s-unconfirmed {{ background:var(--warn); }}
 .cm-strip .bar .s-suggestion {{ background:var(--soft); }}
 .cm-strip .bar .s-none {{ background:var(--edge); }}
@@ -388,6 +390,9 @@ def css() -> str:
 
 # --- Markup ------------------------------------------------------------------------
 
+_OPEN_GUESS = (cl.INFERRED, cl.SUGGESTED)   # an event is proposed and nobody has said yes yet
+
+
 def _confirm_button(charge: cl.ChargeItem, *, week: bool = False) -> str:
     label = f"Confirm {charge.label}, {_money(charge.amount)}"
     return (f'<button type="button" class="cm-ok" data-pick="confirm:{charge.id}" aria-label="{escape(label, quote=True)}" '
@@ -400,7 +405,7 @@ def _charge_box(charge: cl.ChargeItem, event: cl.EventItem | None, *, selected: 
     attrs = f' data-event="{charge.event_id}"' if charge.event_id is not None and charge.state != cl.UNLINKED else ""
     drag = ' draggable="true"' if draggable else ""
     badge = '<span class="cm-q" aria-hidden="true" title="Weak guess">?</span>' if charge.tier == cl.T_WEAK else ""
-    ok = _confirm_button(charge) if confirmable and charge.tier in cl.UNCONFIRMED_TIERS else ""
+    ok = _confirm_button(charge) if confirmable and charge.state in _OPEN_GUESS else ""
     extra = f'<div class="cm-note">{escape(note)}</div>' if note else ""
     return (
         f'<div class="cm-charge {charge.state}{" sel" if selected else ""}" data-charge="{charge.id}" '
@@ -409,12 +414,12 @@ def _charge_box(charge: cl.ChargeItem, event: cl.EventItem | None, *, selected: 
         f'style="--c:{color}" title="{escape(tooltip(charge), quote=True)}">{badge}'
         f'<div class="cm-top"><b>{escape(charge.label)}</b><span class="cm-amt">{_money(charge.amount)}</span></div>'
         f'<div class="cm-meta"><span>{_dow(charge.day)}</span>'
-        f'<span class="cm-chip" style="--c:{color}" title="{escape(charge.category, quote=True)}">{escape(charge.category)}</span></div>'
-        f'<div class="cm-meta"><span class="cm-state t-{charge.tier}">{escape(state_text(charge))}</span>{ok}</div>{extra}</div>'
+        f'<span class="cm-chip" style="--c:{color}" title="{escape(charge.category, quote=True)}">{escape(charge.category)}</span>'
+        f'<span class="cm-state t-{charge.tier}">{escape(state_text(charge))}</span>{ok}</div>{extra}</div>'
     )
 
 
-def _event_card(event: cl.EventItem, *, droppable: bool, in_list: bool = False) -> str:
+def _event_card(event: cl.EventItem, *, droppable: bool, possible: int = 0) -> str:
     color = committee_charts.committee_color(event.color_key)
     facts = [_dow(event.day)]
     if event.attendance is not None:
@@ -426,6 +431,8 @@ def _event_card(event: cl.EventItem, *, droppable: bool, in_list: bool = False) 
             money.append(f'<span class="ok">{_money(event.confirmed_total, cents=False)} confirmed</span>')
         if event.inferred_total:
             money.append(f'<span class="warn">{_money(event.inferred_total, cents=False)} not yet confirmed</span>')
+        if possible:
+            money.append(f'<span class="mute">{possible} possible</span>')
         totals = " · ".join(money) or '<span class="mute">No charges yet</span>'
         label += (f" {_money(event.confirmed_total or 0, cents=False)} confirmed, "
                   f"{_money(event.inferred_total or 0, cents=False)} not yet confirmed, "
@@ -436,7 +443,7 @@ def _event_card(event: cl.EventItem, *, droppable: bool, in_list: bool = False) 
     drop = ' data-drop="1"' if droppable else ""
     event_tip = event.title + (" · " + event.location if event.location else "")
     facts_text = " · ".join(facts)
-    pick = "" if in_list else f' data-pick="event:{event.id}" role="button" tabindex="0" aria-label="{escape(label, quote=True)}"'
+    pick = f' data-pick="event:{event.id}" role="button" tabindex="0" aria-label="{escape(label, quote=True)}"'
     return (
         f'<div class="cm-event" data-event="{event.id}"{drop}{pick} style="--c:{color}" '
         f'title="{escape(event_tip, quote=True)}">'
@@ -447,14 +454,19 @@ def _event_card(event: cl.EventItem, *, droppable: bool, in_list: bool = False) 
     )
 
 
-def legend_markup() -> str:
-    """The key: a real sample of each line next to its status word."""
+def _possible(model: cl.ViewModel, event_id: int) -> int:
+    return sum(1 for c in model.charges.values() if c.state == cl.SUGGESTED and c.event_id == event_id)
+
+
+def legend_markup(tiers: set[str] | None = None) -> str:
+    """The key: a real sample of each line next to its status word, for the lines on screen (`tiers`; None: all of them)."""
     def sample(tier: str) -> str:
-        if tier == cl.T_NONE:
-            return '<svg viewBox="0 0 34 8" aria-hidden="true"><text x="12" y="8" font-size="10" fill="currentColor">–</text></svg>'
         return f'<svg viewBox="0 0 34 8" aria-hidden="true"><path class="cm-key t-{tier}" d="M1 4 H33" fill="none"/></svg>'
     items = "".join(
-        f'<li>{sample(t)}<span>{escape(cl.TIER_GLYPHS[t])} {escape(cl.TIER_WORDS[t])}</span></li>' for t in cl.TIERS)
+        f'<li>{sample(t)}<span>{escape(cl.TIER_GLYPHS[t])} {escape(cl.TIER_WORDS[t])}</span></li>'
+        for t in cl.TIERS if t not in (cl.T_NONE, cl.T_FILED) and (tiers is None or t in tiers))
+    if not items:
+        return ""
     return f'<ul class="cm-legend" aria-label="Line key">{items}</ul>'
 
 
@@ -472,7 +484,7 @@ def _list_view(model: cl.ViewModel, selected: int | None, droppable: set[int], c
     def row(charge: cl.ChargeItem) -> str:
         color = committee_charts.committee_color(charge.color_key)
         event = model.events.get(charge.event_id) if charge.event_id is not None else None
-        ok = _confirm_button(charge) if charge.id in confirmable and charge.tier in cl.UNCONFIRMED_TIERS else ""
+        ok = _confirm_button(charge) if charge.id in confirmable and charge.state in _OPEN_GUESS else ""
         note = f'<div class="cm-note">{escape(notes[charge.id])}</div>' if charge.id in notes else ""
         return (
             f'<div class="cm-li {charge.state}{" sel" if charge.id == selected else ""}" data-charge="{charge.id}" '
@@ -487,10 +499,10 @@ def _list_view(model: cl.ViewModel, selected: int | None, droppable: set[int], c
     groups = []
     for event in sorted(model.events.values(), key=lambda e: (e.day, e.id)):
         body = "".join(row(c) for c in by_event.get(event.id, [])) or '<div class="cm-none">No charges on this event.</div>'
-        groups.append(f'<div class="cm-group">{_event_card(event, droppable=False, in_list=True)}{body}</div>')
+        groups.append(f'<div class="cm-group">{_event_card(event, droppable=False, possible=_possible(model, event.id))}{body}</div>')
     if loose:
         groups.append(
-            f'<div class="cm-group"><div class="cm-wk">Not on an event<small>{len(loose)}</small></div>'
+            f'<div class="cm-group"><div class="cm-wk">Not linked to an event<small>{len(loose)}</small></div>'
             + "".join(row(c) for c in loose) + "</div>"
         )
     return f'<div class="cm-list">{"".join(groups) or "<div class=cm-none>Nothing in this range.</div>"}</div>'
@@ -519,15 +531,14 @@ def markup(
     bands = []
     for week in model.weeks:
         if not week.charge_ids and not week.event_ids:
-            bands.append(f'<div class="cm-week empty"><div class="cm-wk">No charges {escape(week_span(week.start))}</div></div>')
-            continue
+            continue   # a quiet week takes no room
         left = "".join(
             _charge_box(model.charges[i], model.events.get(model.charges[i].event_id), selected=i == selected,
                         draggable=i in draggable, confirmable=i in confirmable, note=notes.get(i))
             for i in week.charge_ids
         ) or '<div class="cm-none">No charges.</div>'
         right = "".join(
-            _event_card(model.events[i], droppable=i in droppable) for i in week.event_ids
+            _event_card(model.events[i], droppable=i in droppable, possible=_possible(model, i)) for i in week.event_ids
         ) or '<div class="cm-none">No events.</div>'
         strong = [i for i in cl.week_strong_ids(model, week) if i in confirmable]
         week_ok = (f'<button type="button" class="cm-weekok" data-pick="confirmweek:{week.start:%Y%m%d}">'
@@ -540,7 +551,7 @@ def markup(
     dim = ' data-dim="1"' if dim_others and selected is not None else ""
     return (
         css()
-        + legend_markup()
+        + legend_markup({c.tier for c in model.charges.values()})
         + f'<div class="cm"{dim}><svg class="cm-lines" aria-hidden="true"></svg>'
         + '<div class="cm-head"><span>Charges</span><span></span><span>Events</span></div>'
         + "".join(bands) + "</div>"
@@ -550,16 +561,19 @@ def markup(
 
 def money_strip(picture: dict[str, tuple[float, int]], month_name: str) -> str:
     """
-    The month in dollars as a segmented bar with text labels: Confirmed / Not yet
-    confirmed (strong + probable + weak) / Suggestions / Not on an event.
+    The month in dollars as a segmented bar with text labels: Confirmed / No event
+    needed / Not yet confirmed (strong + probable + weak) / Suggestions / Not on
+    an event. A part with no charges in it is left out.
     """
-    parts = [("confirmed", "Confirmed"), ("unconfirmed", "Not yet confirmed"), ("suggestion", "Suggestions"), ("none", "Not on an event")]
+    parts = [("confirmed", "Confirmed"), ("filed", "No event needed"), ("unconfirmed", "Not yet confirmed"), ("suggestion", "Suggestions"), ("none", "Not on an event")]
+    parts = [(k, name) for k, name in parts if picture.get(k, (0, 0))[1]]
     total = sum(picture[k][0] for k, _ in parts) or 1.0
     segments = "".join(
         f'<span class="s-{k}" style="width:{picture[k][0] / total * 100:.2f}%"></span>' for k, _ in parts if picture[k][0] > 0)
-    var = {"confirmed": "ok", "unconfirmed": "warn", "suggestion": "soft", "none": "edge"}
+    var = {"confirmed": "var(--ok)", "filed": "color-mix(in srgb, var(--ok) 45%, var(--card))",
+           "unconfirmed": "var(--warn)", "suggestion": "var(--soft)", "none": "var(--edge)"}
     labels = "".join(
-        f'<li><i class="s-{k}" style="background:var(--{var[k]})"></i>'
+        f'<li><i class="s-{k}" style="background:{var[k]}"></i>'
         f'{escape(name)} <b>{_money(picture[k][0], cents=False)}</b> <small>({cl.plural(picture[k][1], "charge")})</small></li>'
         for k, name in parts
     )

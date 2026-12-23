@@ -1,0 +1,7 @@
+.venv/
+.sandbox/
+.env
+__pycache__/
+# The host's build copies the shared package here (build.py). Never commit the copy.
+/ais_fmd/
+.vercel/

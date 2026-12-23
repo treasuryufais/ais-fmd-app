@@ -161,7 +161,8 @@ def test_filters_and_progress():
     assert cl.filtered(model, cl.FILTER_ALL) is model
     narrowed = cl.filtered(model, cl.FILTER_CONFIRMED)
     assert [e.charge_id for e in narrowed.edges] == [10]
-    assert cl.progress(model) == {"total": 4, "confirmed": 1, "need_you": 2, "inferred": 2, "suggested": 0, "unlinked": 1}
+    assert cl.progress(model) == {"total": 4, "confirmed": 1, "need_you": 2, "inferred": 2, "suggested": 0, "unlinked": 1,
+                                  "filed": 0, "done": 1}
     assert cl.inferred_ids(model) == [11, 12]
     assert cl.inferred_ids(model, {MEMBERSHIP}) == [11]
 
@@ -302,8 +303,11 @@ def test_one_vocabulary_for_every_state():
     m = _tiered()
     assert [m.charges[i].word for i in (50, 51, 52, 53, 54)] == ["Confirmed", "Strong match", "Probable", "Weak guess", "Weak guess"]
     html = charge_map.markup(m)
-    for word in ("Strong match", "Probable", "Weak guess", "Not on an event", "Suggestion"):
+    for word in ("Strong match", "Probable", "Weak guess"):
         assert word in html
+    legend = charge_map.legend_markup()
+    assert "Suggestion" in legend and "Not on an event" not in legend, "the key covers lines; no event has no line"
+    assert "Suggestion" not in charge_map.legend_markup({cl.T_CONFIRMED}), "only the lines on screen"
     assert "% sure" not in html and 'role="button"' in html and "Press Enter for options" in html
 
 
@@ -348,4 +352,40 @@ def test_the_dollar_strip_never_mixes_confirmed_with_the_rest():
 def test_plurals_and_collapsed_empty_weeks():
     assert cl.plural(1, "charge") == "1 charge" and cl.plural(3, "event") == "3 events"
     html = charge_map.markup(build(include_suggestions=False))
-    assert "charge(s)" not in html and "No charges Sep 21 – Sep 27" in html
+    assert "charge(s)" not in html and "Sep 21" not in html, "a quiet week takes no room"
+
+
+# --- Charges that need no event, and the review queue (2026-12-22) -----------------
+
+def _filed(reason, tid=13):
+    rejections = pd.DataFrame([{"transaction_id": tid, "event_id": 0, "reason": reason, "rejected_at": "2026-09-20"}])
+    return cl.build(TX, EVENTS, LINKS, date(2026, 9, 1), date(2026, 9, 30), rejections=rejections)
+
+
+def test_a_filed_charge_is_done_carries_its_label_and_is_never_suggested():
+    model = _filed("Payback: pizza run")
+    c = model.charges[13]
+    assert (c.state, c.word, c.filed_note, c.event_id) == (cl.FILED, "Payback", "pizza run", None)
+    assert 13 not in cl.review_queue(model) and 13 not in cl.filtered(model, cl.FILTER_REVIEW).charges
+    assert 13 in cl.filtered(model, cl.FILTER_CONFIRMED).charges and cl.progress(model)["filed"] == 1
+    assert cl.money_picture(model)["filed"] == (c.amount, 1)
+
+
+def test_a_real_link_wins_over_a_stale_filing():
+    assert _filed("General spending", tid=10).charges[10].state == cl.CONFIRMED
+
+
+def test_no_event_reasons_round_trip_and_other_needs_a_note():
+    for label in cl.NO_EVENT_LABELS:
+        reason, problem = cl.no_event_reason(label, "  two:  parts ")
+        assert problem is None and cl.read_no_event(reason) == (label, "two: parts")
+    assert cl.no_event_reason(cl.OTHER)[1] and cl.no_event_reason("Nonsense")[1]
+    assert cl.likely_label("VENMO PAYMENT 123") == cl.PAYBACK and cl.likely_label("AMAZON MARK") == cl.GENERAL
+
+
+def test_the_queue_goes_clearest_first_and_wraps():
+    m = _tiered()
+    queue = cl.review_queue(m)
+    assert queue[:2] == [51, 52] and 50 not in queue
+    assert cl.next_to_review(queue, 51) == 52 and cl.next_to_review(queue, queue[-1]) == 51
+    assert cl.next_to_review([51], 51) is None and cl.next_to_review(queue, 50) == 51

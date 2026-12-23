@@ -136,5 +136,6 @@ def _sandbox_controls() -> None:
 
 
 shell.profile_menu(profile_pages, _sandbox_controls if settings.is_sandbox() else None)
+auth.view_as_banner()
 
 navigation.run()

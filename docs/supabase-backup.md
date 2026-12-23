@@ -1,5 +1,12 @@
 # Backing up the live Supabase project
 
+> **Since 2026-12-06:** a backend change pushed with
+> `scripts/prod/supabase_push.py push` takes, and checks, this backup itself:
+> schema, data and roles go to `supabase-backups/<date>-before-…/`, and
+> `confirm-safe` records the new known-good copy in `supabase-backups/LATEST`.
+> See `supabase/README.md`. The manual steps below are still the fallback, and
+> the way to restore.
+
 **Do this before any migration runs against the live database.** The migration is
 additive — it drops nothing and retypes nothing — but "should be safe" is not a
 backup, and this database holds the organisation's entire financial history.

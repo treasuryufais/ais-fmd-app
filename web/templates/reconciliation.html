@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% from "_tablekit.html" import head %}
+{% block title %}Reconciliation{% endblock %}
+{% block heading %}
+<h1>Reconciliation</h1>
+<p class="lede">Prove that opening balance plus the period's transactions equals the closing balance the bank reported.</p>
+{% endblock %}
+{% block body %}
+{% if read_only %}<p class="notice"><span class="icon" aria-hidden="true">lock</span> You are signed in as President: this page is read-only for you.</p>{% endif %}
+{% if empty %}
+<div class="empty"><p><b>No statement balances recorded</b></p><p>{% if can_record %}Add a statement period below to reconcile it against the ledger.{% else %}Once the treasurer records a statement period, it is checked against the ledger here.{% endif %}</p></div>
+{% else %}
+<div class="kpis">
+  {% for label, value in metrics %}
+  <div class="card"><div class="metric"><span class="metric-label">{{ label }}</span><span class="metric-value">{{ value }}</span></div></div>
+  {% endfor %}
+</div>
+
+{% if problems %}
+<h2 class="sectionhead small alertshead">Periods that do not reconcile</h2>
+<ul class="alertlist">
+  {% for p in problems %}
+  <li class="card outline">
+    <p class="alerttitle"><span class="pill over">out of balance</span> <b>{{ p.account }}</b> <span>{{ p.period }}</span></p>
+    <p>{{ p.explain }}</p>
+    <div class="kpis inset">
+      {% for label, value in p.figures %}
+      <div class="card"><div class="metric"><span class="metric-label">{{ label }}</span><span class="metric-value">{{ value }}</span></div></div>
+      {% endfor %}
+    </div>
+    {% if p.gaps %}<p class="caption small">Activity gaps in this period: {{ p.gaps }}. A long silence usually means a statement was never imported.</p>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="notice good">Every recorded statement period reconciles.</p>
+{% endif %}
+
+<section class="card periods">
+  <h2 class="sectionhead small">All periods</h2>
+  <form class="pick two" id="rec-pick" method="get" action="/reconciliation" hx-get="/reconciliation" hx-target="#periods" hx-select="#periods" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change">
+    <label class="field"><span>Account</span>
+      <select class="control" name="account"><option value="">All accounts</option>{% for a in accounts %}<option {% if a == account %}selected{% endif %}>{{ a }}</option>{% endfor %}</select>
+    </label>
+    <label class="field"><span>Status</span>
+      <select class="control" name="status">{% for key, label in statuses.items() %}<option value="{{ key }}" {% if key == status %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <noscript><button class="btn" type="submit">Show</button></noscript>
+  </form>
+  <div id="periods">
+    {# The order rides along with the filters, wherever the table was last drawn. #}
+    {% if sort %}<input type="hidden" name="sort" form="rec-pick" value="{{ sort }}">{% endif %}
+    {% if not rows %}
+    <div class="empty"><p><b>No periods match</b></p><p>Change the account or the status to see more.</p></div>
+    {% else %}
+    <div class="grid plain tall">
+      <table>
+        {{ head(headers, "#periods") }}
+        <tbody>
+          {% for r in rows %}
+          <tr>
+            <th scope="row" data-label="Account">{{ r.account }}</th>
+            <td class="date" data-label="Period">{{ r.period }}</td>
+            <td class="num" data-label="Opening">{{ r.opening | dollar }}</td>
+            <td class="num" data-label="Transactions">{{ "{:,}".format(r.transactions) }}</td>
+            <td class="num" data-label="Expected Closing">{{ r.expected | dollar }}</td>
+            <td class="num" data-label="Statement Closing">{{ r.closing | dollar }}</td>
+            <td class="num{% if not r.balanced %} bad{% endif %}" data-label="Discrepancy">{{ r.discrepancy | dollar }}</td>
+            <td data-label="Status">{% if r.balanced %}{{ r.status }}{% else %}<span class="pill over">{{ r.status }}</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row" data-label="Account">Total</th>
+            <td data-label="Period">{{ rows | length }}{% if rows | length != of %} of {{ of }}{% endif %} period{{ "" if rows | length == 1 else "s" }}</td>
+            <td></td>
+            <td class="num" data-label="Transactions">{{ "{:,}".format(total.transactions) }}</td>
+            <td></td><td></td>
+            <td class="num" data-label="Discrepancy">{{ total.discrepancy | dollar }}</td>
+            <td></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+{% if can_record %}
+{# Only those who may record see the form, and the route refuses everyone else whatever they send. #}
+<section class="card record" id="record">
+  <h2 class="sectionhead small">Record a statement period</h2>
+  <p class="caption small">Take these four numbers straight off the statement header. The ledger is then checked against them. The same account and dates again replace what was recorded for them.</p>
+  {% if errors.save %}<div class="notice error" role="alert"><p><b>Could not record the period</b></p><p>{{ errors.save }}</p></div>
+  {% elif errors %}<p class="notice error" role="alert">Nothing was recorded. Check the field{{ "" if errors | length == 1 else "s" }} marked below.</p>{% endif %}
+  <form method="post" action="/reconciliation#record" class="recordform" novalidate>
+    <label class="field{% if errors.account %} bad{% endif %}"><span>Account</span>
+      <select class="control" name="account" {% if errors.account %}aria-invalid="true" aria-describedby="err-account"{% endif %}>{% for a in record_accounts %}<option {% if a == form.account %}selected{% endif %}>{{ a }}</option>{% endfor %}</select>
+      {% if errors.account %}<small class="fielderr" id="err-account">{{ errors.account }}</small>{% endif %}
+    </label>
+    {% for name, label, kind in [("period_start", "Period start", "date"), ("period_end", "Period end", "date"), ("opening_balance", "Opening balance", "money"), ("closing_balance", "Closing balance", "money")] %}
+    <label class="field{% if errors[name] %} bad{% endif %}"><span>{{ label }}</span>
+      <input class="control" name="{{ name }}" value="{{ form[name] }}" required autocomplete="off"
+             {% if kind == "date" %}type="date"{% else %}type="text" inputmode="decimal" placeholder="0.00"{% endif %}
+             {% if errors[name] %}aria-invalid="true" aria-describedby="err-{{ name }}"{% endif %}>
+      {% if errors[name] %}<small class="fielderr" id="err-{{ name }}">{{ errors[name] }}</small>{% endif %}
+    </label>
+    {% endfor %}
+    <div class="recordgo"><button class="btn primary" type="submit">Record and reconcile</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

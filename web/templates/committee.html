@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+{% from "_chart.html" import chart %}
+{% block title %}My Committee{% endblock %}
+{% block heading %}
+<h1>My Committee</h1>
+<p class="lede">Your committee's budget and where the money went.</p>
+{% endblock %}
+{% block body %}
+{% if empty %}
+<div class="empty"><p><b>{{ empty[0] }}</b></p>{% if empty[1] %}<p>{{ empty[1] }}</p>{% endif %}</div>
+{% else %}
+<form class="pick two" method="get" action="/committee" hx-get="/committee" hx-target="#committee-body" hx-select="#committee-body" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change">
+  {% if can_choose %}
+  <label class="field"><span>Committee</span>
+    <select class="control" name="committee">{% for c in committees %}<option value="{{ c.id }}" {% if c.id == committee_id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
+  </label>
+  {% else %}
+  {# Fixed for a VP: it reads as a value, not a control, and is not sent with the form. #}
+  <div class="field fixed"><span>Committee</span><b>{{ b.title }}</b></div>
+  {% endif %}
+  <label class="field"><span>Semester</span>
+    <select class="control" name="semester">{% for s in semesters %}<option {% if s == semester %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+  </label>
+  <noscript><button class="btn" type="submit">Show</button></noscript>
+</form>
+
+<div id="committee-body" aria-live="polite">
+{% if b.nudge %}
+<div class="notice nudge">
+  <p><b>{{ b.nudge.lead }}</b> {{ b.nudge.rest }}</p>
+  {% if b.nudge.href %}<a class="btn small" href="{{ b.nudge.href }}"><span class="icon" aria-hidden="true">link</span> Review</a>{% endif %}
+</div>
+{% endif %}
+{# Between terms: the term on this page is over, so the two jobs for the next one lead. In order, so numbered. #}
+{% if b.ahead %}
+<section class="card aheadcard" aria-labelledby="ahead-title">
+  <div class="aheadhead">
+    <h2 id="ahead-title">Next: {{ b.ahead.semester }}</h2>
+    <p class="caption small">{{ b.ahead.why }}</p>
+  </div>
+  <ol class="aheadsteps">
+    {% for step in b.ahead.steps %}
+    <li>
+      <span class="icon aheadmark{% if step.done %} done{% endif %}" aria-hidden="true">{{ "check_circle" if step.done else "radio_button_unchecked" }}</span>
+      <div class="aheadtext"><b>{{ step.title }}</b><span class="sr">{{ " (started)" if step.done else " (not started)" }}</span>
+        <span class="caption small">{{ step.state }}</span></div>
+      <a class="btn small{% if not step.done %} primary{% endif %}" href="{{ step.href }}">{{ step.action }}</a>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+{% if not can_choose %}<p class="caption small">You are seeing only your own committee. Treasurers can view any committee.</p>{% endif %}
+<p class="caption small">{{ b.freshness }}</p>
+
+{% if b.empty %}
+<div class="empty"><p><b>{{ b.empty[0] }}</b></p><p>{{ b.empty[1] }}</p></div>
+{% else %}
+
+<div class="committeehead">
+  <div>
+    <div class="tiles">
+      {% for t in b.tiles %}
+      <div class="card tile{% if t.tone %} tone-{{ t.tone }}{% endif %}">
+        <div class="metric"><span class="metric-label">{{ t.label }}</span><span class="metric-value">{{ t.value }}</span></div>
+      </div>
+      {% endfor %}
+    </div>
+    {% if b.projection_note %}<p class="caption small">Left at term end assumes you keep spending at the pace you have so far.</p>{% endif %}
+    <p><a class="btn" href="{{ report_href }}" download title="A one-page report for this committee and term. Opens in any browser and prints to PDF.">Download committee report</a></p>
+  </div>
+  <section class="card vbar tone-{{ b.bar.tone }}" aria-label="Share of the budget spent">
+    <div class="vbar-track" title="{{ b.bar.percent }} of the budget spent">
+      <div class="vbar-fill" style="height: {{ '%.1f' | format(b.bar.fill) }}%"></div>
+      {% if b.bar.pace is not none %}<div class="vbar-pace" style="bottom: {{ '%.1f' | format(b.bar.pace) }}%"></div>{% endif %}
+    </div>
+    <div class="vbar-text">
+      <div><span class="pill {{ b.bar.pill.kind }}">{{ b.bar.pill.label }}</span></div>
+      <div class="vbar-pct">{{ b.bar.percent }}</div>
+      <div class="vbar-label">of the budget spent</div>
+      <div class="vbar-money"><b>{{ b.bar.spent }}</b> of {{ b.bar.budget }}</div>
+      {% if b.bar.elapsed %}<div class="vbar-term">Dashed line: {{ b.bar.elapsed }} of the term has passed</div>{% endif %}
+    </div>
+  </section>
+</div>
+
+{% if b.over %}<p class="notice warn">{{ b.over }}</p>{% endif %}
+
+<hr class="rule">
+
+<div class="pair">
+  <section class="card" aria-labelledby="kinds-title">
+    <div class="cardhead"><h2 class="big" id="kinds-title">Where the money went</h2></div>
+    {% if not b.kinds %}
+    <div class="empty"><p><b>Nothing spent yet</b></p><p>No charges are booked to {{ b.title }} in {{ b.semester }}.</p></div>
+    {% else %}
+    {{ chart(b.kinds, "Spending by kind of merchant, largest first, each bar labelled with its amount and share.") }}
+    <p class="caption small">{{ b.kinds_note }}</p>
+    {% endif %}
+  </section>
+  <section class="card" aria-labelledby="pace-title">
+    <div class="cardhead"><h2 class="big" id="pace-title">Spending pace</h2></div>
+    {% if not b.pace %}
+    <div class="empty"><p><b>No term dates on record</b></p><p>{{ b.semester }} has no start and end dates set.</p></div>
+    {% else %}
+    {{ chart(b.pace, "Money spent so far this term against an even spend of the budget across the term.") }}
+    <p class="caption small">Solid: what you have spent. Dashed: an even spend across the term, so above it means ahead of pace.</p>
+    {% endif %}
+  </section>
+</div>
+
+{% if b.all_kinds %}
+<details class="payfold after-cards">
+  <summary>All {{ b.all_kinds | length }} kinds of spending</summary>
+  <div class="grid plain">
+    <table>
+      <thead><tr><th scope="col">Kind</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Charges</th><th scope="col" class="num">Share</th></tr></thead>
+      <tbody>
+        {% for row in b.all_kinds %}
+        <tr><th scope="row" data-label="Kind">{{ row.kind }}</th><td class="num" data-label="Amount">{{ row.amount | dollar }}</td><td class="num" data-label="Charges">{{ row.charges }}</td><td class="num" data-label="Share">{{ row.share }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</details>
+{% endif %}
+
+{% if b.by_line %}
+<div class="grid plain after-cards">
+  <table>
+    <thead><tr><th scope="col">Budget line</th><th scope="col" class="num">Budget</th><th scope="col" class="num">Spent</th><th scope="col" class="num">% Spent</th><th scope="col">Status</th></tr></thead>
+    <tbody>
+      {% for row in b.by_line %}
+      <tr><th scope="row" data-label="Budget line">{{ row.line }}</th><td class="num" data-label="Budget">{{ row.budget | dollar }}</td><td class="num" data-label="Spent">{{ row.spent | dollar }}</td><td class="num" data-label="% Spent">{{ row.percent }}</td><td data-label="Status">{{ row.status }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+
+{% if b.past %}
+<section class="card after-cards" aria-labelledby="past-title">
+  <div class="cardhead plain"><h2 id="past-title">This term vs. past terms{% if b.past.tag %} <span class="pill {{ b.past.tag.kind }}">{{ b.past.tag.label }}</span>{% endif %}</h2></div>
+  {% if b.past.sentence %}<p>{{ b.past.sentence }}</p>{% endif %}
+  {{ chart(b.past.chart, "Share of each term's budget spent by the same point in the term. The table under See the numbers has the same figures.") }}
+  <p class="caption small">{{ b.past.caption }}</p>
+  <details class="tablebox">
+    <summary>See the numbers</summary>
+    <div class="grid plain compare">
+      <table>
+        <thead><tr><th scope="col">Term</th><th scope="col" class="num">Spent by this point</th><th scope="col">Of its budget by this point</th><th scope="col" class="num">Ended the term at</th></tr></thead>
+        <tbody>
+          {% for row in b.past.rows %}
+          <tr{% if row.now %} class="now"{% endif %}>
+            <th scope="row" data-label="Term">{{ row.term }}{% if row.now %} <span class="chip now">Now</span>{% elif row.same_season %} <span class="chip">Same season</span>{% endif %}</th>
+            <td class="num" data-label="Spent by this point">{{ row.spent }}</td>
+            <td data-label="Of its budget by this point"><span class="usedcell"><span class="meter"><span class="fill{% if row.tone %} tone-{{ row.tone }}{% endif %}" style="width: {{ '%.1f' | format(row.width) }}%"></span>{% if row.mark is not none %}<span class="mark solid" style="left: {{ '%.1f' | format(row.mark) }}%" title="Where you are now"></span>{% endif %}</span>{{ row.percent }}</span></td>
+            <td class="num" data-label="Ended the term at">{{ row.ended }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="caption small">{{ b.past.measured }}</p>
+  </details>
+</section>
+{% endif %}
+
+{# Under the budget, folded: how the committee is doing on its money comes first. The summary says how many. #}
+{% if b.updates %}
+<details class="payfold after-cards" id="updates">
+  <summary>Updates on flagged charges ({{ b.updates.count }})</summary>
+  {% for u in b.updates.rows %}
+  <div class="notice{% if u.good %} good{% endif %}">
+    <p><b>{{ u.headline }}</b></p>
+    <p>{{ u.charge }}</p>
+    {% if u.reply %}<p>Treasurer: {{ u.reply }}</p>{% endif %}
+  </div>
+  {% endfor %}
+  {% if b.updates.more %}<p class="caption small">{{ b.updates.more }}</p>{% endif %}
+</details>
+{% endif %}
+
+<hr class="rule">
+
+{% if b.reimbursements is none %}
+<p class="caption small">Reimbursement tracking is not enabled on this deployment yet. Your budget and spending above are unaffected.</p>
+{% else %}
+<section aria-labelledby="reimb-title">
+  <h2 class="sectionhead small" id="reimb-title">Reimbursements for this committee</h2>
+  {% if b.reimbursements.empty %}
+  <div class="empty"><p><b>{{ b.reimbursements.empty[0] }}</b></p>{% if b.reimbursements.empty[1] %}<p>{{ b.reimbursements.empty[1] }}</p>{% endif %}</div>
+  {% else %}
+  {% if b.reimbursements.note %}<p class="caption small">{{ b.reimbursements.note }}</p>{% endif %}
+  <div class="grid plain">
+    <table>
+      <thead><tr><th scope="col">Request</th><th scope="col">Requester</th><th scope="col">Committee</th><th scope="col" class="num">Amount</th><th scope="col">Incurred</th><th scope="col">Status</th><th scope="col">Submitted</th><th scope="col">Note</th></tr></thead>
+      <tbody>
+        {% for row in b.reimbursements.rows %}
+        <tr>
+          <th scope="row" data-label="Request">{{ row.request }}</th>
+          <td data-label="Requester">{{ row.requester }}</td>
+          <td data-label="Committee">{{ row.committee }}</td>
+          <td class="num" data-label="Amount">{{ row.amount | dollar }}</td>
+          <td data-label="Incurred">{{ row.incurred }}</td>
+          <td data-label="Status">{{ row.status }}</td>
+          <td data-label="Submitted">{{ row.submitted }}</td>
+          <td class="wrap" data-label="Note">{{ row.note }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot><tr><th scope="row" data-label="Request">Total</th><td></td><td></td><td class="num" data-label="Amount">{{ b.reimbursements.total | dollar }}</td><td></td><td></td><td></td><td></td></tr></tfoot>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% endif %}
+</div>
+{% endif %}
+{% endblock %}
+{% block after %}
+{% if not empty %}
+<script src="{{ plotly_src }}" crossorigin="anonymous"></script>
+<script src="{{ static('charts.js') }}"></script>
+{% endif %}
+{% endblock %}

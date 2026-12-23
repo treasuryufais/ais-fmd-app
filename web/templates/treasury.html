@@ -1,0 +1,313 @@
+{% extends "base.html" %}
+{% from "_chart.html" import chart, metric %}
+{% block title %}Treasury{% endblock %}
+{% block heading %}
+<h1>Treasury</h1>
+<p class="lede">Allocate budgets, manage academic terms, and export the books.</p>
+{% endblock %}
+{% block body %}
+{% if read_only %}<p class="notice"><span class="icon" aria-hidden="true">lock</span> You are signed in as President: this page is read-only for you.</p>{% endif %}
+<nav class="tabs" aria-label="Treasury">
+  {% for v in views %}<a href="{{ v.href }}" {% if v.current %}aria-current="page"{% endif %}>{{ v.label }}</a>{% endfor %}
+</nav>
+
+{% if view == "" %}
+  {% if no_terms %}
+  <div class="empty"><p><b>No terms defined</b></p><p>Add a term first.</p></div>
+  {% else %}
+  <form class="pick" method="get" action="/treasury">
+    <label class="field"><span>Term</span>
+      <select class="control" name="term" onchange="this.form.submit()">{% for tid, label in b.terms %}<option value="{{ tid }}" {% if tid == b.term %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <noscript><button class="btn" type="submit">Show</button></noscript>
+  </form>
+
+  <div class="kpis three">
+    {% for m in b.figures %}<div class="card">{{ metric(m) }}</div>{% endfor %}
+  </div>
+
+  {% if failure %}<div class="notice error" role="alert"><p><b>{{ failure[0] }}</b></p><p>{{ failure[1] }}</p></div>{% endif %}
+
+  {# What the VPs asked for (My Plan > Next semester > Budget request), beside the boxes that answer it. #}
+  {% if b.asked.rows %}
+  <section class="card asked" aria-labelledby="asked-title">
+    <div class="cardhead plain"><h2 id="asked-title">What committees asked for</h2><span class="pill">{{ b.asked.rows | length }}</span></div>
+    <p class="caption">Sent by each VP from My Plan for {{ b.semester }}, {{ b.asked.total }} in all. A request sets nothing: the budget is what you save below.</p>
+    <div class="grid"><table>
+      <thead><tr><th scope="col">Committee</th><th scope="col" class="num">Asked for</th><th scope="col" class="num">Budget now</th><th scope="col">What it's for</th><th scope="col">Sent</th></tr></thead>
+      <tbody>
+        {% for r in b.asked.rows %}
+        <tr>
+          <th scope="row" data-label="Committee">{{ r.name }}</th>
+          <td class="num" data-label="Asked for">{{ r.asked }}</td>
+          <td class="num" data-label="Budget now"><span>{% if r.set %}{{ r.now }}{% if r.gap %} <small class="caption small">{{ r.gap }}</small>{% endif %}{% if r.real %} <small class="caption small">{{ r.real }} real</small>{% endif %}{% else %}<span class="pill approaching">Not set yet</span>{% endif %}</span></td>
+          <td class="wrap" data-label="What it's for"><span>{{ r.reason }}</span></td>
+          <td class="wrap" data-label="Sent"><span>{{ r.when }}{% if r.when %}<br>{% endif %}<small class="caption small">{{ r.by }}</small></span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+  {% elif b.asked.readable %}
+  <p class="caption asked-none">No committee has sent a budget request for {{ b.semester }}.</p>
+  {% endif %}
+  {% for u in b.asked.unplaced %}
+  <p class="notice">{{ u.count }} budget request{{ "" if u.count == 1 else "s" }} for <b>{{ u.semester }}</b> ({{ u.names }}), which has no term yet. Add the term under <a href="/treasury/terms">Terms</a> and {{ "it" if u.count == 1 else "they" }} will show here.</p>
+  {% endfor %}
+
+  <section class="card budgets" aria-labelledby="alloc-title">
+    <div class="cardhead plain"><h2 id="alloc-title">Allocations by committee</h2></div>
+    <p class="caption">Saved totals above update after you save. Allocations are upserted per committee, so no history is destroyed.</p>
+    {% if can_save %}<form method="post" action="/treasury/budgets">
+      <input type="hidden" name="term" value="{{ b.term }}">{% endif %}
+      {# The hidden buffer: the boxes below are real budgets, and a VP is shown each one less this share. #}
+      {% if b.buffer.available %}
+      <div class="bufferrow">
+        <label class="field{% if problems.buffer %} bad{% endif %}"><span>Hidden buffer, percent</span>
+          <input class="control num" name="buffer" value="{{ b.buffer.value }}" inputmode="decimal" autocomplete="off"
+                 {% if not can_save %}disabled{% endif %}
+                 aria-describedby="buffer-note{% if problems.buffer %} err-buffer{% endif %}" {% if problems.buffer %}aria-invalid="true"{% endif %}>
+          {% if problems.buffer %}<small class="fielderr" id="err-buffer">{{ problems.buffer }}</small>{% endif %}
+        </label>
+        <p class="caption" id="buffer-note">
+          {% if b.buffer.on %}Each amount below is the real budget. VPs see {{ b.buffer.shown }} in all, and {{ b.buffer.held }} is held back.
+          {% else %}Off. Each amount below is the budget its VP sees.{% endif %}
+          A VP's pages show their budget less this share and never mention a buffer; only the Treasurer and the President see this box and the real amounts. 0 turns it off.
+        </p>
+      </div>
+      {% elif can_save %}
+      <p class="caption">A hidden buffer cannot be set on this database yet: its table, <code>budget_buffers</code>, has not been added. Budgets save as typed.</p>
+      {% endif %}
+      <div class="budgetgrid">
+        {% for row in b.rows %}
+        <label class="field{% if problems[row.id] %} bad{% endif %}"><span>{{ row.name }}</span>
+          <input class="control num" name="budget-{{ row.id }}" value="{{ row.value }}" inputmode="decimal" autocomplete="off" required
+                 {% if not can_save %}disabled{% endif %}
+                 aria-describedby="note-{{ row.id }}{% if problems[row.id] %} err-{{ row.id }}{% endif %}" {% if problems[row.id] %}aria-invalid="true"{% endif %}>
+          {% if problems[row.id] %}<small class="fielderr" id="err-{{ row.id }}">{{ problems[row.id] }}</small>{% endif %}
+          <small id="note-{{ row.id }}">{{ row.note }}</small>
+        </label>
+        {% endfor %}
+      </div>
+    {% if can_save %}
+      <p class="formend"><button class="btn primary">Save budgets</button> <span class="caption small">for {{ b.term }} — {{ b.semester }}</span></p>
+    </form>{% endif %}
+  </section>
+  {% endif %}
+
+{% elif view == "terms" %}
+  {% macro err(form_name, field) %}{% if form == form_name and problems[field] %}<small class="fielderr" id="err-{{ form_name }}-{{ field }}">{{ problems[field] }}</small>{% endif %}{% endmacro %}
+  {% macro bad(form_name, field) %}{% if form == form_name and problems[field] %} bad{% endif %}{% endmacro %}
+  {% macro said(form_name, field) %}{% if form == form_name and problems[field] %}aria-invalid="true" aria-describedby="err-{{ form_name }}-{{ field }}"{% endif %}{% endmacro %}
+  {% macro oops(form_name) %}{% if failure and form == form_name %}<div class="notice error" role="alert"><p><b>{{ failure[0] }}</b></p><p>{{ failure[1] }}</p></div>{% endif %}{% endmacro %}
+  {% set off = '' if can_save else 'disabled' %}
+
+  {% if failure and not form %}<div class="notice error" role="alert"><p><b>{{ failure[0] }}</b></p><p>{{ failure[1] }}</p></div>{% endif %}
+
+  {% if not rows %}
+  <div class="empty"><p><b>No terms yet</b></p><p>{% if can_save %}Add the first one below.{% else %}The Treasurer adds them.{% endif %}</p></div>
+  {% else %}
+  <div class="grid plain"><table class="termlist">
+    <thead><tr><th scope="col">Term ID</th><th scope="col">Semester</th><th scope="col">Start</th><th scope="col">End</th><th scope="col">Status</th><th scope="col">Dues rates</th><th scope="col">Rates confirmed</th></tr></thead>
+    <tbody>
+      {% for t in rows %}
+      <tr {% if t.id == s.id %}class="chosen"{% endif %}>
+        <th scope="row"><a href="/treasury/terms?term={{ t.id | urlencode }}#settings" {% if t.id == s.id %}aria-current="true"{% endif %}>{{ t.id }}</a></th>
+        <td data-label="Semester">{{ t.semester }}</td>
+        <td class="date" data-label="Start">{{ t.start }}</td>
+        <td class="date" data-label="End">{{ t.end }}</td>
+        <td data-label="Status"><span class="pill {{ 'over' if t.status == 'closed' else 'ontrack' }}">{{ t.status }}</span></td>
+        <td data-label="Dues rates">{{ t.rates }}</td>
+        <td data-label="Rates confirmed">{{ t.confirmed }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+
+  <h2 class="sectionhead" id="settings">Settings for a term</h2>
+  <form class="pick" method="get" action="/treasury/terms">
+    <label class="field"><span>Term</span>
+      <select class="control" name="term" onchange="this.form.submit()">{% for tid, label in choices %}<option value="{{ tid }}" {% if tid == s.id %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    {% if history_view != "chart" %}<input type="hidden" name="history" value="{{ history_view }}">{% endif %}
+    <noscript><button class="btn" type="submit">Show</button></noscript>
+  </form>
+
+  <section class="card termcard" id="rates" aria-labelledby="rates-title">
+    <div class="cardhead plain"><h2 id="rates-title">Dues rates for {{ s.id }}</h2></div>
+    <p class="caption">Dues are matched on an exact amount. The rate has changed nearly every term historically, and a term charging a rate the app does not know about stops categorizing dues altogether — no error, the payments just land in the review queue. Every term currently carries rates copied from the old built-in default, marked unconfirmed until someone checks them against what was actually charged.</p>
+    {{ oops("rates") }}
+    {% if can_save %}<form method="post" action="/treasury/terms/rates"><input type="hidden" name="term" value="{{ s.id }}">{% endif %}
+      <div class="termrow">
+        <label class="field wide{{ bad('rates', 'rates') }}"><span>Rates charged (comma separated)</span>
+          <input class="control" name="rates" value="{{ typed.rates if form == 'rates' else s.rates }}" placeholder="35.00,52.50" autocomplete="off" maxlength="120" {{ off }} {{ said('rates', 'rates') }}>
+          {{ err('rates', 'rates') }}
+        </label>
+        <label class="check"><input type="checkbox" name="confirmed" value="1" {% if (typed.confirmed if form == 'rates' else s.confirmed) %}checked{% endif %} {{ off }}><span>Confirmed</span></label>
+      </div>
+    {% if can_save %}<p class="formend"><button class="btn primary">Save rates</button></p></form>{% endif %}
+  </section>
+
+  <section class="card termcard" id="prices" aria-labelledby="prices-title">
+    <div class="cardhead plain"><h2 id="prices-title">Dues price dates for {{ s.id }}</h2></div>
+    <p class="caption">When the price goes up during the term, and when a payment counts as late. The Dues page checks every payment against the price for its date: the early price after the increase is underpaid, two prices added up is someone paying for another member, and anything after the late cutoff gets a second look.</p>
+    {{ oops("prices") }}
+    {% if can_save %}<form method="post" action="/treasury/terms/prices"><input type="hidden" name="term" value="{{ s.id }}">{% endif %}
+      <div class="termrow four">
+        <label class="field{{ bad('prices', 'early') }}"><span>Early price</span>
+          <input class="control num" name="early" value="{{ typed.early if form == 'prices' else s.early }}" placeholder="50.00" inputmode="decimal" autocomplete="off" {{ off }} {{ said('prices', 'early') }}>
+          {{ err('prices', 'early') }}
+        </label>
+        <label class="field{{ bad('prices', 'increase') }}"><span>Early price through</span>
+          <input class="control" type="date" name="increase" value="{{ typed.increase if form == 'prices' else s.increase }}" {{ off }} {{ said('prices', 'increase') }}>
+          {{ err('prices', 'increase') }}
+          <small>The last day the early price applies, inclusive.</small>
+        </label>
+        <label class="field{{ bad('prices', 'late') }}"><span>Then</span>
+          <input class="control num" name="late" value="{{ typed.late if form == 'prices' else s.late }}" placeholder="65.00" inputmode="decimal" autocomplete="off" {{ off }} {{ said('prices', 'late') }}>
+          {{ err('prices', 'late') }}
+        </label>
+        <label class="field{{ bad('prices', 'cutoff') }}"><span>Late after</span>
+          <input class="control" type="date" name="cutoff" value="{{ typed.cutoff if form == 'prices' else s.cutoff }}" {{ off }} {{ said('prices', 'cutoff') }}>
+          {{ err('prices', 'cutoff') }}
+          <small>Payments after this date are flagged: late dues, or paying for someone else?</small>
+        </label>
+      </div>
+    {% if can_save %}<p class="formend"><button class="btn primary">Save price dates</button> <span class="caption small">Leave all four empty to clear them.</span></p></form>{% endif %}
+  </section>
+
+  <section class="card termcard" id="goal" aria-labelledby="goal-title">
+    <div class="cardhead plain"><h2 id="goal-title">Sponsorship expected in {{ s.id }}</h2></div>
+    <p class="caption">The full amount you expect from sponsors for the term: what has arrived plus what they still owe. Home adds the part that hasn't arrived to the projected balance, and takes it off as each sponsor pays, even after the term ends.</p>
+    {{ oops("goal") }}
+    {% if can_save %}<form method="post" action="/treasury/terms/goal"><input type="hidden" name="term" value="{{ s.id }}">{% endif %}
+      <div class="termrow">
+        <label class="field{{ bad('goal', 'goal') }}"><span>Expected ($)</span>
+          <input class="control num" name="goal" value="{{ typed.goal if form == 'goal' else s.goal }}" placeholder="Not set" inputmode="decimal" autocomplete="off" {{ off }} {{ said('goal', 'goal') }}>
+          {{ err('goal', 'goal') }}
+          <small>Leave empty for not set. 0 means nothing is expected.</small>
+        </label>
+      </div>
+    {% if can_save %}<p class="formend"><button class="btn primary">Save expected amount</button></p></form>{% endif %}
+  </section>
+
+  <section class="card termcard" id="lock" aria-labelledby="lock-title">
+    <div class="cardhead plain"><h2 id="lock-title">Close or reopen {{ s.id }} <span class="pill {{ 'over' if s.locked else 'ontrack' }}">{{ 'closed' if s.locked else 'open' }}</span></h2></div>
+    <p class="caption">Closing a term makes its transactions read-only — imports and edits dated inside it are refused. The check lives in the data layer, so no page can bypass it. Close a term once it has been reconciled and reported, so a later edit cannot silently change a published figure.</p>
+    {% if can_save %}
+    <form method="post" action="/treasury/terms/lock" {% if not s.locked %}data-confirm="Close {{ s.id }} ({{ s.semester }})? Its transactions become read-only until it is reopened."{% endif %}>
+      <input type="hidden" name="term" value="{{ s.id }}"><input type="hidden" name="to" value="{{ 'open' if s.locked else 'closed' }}">
+      <p class="formend"><button class="btn primary">{{ 'Reopen term' if s.locked else 'Close term' }}</button> <span class="caption small">{{ s.semester }}, {{ s.start }} to {{ s.end }}</span></p>
+    </form>
+    {% endif %}
+  </section>
+
+  <section id="history" aria-labelledby="history-title">
+    <h2 class="sectionhead" id="history-title">Sponsorship history</h2>
+    <p class="caption">Every term with what was expected and how much actually came in, so a typo or an old figure is easy to spot without switching terms one at a time on Home.</p>
+    <nav class="tabs small" aria-label="History view">
+      <a href="/treasury/terms?term={{ s.id | urlencode }}#history" {% if history_view == "chart" %}aria-current="page"{% endif %}>Chart</a>
+      <a href="/treasury/terms?term={{ s.id | urlencode }}&amp;history=table#history" {% if history_view == "table" %}aria-current="page"{% endif %}>Table</a>
+    </nav>
+    {% if history_view == "chart" %}
+    <div class="card">{{ chart(chart_figure, "Sponsorship goal and amount raised for each semester, oldest first. The Table view has the figures.") }}</div>
+    {% else %}
+    <div class="grid plain"><table>
+      <thead><tr><th scope="col">Semester</th><th scope="col" class="num">Goal</th><th scope="col" class="num">Raised</th><th scope="col" class="num">% of Goal</th><th scope="col" class="num">Payments</th></tr></thead>
+      <tbody>
+        {% for h in history %}
+        <tr><th scope="row">{{ h.semester }}</th><td class="num" data-label="Goal">{{ h.goal }}</td><td class="num" data-label="Raised">{{ h.raised }}</td><td class="num" data-label="% of Goal">{{ h.percent }}</td><td class="num" data-label="Payments">{{ h.payments }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+
+    {% if groups %}
+    <h3 class="sectionhead small" id="payments">Individual payments</h3>
+    <p class="caption">Who each payment was actually from. The bank's text never carries a sponsor's name, so someone has to type it in.</p>
+    {{ oops("sponsors") }}
+    {% for g in groups %}
+    <details class="payfold" {% if opened == g.semester %}open{% endif %}>
+      <summary>{{ g.semester }} — {{ g.count }} payment(s){% if g.closed %} <span class="pill over">closed</span>{% endif %}</summary>
+      {% set edits = can_save and not g.closed %}
+      {% if edits %}<form method="post" action="/treasury/terms/sponsors"><input type="hidden" name="semester" value="{{ g.semester }}">{% endif %}
+      <div class="grid plain"><table class="sponsors">
+        <thead><tr><th scope="col">Date</th><th scope="col" class="num">Amount</th><th scope="col">Details</th><th scope="col">Sponsor</th></tr></thead>
+        <tbody>
+          {% for r in g.rows %}
+          {% set wrong = problems[r.id] if form == "sponsors" and opened == g.semester else "" %}
+          <tr>
+            <td class="date" data-label="Date">{{ r.date }}</td>
+            <td class="num" data-label="Amount">{{ r.amount | dollar }}</td>
+            <td data-label="Details">{{ r.details }}</td>
+            <td data-label="Sponsor">
+              {% if edits %}
+              <input class="control" name="sponsor-{{ r.id }}" value="{{ r.sponsor }}" maxlength="120" autocomplete="off" aria-label="Sponsor for the {{ r.amount | dollar }} payment on {{ r.date }}" {% if wrong %}aria-invalid="true"{% endif %}>
+              {% if wrong %}<small class="fielderr">{{ wrong }}</small>{% endif %}
+              {% else %}{{ r.sponsor or "—" }}{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+      {% if edits %}<p class="formend"><button class="btn primary">Save sponsor names</button></p></form>
+      {% elif g.closed and can_save %}<p class="caption small">{{ g.term }} is closed. Reopen it above to change these names.</p>{% endif %}
+    </details>
+    {% endfor %}
+    {% endif %}
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% if can_save %}
+  <section class="card termcard" id="add" aria-labelledby="add-title">
+    <div class="cardhead plain"><h2 id="add-title">Add a term</h2></div>
+    <p class="caption">A term cannot be changed or removed here once it is added, so check the dates. They must not overlap another term's.</p>
+    {{ oops("add") }}
+    <form method="post" action="/treasury/terms/add{% if s %}?term={{ s.id | urlencode }}{% endif %}">
+      <div class="termrow four">
+        <label class="field{{ bad('add', 'id') }}"><span>Term ID</span>
+          <input class="control" name="id" value="{{ typed.id if form == 'add' else '' }}" placeholder="FA26" maxlength="10" autocomplete="off" autocapitalize="characters" required {{ said('add', 'id') }}>
+          {{ err('add', 'id') }}
+        </label>
+        <label class="field{{ bad('add', 'semester') }}"><span>Semester name</span>
+          <input class="control" name="semester" value="{{ typed.semester if form == 'add' else '' }}" placeholder="Fall 2026" maxlength="40" autocomplete="off" required {{ said('add', 'semester') }}>
+          {{ err('add', 'semester') }}
+        </label>
+        <label class="field{{ bad('add', 'start') }}"><span>Start date</span>
+          <input class="control" type="date" name="start" value="{{ typed.start if form == 'add' else '' }}" required {{ said('add', 'start') }}>
+          {{ err('add', 'start') }}
+        </label>
+        <label class="field{{ bad('add', 'end') }}"><span>End date</span>
+          <input class="control" type="date" name="end" value="{{ typed.end if form == 'add' else '' }}" required {{ said('add', 'end') }}>
+          {{ err('add', 'end') }}
+        </label>
+      </div>
+      <p class="formend"><button class="btn primary">Add term</button></p>
+    </form>
+  </section>
+  {% endif %}
+
+{% else %}
+  <h2 class="sectionhead small">Export data</h2>
+  <ul class="exports">
+    {% for t in tables %}
+    <li><a class="btn" href="{{ t.href }}" download><span class="icon" aria-hidden="true">download</span>{{ t.name }} ({{ "{:,}".format(t.rows) }})</a></li>
+    {% endfor %}
+  </ul>
+  <p class="caption small">Each file is made when you ask for it{% if source == "sample" %}, here from the local sample database{% endif %}. The audit log holds its latest 10,000 entries.</p>
+{% endif %}
+{% endblock %}
+{% block after %}
+{% if chart_figure %}
+<script src="{{ plotly_src }}" crossorigin="anonymous"></script>
+<script src="{{ static('charts.js') }}"></script>
+{% endif %}
+<script>
+  // A refused save is shown where its form is, which can be far down the page.
+  document.querySelector(".termcard .notice.error, #history .notice.error")?.scrollIntoView({block: "center"});
+  // Closing a term asks first. Without JavaScript it closes at once, and Reopen undoes it.
+  document.querySelectorAll("form[data-confirm]").forEach((form) => {
+    form.addEventListener("submit", (e) => { if (!window.confirm(form.dataset.confirm)) e.preventDefault(); });
+  });
+</script>
+{% endblock %}

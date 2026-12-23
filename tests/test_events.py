@@ -118,6 +118,41 @@ def test_income_far_dates_and_linked_purchases_get_no_suggestion():
     assert ev.suggest_links(txns, EVENTS, links) == []
 
 
+def test_the_purchase_date_is_read_through_the_banks_padding():
+    """Wells Fargo pads this text with runs of spaces; one space only missed it (2026-12-22)."""
+    padded = "PURCHASE                                AUTHORIZED ON   10/30 PUBLIX #0123"
+    assert ev.spend_day(padded, date(2026, 11, 2)) == date(2026, 10, 30)
+    party = pd.DataFrame([{"event_id": 5, "event_date": "2026-10-31", "title": "Watch Party", "location": None,
+                           "committee_id": ev.MEMBERSHIP}])
+    [s] = ev.suggest_links(pd.DataFrame([_txn(20, "2026-11-02", padded, -29.5, ev.MEMBERSHIP)]), party, pd.DataFrame())
+    assert s.event_id == 5 and "1 day before" in s.reason.lower()
+
+
+def test_a_purchase_dated_after_an_event_is_not_offered_to_it():
+    """A posting lag excuses an undated charge, never one with its purchase date printed."""
+    event = pd.DataFrame([{"event_id": 6, "event_date": "2026-10-10", "title": "Barcade Tab", "location": None,
+                           "committee_id": ev.MEMBERSHIP}])
+
+    def offered(details, posted="2026-10-12"):
+        return ev.suggest_links(pd.DataFrame([_txn(21, posted, details, -20, ev.MEMBERSHIP)]), event, pd.DataFrame())
+
+    assert offered("PURCHASE AUTHORIZED ON 10/12 PUBLIX") == []
+    assert offered("PUBLIX")                                       # undated: may have posted late
+    assert offered("ZELLE TO DOE J REIMBURSE BARCADE", "2026-10-20")   # reimbursements come later
+    [late] = offered("PURCHASE AUTHORIZED ON 10/11 SALTY DOG")     # a bar tab past midnight: possible, but weak
+    assert late.confidence == ev.LOW
+    assert offered("PURCHASE AUTHORIZED ON 10/11 AMAZON MARK") == [], "an order the next day didn't pay for it"
+
+
+def test_turned_down_pairs_and_filed_charges_are_not_suggested_anywhere():
+    kept = [ev.Suggestion(transaction_id=t, event_id=e, score=1.0, confidence=ev.HIGH, reason="same day")
+            for t, e in ((1, 5), (2, 5), (3, 5))]
+    rejections = pd.DataFrame([{"transaction_id": 1, "event_id": 5}, {"transaction_id": 2, "event_id": ev.NO_EVENT},
+                               {"transaction_id": 3, "event_id": 6}])
+    assert [s.transaction_id for s in ev.keep_open_suggestions(kept, rejections)] == [3]
+    assert ev.keep_open_suggestions(kept, None) == kept
+
+
 def test_spend_day_reads_the_authorized_date_across_new_year():
     assert ev.spend_day("PURCHASE AUTHORIZED ON 12/31 X", date(2027, 1, 2)) == date(2026, 12, 31)
     assert ev.purchase_label("PURCHASE AUTHORIZED ON 08/18 PUBLIX GAINESVILLE FL S386230123 CARD 4417") == \
@@ -143,3 +178,34 @@ def test_sync_updates_in_place_and_keeps_links_and_attendance(tmp_path):
 
     assert backend.unlink_transaction_from_event(99, "t@x").updated == 1
     assert backend.fetch_event_links().empty
+
+
+def _one(details, title, *, purpose=None, posted="2026-10-10", day="2026-10-10", amount=-40, location=None):
+    event = pd.DataFrame([{"event_id": 9, "event_date": day, "title": title, "location": location, "committee_id": ev.MEMBERSHIP}])
+    row = _txn(31, posted, details, amount, ev.MEMBERSHIP) | {"purpose": purpose}
+    found = ev.suggest_links(pd.DataFrame([row]), event, pd.DataFrame())
+    return found[0] if found else None
+
+
+def test_a_date_alone_never_ties_an_online_order_a_payback_or_travel_to_an_event():
+    """Found on the real charges (2026-12-22): Amazon on a trip, paybacks on whatever meeting was that day."""
+    assert _one("AMAZON MKTPL ABC", "Barcade Tab") is None
+    assert _one("AMAZON MKTPL HALLOWEEN DECOR", "Halloween Party") is not None
+    assert _one("VENMO PAYMENT SAM", "GBM 7") is None
+    assert _one("ZELLE TO SAM SOCCER JERSEYS", "Passport: Soccer") is not None
+    assert _one("SHELL OIL", "Committee Meeting", purpose="Travel Reimbursement") is None
+
+
+def test_what_a_charge_is_filed_as_points_at_the_event():
+    assert _one("PUBLIX", "Passport: Pumpkins", purpose="ISOM Passport").confidence == ev.HIGH
+    both = pd.DataFrame([
+        {"event_id": 1, "event_date": "2026-10-10", "title": "GBM 8", "location": None, "committee_id": ev.MEMBERSHIP},
+        {"event_id": 2, "event_date": "2026-10-11", "title": "Passport: Soccer", "location": None, "committee_id": ev.MEMBERSHIP}])
+    row = _txn(32, "2026-10-10", "THE TROPHY SHOP", -200, ev.MEMBERSHIP) | {"purpose": "ISOM Passport"}
+    assert [s.event_id for s in ev.suggest_links(pd.DataFrame([row]), both, pd.DataFrame())] == [2]
+
+
+def test_a_bar_is_paid_on_the_night_and_a_committees_name_is_not_evidence():
+    assert _one("PURCHASE AUTHORIZED ON 10/09 SALTY DOG SALOON", "Mystery Tab") is None
+    assert _one("PURCHASE AUTHORIZED ON 10/10 SALTY DOG SALOON", "Mystery Tab").confidence == ev.HIGH
+    assert _one("ZELLE TO SAM MEMBERSHIP SOCIAL", "Membership Social") is None

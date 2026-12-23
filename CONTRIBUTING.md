@@ -77,8 +77,8 @@ sandbox physically unable to touch the real database or spend API money.
 ```
 
 Tests should finish green (a few are skipped on purpose). The app opens at
-<http://localhost:8501> with a **SANDBOX** banner across the top and seeds
-itself with several semesters of fake data. If you see that banner, you are set up.
+<http://localhost:8501> and seeds itself with several semesters of fake
+data. If the Treasury page says **Sandbox site**, you are set up.
 
 ---
 

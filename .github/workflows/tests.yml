@@ -6,7 +6,7 @@ name: tests
 
 on:
   push:
-    branches: [main, sandbox/mvp-rebuild]
+    branches: [main, staging, sandbox/mvp-rebuild, web]
   pull_request:
   workflow_dispatch:
 
@@ -40,8 +40,44 @@ jobs:
         run: |
           python - <<'PY'
           import importlib.util, sys
-          present = [m for m in ("anthropic", "openai", "supabase") if importlib.util.find_spec(m)]
+          # A spec with no origin is a namespace package: the repo's own supabase/
+          # CLI folder, not the client library. Only a real module counts.
+          present = [m for m in ("anthropic", "openai", "supabase")
+                     if (spec := importlib.util.find_spec(m)) is not None and spec.origin is not None]
           if present:
               sys.exit(f"network clients unexpectedly installed in CI: {present}")
           print("confirmed: no supabase/anthropic/openai in the test environment")
+          PY
+
+  # The new site (web/, see docs/web-rewrite.md). Its own job and its own
+  # requirements, because it needs FastAPI and runs WITHOUT Streamlit installed,
+  # exactly as it is deployed: a shared module that starts needing Streamlit for
+  # real fails here, not on the host. The tests run on sample data in a temporary
+  # SQLite file and never read web/.env.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: web/.python-version
+          cache: pip
+          cache-dependency-path: web/requirements*.txt
+
+      - name: Install the site's requirements
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r web/requirements-dev.txt
+
+      - name: Run the site's tests
+        run: python -m pytest web/tests -q
+
+      - name: Assert Streamlit is not what made them pass
+        run: |
+          python - <<'PY'
+          import importlib.util, sys
+          if importlib.util.find_spec("streamlit") is not None:
+              sys.exit("streamlit is installed in the web job; web/requirements.txt must not pull it in")
+          print("confirmed: the site's tests ran without Streamlit")
           PY

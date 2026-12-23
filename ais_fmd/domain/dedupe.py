@@ -33,9 +33,10 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
+from decimal import Decimal
 from typing import Sequence
 
 import pandas as pd
@@ -122,6 +123,13 @@ class DedupeResult:
         return len(self.new) + len(self.duplicates)
 
 
+def _already_split(amount: Decimal | None, stored: list[Decimal]) -> bool:
+    """Whether two or more stored rows, all in the same direction as `amount`, add up to it exactly."""
+    if amount is None or len(stored) < 2 or any((piece < 0) != (amount < 0) for piece in stored):
+        return False
+    return sum(stored) == amount
+
+
 def split_new_and_duplicate(
     records: Sequence[dict],
     existing: Sequence[dict] = (),
@@ -144,6 +152,16 @@ def split_new_and_duplicate(
         identity_tuple(row) for row in existing
     )
 
+    # A stored charge can have been divided between committees: same date, same
+    # bank text, smaller amounts that add up to the bank's one line. The bank's
+    # line is then already in the books, though no stored row has its amount.
+    pieces: dict[tuple[str, str, str], list[Decimal]] = defaultdict(list)
+    for row in existing:
+        day, _, text, account = identity_tuple(row)
+        amount = parse_amount(row.get("amount"))
+        if text and amount is not None:
+            pieces[(day, text, account)].append(amount)
+
     result = DedupeResult()
     batch_index: Counter[tuple[str, str, str, str]] = Counter()
 
@@ -158,6 +176,8 @@ def split_new_and_duplicate(
         if ordinal < existing_counts[identity]:
             # Position already accounted for by a stored row -- this is a repeat
             # of something we have, so it is a duplicate.
+            result.duplicates.append(enriched)
+        elif _already_split(parse_amount(record.get("amount")), pieces.get((identity[0], *identity[2:]), [])):
             result.duplicates.append(enriched)
         else:
             # Beyond what is stored: a genuinely additional occurrence. Its

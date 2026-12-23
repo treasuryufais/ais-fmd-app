@@ -1,0 +1,65 @@
+name: web preview
+
+# Deploys the new site (web/) to Vercel as a preview, from here rather than from
+# Vercel's own Git connection: the free Hobby plan cannot connect to a repository
+# owned by a GitHub organization, which this one is. See web/DEPLOY.md.
+#
+# Off until the repository variable VERCEL_PREVIEW is set to "on", so it does
+# nothing (and fails nothing) before the Vercel project and its three secrets exist.
+# Only pushes to the staging branch run it; pull requests never see the secrets.
+# The branch is `web` today and takes the name `staging` at cutover (web/DEPLOY.md), so both are
+# listed and the rename needs no change here.
+
+on:
+  push:
+    branches: [web, staging]
+    paths:
+      - "web/**"
+      - "ais_fmd/**"
+      - ".vercelignore"
+      - ".github/workflows/web-preview.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: web-preview
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: vars.VERCEL_PREVIEW == 'on'
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install the Vercel CLI
+        run: npm install --global vercel@latest
+
+      # Run from the repository root: the project's Root Directory setting (web)
+      # tells Vercel where the site is, and the build needs ais_fmd/ beside it.
+      # No --prod: this is always a preview, built on Vercel's own machines.
+      - name: Deploy a preview
+        id: deploy
+        run: |
+          url=$(vercel deploy --yes --meta githubCommitRef="$GITHUB_REF_NAME" --meta githubCommitSha="$GITHUB_SHA")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "This deploy: $url" >> "$GITHUB_STEP_SUMMARY"
+          echo "This deploy: $url"
+
+      # A preview's own address changes with every deploy. Point one steady name
+      # at the newest, so there is a single link to bookmark and a single address
+      # to list in the Google OAuth client. Still a preview: same data, same lock.
+      - name: Point the fixed address at it
+        run: |
+          vercel alias set "$DEPLOY_URL" "$PREVIEW_ALIAS" --scope "$VERCEL_ORG_ID"
+          echo "Always the latest: https://$PREVIEW_ALIAS" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+          PREVIEW_ALIAS: ais-fmd-staging.vercel.app
