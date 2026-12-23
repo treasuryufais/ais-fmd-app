@@ -4,6 +4,12 @@
     <a href="{{ item.href }}" {% if item.current %}aria-current="page"{% endif %}><span class="icon" aria-hidden="true">{{ item.icon }}</span>{{ item.title }}</a>
     {% endfor %}
   </nav>
+  {# The tabs that do not fit the bar are moved in here by the page's script (base.html). Without scripts it stays
+     hidden and the tabs scroll sideways, as before. #}
+  <details class="morenav" hidden>
+    <summary><span>More</span><span class="icon chev" aria-hidden="true">expand_more</span></summary>
+    <nav class="menu" aria-label="More pages"></nav>
+  </details>
 
   <details class="profile">
     <summary aria-label="Profile menu, signed in as {{ me_label }}">

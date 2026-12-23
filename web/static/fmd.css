@@ -188,7 +188,7 @@ summary { min-height: 24px; }
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--glass-thick);
   -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--pane);
 }
-.pills { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 4px 0; padding-left: 2px; }
+.pills { display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 4px 0; padding-left: 2px; }
 .pills::-webkit-scrollbar { display: none; }
 /* Tabs that do not fit scroll. The edge they run past fades out, so a tab is never cut off hard by the capsule;
    the page's script says which edges have more (base.html). */
@@ -210,8 +210,26 @@ summary { min-height: 24px; }
 .pills a[aria-current="page"] { background: var(--fill); color: var(--action-ink); font-weight: 600; }
 .pills a[aria-current="page"] .icon { color: var(--action-ink); }
 
+/* More: the tabs the bar has no room for (base.html moves them in). It reads as one more tab. */
+.morenav { position: relative; flex: none; margin-left: -8px; }
+.morenav > summary {
+  display: inline-flex; align-items: center; gap: 2px; list-style: none; cursor: pointer; height: 44px;
+  padding: 0 8px 0 14px; border-radius: 999px; font-size: 14px; font-weight: 500; white-space: nowrap;
+}
+.morenav > summary::-webkit-details-marker { display: none; }
+.morenav > summary:hover, .morenav[open] > summary { background: var(--fill); }
+.morenav > summary .chev { color: var(--ink-soft); }
+.morenav[open] > summary .chev { transform: rotate(180deg); }
+.morenav .menu {
+  position: absolute; right: 0; top: 54px; z-index: 20; width: 230px; max-width: calc(100vw - 32px); padding: 8px; border-radius: 22px;
+  background: var(--glass-thick);
+  box-shadow: inset 0 0 0 1px var(--rim), inset 0 1px 0 var(--shine), 0 2px 6px var(--drop-near), 0 20px 48px var(--drop-far);
+  display: flex; flex-direction: column; gap: 2px; -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+}
+.morenav .menulink { min-height: 44px; padding: 0 10px; border-radius: 14px; font-size: 15px; font-weight: 500; }
+
 /* The profile menu: who you are, the admin pages, appearance, sign out. */
-.profile { position: relative; flex: none; }
+.profile { position: relative; flex: none; margin-left: auto; }
 .profile > summary {
   display: inline-flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; height: 44px;
   padding: 0 12px 0 10px; border-radius: 999px; background: transparent; border: 1px solid var(--grid);
@@ -1747,6 +1765,10 @@ dialog.planeditor { width: min(620px, 94vw); }
   .pills { padding-left: 0; }
   .pills a { padding: 0 14px; font-size: 15px; }
   .pills a .icon { display: none; }
+  /* The More menu opens across the bar, since More can sit anywhere along it on a phone. */
+  .morenav { position: static; margin-left: -4px; }
+  .morenav > summary { font-size: 15px; }
+  .morenav .menu { left: 0; right: 0; top: 62px; width: auto; }
   .profile > summary { width: 44px; padding: 0; justify-content: center; }
   .profile > summary .role, .profile > summary .chev { display: none; }
   .profile > summary > .icon { font-size: 26px; }

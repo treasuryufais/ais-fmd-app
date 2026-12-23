@@ -632,6 +632,8 @@ committee of whoever is signed in. The page passes the question on and draws wha
   `/committee?committee=5&semester=Fall+2026`. A VP's address never needs the committee and cannot change it.
 - "Download committee report" is a link to `/committee/report`, which builds the same file with the same
   function. It is gated and scoped exactly as the page is.
+- Updates on flagged charges sit under the budget sections in a closed fold that says how many there are
+  (2026-12-23, Mason: how the committee is doing on its budget is the more useful thing to see first).
 - The spend bar, the Updates list and "See the numbers" are drawn by the template. The Streamlit versions
   (`ais_fmd/ui/committee_panels.py`, `ui/flags.py`) import Streamlit's components and cannot load here.
 - "N charges need you" leads to Events → Charges by a link.
@@ -968,6 +970,16 @@ simulator in light and dark (Home, Planner, the menu open), and measured in Chro
 Treasurer, the President and a VP on their first, a middle and their last tab: the tab you are on is always
 whole and in view, and nothing scrolls sideways. A bar at the bottom was not built: Safari on an iPhone
 floats its own there.
+
+**A More menu for the tabs that do not fit (2026-12-23).** Mason, after signing in on the hosted site: on a
+narrower screen, and for the treasurer most of all (eight tabs), collapse some tabs into a "More" so the bar
+is not a sideways scroll. The page's script now measures the bar and moves the tabs that do not fit into a
+More menu at its end, last tabs first. The tab for the page you are on always stays in the bar, and a short
+tab takes any room left over. It is measured again when the icon font arrives and when the window's width
+changes. More and the profile menu close on Escape or a click elsewhere, and opening one closes the other. On
+a phone the menu opens across the bar. Without scripts More stays hidden and the bar scrolls as before.
+Measured in Chromium as Treasurer at 1024 (six tabs, two under More), 768 (four and four) and 375 (three and
+five; on Treasury: Home, Treasury and six), and as a VP at 375 (two and three): nothing scrolls sideways.
 
 **A chart that could be stretched (2026-12-22).** Mason, on the simulator, found the My Committee bars all
 running the full width with no amounts, and asked how he had changed them. Half the shared charts lock

@@ -177,7 +177,7 @@ def _updates(transactions: pd.DataFrame, line_ids: tuple[int, ...]) -> dict | No
         for _, update in updates.head(MAX_UPDATES).iterrows()
     ]
     more = f"Showing the latest {MAX_UPDATES} of {len(updates)}. Everything is on My Transactions." if len(updates) > MAX_UPDATES else ""
-    return {"rows": rows, "more": more}
+    return {"rows": rows, "more": more, "count": len(updates)}
 
 
 def _bar(position: dict, status: str, elapsed: float | None) -> dict:

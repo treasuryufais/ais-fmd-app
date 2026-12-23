@@ -69,21 +69,6 @@
 
 <hr class="rule">
 
-{% if b.updates %}
-<section aria-labelledby="updates-title">
-  <h2 class="sectionhead" id="updates-title">Updates</h2>
-  {% for u in b.updates.rows %}
-  <div class="notice{% if u.good %} good{% endif %}">
-    <p><b>{{ u.headline }}</b></p>
-    <p>{{ u.charge }}</p>
-    {% if u.reply %}<p>Treasurer: {{ u.reply }}</p>{% endif %}
-  </div>
-  {% endfor %}
-  {% if b.updates.more %}<p class="caption small">{{ b.updates.more }}</p>{% endif %}
-</section>
-<hr class="rule">
-{% endif %}
-
 <div class="pair">
   <section class="card" aria-labelledby="kinds-title">
     <div class="cardhead"><h2 class="big" id="kinds-title">Where the money went</h2></div>
@@ -161,6 +146,21 @@
     <p class="caption small">{{ b.past.measured }}</p>
   </details>
 </section>
+{% endif %}
+
+{# Under the budget, folded: how the committee is doing on its money comes first. The summary says how many. #}
+{% if b.updates %}
+<details class="payfold after-cards" id="updates">
+  <summary>Updates on flagged charges ({{ b.updates.count }})</summary>
+  {% for u in b.updates.rows %}
+  <div class="notice{% if u.good %} good{% endif %}">
+    <p><b>{{ u.headline }}</b></p>
+    <p>{{ u.charge }}</p>
+    {% if u.reply %}<p>Treasurer: {{ u.reply }}</p>{% endif %}
+  </div>
+  {% endfor %}
+  {% if b.updates.more %}<p class="caption small">{{ b.updates.more }}</p>{% endif %}
+</details>
 {% endif %}
 
 <hr class="rule">

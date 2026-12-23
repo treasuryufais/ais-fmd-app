@@ -52,19 +52,51 @@
       pills.classList.toggle("more-before", left > 4);
       pills.classList.toggle("more-after", right > 4);
     };
-    settle(); edges();
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { settle(); edges(); });
+    // Tabs that do not fit the bar go under More, so nobody has to scroll the bar sideways. The last tabs go
+    // first, the tab for the page you are on always stays, and a short tab then takes any room that is left.
+    const more = document.querySelector("details.morenav");
+    const tabs = pills ? [...pills.querySelectorAll("a")] : [];
+    const fit = () => {
+      if (!pills || !more) return;
+      const list = more.querySelector(".menu");
+      const shown = tabs.map(() => true);
+      const draw = () => {
+        tabs.forEach((tab, i) => { tab.classList.toggle("menulink", !shown[i]); (shown[i] ? pills : list).appendChild(tab); });
+        more.hidden = shown.every(Boolean);
+        return pills.scrollWidth - pills.clientWidth <= 1;
+      };
+      if (!draw()) {
+        for (let i = tabs.length - 1; i >= 0; i--) {
+          if (tabs[i].hasAttribute("aria-current")) continue;
+          shown[i] = false;
+          if (draw()) break;
+        }
+        tabs.forEach((tab, i) => { if (!shown[i]) { shown[i] = true; if (!draw()) shown[i] = false; } });
+        draw();
+      }
+      if (more.hidden) more.open = false;
+    };
+    const arrange = () => { fit(); settle(); edges(); };
+    arrange();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(arrange);
     if (pills) {
       pills.addEventListener("scroll", edges, { passive: true });
-      window.addEventListener("resize", edges);
+      let width = window.innerWidth;
+      window.addEventListener("resize", () => {
+        if (window.innerWidth === width) { edges(); return; }    // a phone's address bar sliding away is not a new width
+        width = window.innerWidth; arrange();
+      });
     }
-    // The profile menu closes on Escape or a click anywhere else.
+    // The More and profile menus: one open at a time, and each closes on Escape or a click anywhere else.
     (() => {
-      const menu = document.querySelector("details.profile");
-      if (!menu) return;
-      document.addEventListener("click", (e) => { if (menu.open && !menu.contains(e.target)) menu.open = false; });
+      const menus = [...document.querySelectorAll("details.profile, details.morenav")];
+      menus.forEach((menu) => menu.addEventListener("toggle", () => {
+        if (menu.open) menus.forEach((other) => { if (other !== menu) other.open = false; });
+      }));
+      document.addEventListener("click", (e) => menus.forEach((menu) => { if (menu.open && !menu.contains(e.target)) menu.open = false; }));
       document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && menu.open) { menu.open = false; menu.querySelector("summary").focus(); }
+        if (e.key !== "Escape") return;
+        menus.forEach((menu) => { if (menu.open) { menu.open = false; menu.querySelector("summary").focus(); } });
       });
     })();
   </script>

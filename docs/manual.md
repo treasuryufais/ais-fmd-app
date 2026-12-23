@@ -29,10 +29,11 @@ Regular members do not sign in.
 
 **On a computer.** The tabs sit in one bar across the top. Your role, on the right, opens a menu: the
 admin pages (treasurer and president), light or dark, and sign out. Most pages have a second row of
-views under the title, for example Events has Calendar, Plan and Charges.
+views under the title, for example Events has Calendar, Plan and Charges. If the window is too narrow
+for every tab, the ones that do not fit are under **More**, at the end of the bar.
 
-**On a phone.** The same bar, with shorter tabs. Swipe the bar sideways to reach the tabs that do not
-fit; a faded edge means there are more that way. The round person icon on the right is the same menu.
+**On a phone.** The same bar, with shorter tabs. The tab for the page you are on is always there; the
+rest are under **More**. The round person icon on the right is the profile menu.
 
 What works differently on a phone:
 

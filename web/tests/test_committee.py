@@ -257,7 +257,9 @@ def test_flag_updates_are_listed_and_a_site_without_flags_shows_none(visit, monk
     monkeypatch.setattr(committee.repo, "load_flags_moved_into", lambda lines: pd.DataFrame())
     page = visit("vp").get("/committee").text
     assert asked == [(OWN_COMMITTEE,)], "the flags are asked for by this committee's lines"
-    assert 'id="updates-title">Updates</h2>' in page
+    # Folded, closed, and under the budget: how the committee is doing on its money comes first.
+    assert '<details class="payfold after-cards" id="updates">' in page and "<summary>Updates on flagged charges (7)</summary>" in page
+    assert page.index('id="kinds-title"') < page.index('id="updates"') < page.index('id="reimb-title"')
     assert page.count("<b>Waiting on the treasurer</b>") == committee.MAX_UPDATES
     assert f"Showing the latest {committee.MAX_UPDATES} of 7. Everything is on My Transactions." in page
 
@@ -267,7 +269,7 @@ def test_flag_updates_are_listed_and_a_site_without_flags_shows_none(visit, monk
     monkeypatch.setattr(committee.repo, "load_flags", missing)
     monkeypatch.setattr(committee.repo, "load_flags_moved_into", missing)
     quiet = visit("vp").get("/committee")
-    assert quiet.status_code == 200 and 'id="updates-title"' not in quiet.text
+    assert quiet.status_code == 200 and 'id="updates"' not in quiet.text
 
 
 def test_reimbursements_show_this_committees_requests_and_nobody_elses(visit, monkeypatch):

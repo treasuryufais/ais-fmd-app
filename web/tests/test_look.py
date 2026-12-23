@@ -162,6 +162,22 @@ def test_a_tab_that_runs_past_the_capsule_fades_and_is_never_cut_off_hard():
     assert "mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-before), #000 calc(100% - var(--fade-after)), transparent 100%)" in RULES
 
 
+def test_tabs_that_do_not_fit_go_under_more(visit):
+    """The bar is never a sideways scroll where scripts run; without them every tab is still a link in it."""
+    page = visit("treasurer").get("/").text
+    bar = page.split('<details class="profile">')[0]
+    assert bar.index('aria-label="Main"') < bar.index('<details class="morenav" hidden>')
+    assert '<nav class="menu" aria-label="More pages"></nav>' in bar              # empty as sent: the script fills it
+    assert len(re.findall(r"<a href=", bar.split("</nav>")[0])) == 8              # the treasurer's eight tabs, all in the bar
+    base = (Path(__file__).resolve().parents[1] / "templates" / "base.html").read_text(encoding="utf-8")
+    assert 'if (tabs[i].hasAttribute("aria-current")) continue;' in base         # the page you are on stays in the bar
+    assert "more.hidden = shown.every(Boolean);" in base and "document.fonts.ready.then(arrange)" in base
+    assert 'document.querySelectorAll("details.profile, details.morenav")' in base   # one open at a time, Escape closes
+    assert ".morenav .menulink { min-height: 44px;" in RULES and ".profile { position: relative; flex: none; margin-left: auto; }" in RULES
+    phone = RULES[RULES.rindex("@media (max-width: 640px)"):]
+    assert ".morenav .menu { left: 0; right: 0; top: 62px; width: auto; }" in phone
+
+
 def test_nothing_to_press_is_under_the_least_a_pointer_can_hit():
     assert "summary { min-height: 24px; }" in RULES
     for selector in (".grid thead th a.sort", ".golink", ".linkbtn"):
