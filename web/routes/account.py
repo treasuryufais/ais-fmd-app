@@ -9,6 +9,7 @@ Signing in and out, and the profile menu's controls.
   POST /profile/appearance     system, light or dark
   POST /profile/transparency   follow the device's setting, or show the glass anyway
   POST /profile/as             the open sample site only: view it as someone else
+  POST /profile/view           a signed-in treasurer: see the site as a VP or the President, and back
   POST /profile/reseed         the open sample site only: regenerate the sample data
 """
 
@@ -197,6 +198,28 @@ def view_as(request: Request, person: str = Form(""), email: str = Form(""), _: 
         return RedirectResponse(_back(request), status_code=303)
     request.session[who.SESSION_SAMPLE] = who.to_session(chosen, "sample")
     # Their landing page, not the page the last person was on: they may not have it.
+    return RedirectResponse(nav.landing(chosen), status_code=303)
+
+
+@router.post("/profile/view")
+def see_as(request: Request, person: str = Form(""), me: Identity = Depends(who.real)):
+    """
+    A signed-in Treasurer or Admin opens the site the way a VP or the President
+    sees it, or goes back to their own view. `me` is who really signed in, whatever
+    view they are in. The choice is one of the labels offered to them, checked here
+    and again on every request; it is kept in the signed session, never the address.
+    """
+    if who.open_mode():
+        raise who.Refused("The sample site has its own switcher.", 'Use "Signed in as" in the profile menu.')
+    if person in ("", who.MY_OWN_VIEW):
+        request.session.pop(who.SESSION_VIEW, None)
+        return RedirectResponse(nav.landing(me), status_code=303)
+    chosen = who.view_person(me, person)
+    if chosen is None:
+        raise who.Refused("That view isn't yours to open.",
+                          "Only the treasurer can see the app as someone else. Nothing was changed.")
+    request.session[who.SESSION_VIEW] = person
+    # Their landing page, not the page the treasurer was on: that view may not have it.
     return RedirectResponse(nav.landing(chosen), status_code=303)
 
 

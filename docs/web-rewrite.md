@@ -337,7 +337,7 @@ rates a sure match. The tests use a weaker example now; the site was not at faul
 | #73 Import asks "What did the bank say you had?" | The same card after a save and on a file with nothing new, `POST /transactions/import/balance`. The file's account, days and total come from the signed statement or the server's note of the save, never the form. It records the period as Reconciliation does and says whether the books agree |
 | #73 Split charges are skipped on import | Shared code (`ais_fmd/domain/dedupe.py`), so it applies here as it is |
 | #73 "Sponsorship expected in a term" | Treasury > Terms uses the same words. The button says "Save expected amount" where Streamlit says "Save", because this page has four forms |
-| #73 "See the app as" a VP or the President | Its own PR, after Charges |
+| #73 "See the app as" a VP or the President | In the profile menu of a signed-in Treasurer or Admin, with a strip on every page that says whose view it is and "Back to my view" (`POST /profile/view`). The session holds only the view's label; each request looks it up again against who really signed in, so it only takes access away, means nothing in anyone else's session, and ends the moment they stop being a treasurer. Saves are recorded under their own email. The open sample site keeps its own "Signed in as" |
 | #71 Storage for the hidden buffer | Already here: the new site's buffer was built on it |
 
 PR #74 (instant saves, one semester picker, a simpler Plan page) was still open into `staging` when this was

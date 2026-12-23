@@ -195,6 +195,9 @@ can check it.
   a guessed link down in one click, where a VP has to give you a reason.
 - **Events > Plan.** Pick a committee to see, and change, the same plan its VP is working on.
 - **My Committee.** Pick any committee to see exactly what its VP sees.
+- **See the app as** (profile menu, treasurer only). Opens the whole site the way the President or a
+  VP sees it, without a second account. A strip at the top of every page says whose view you are in;
+  **Back to my view** returns you. Anything you save there is real and is recorded as you.
 - **Planner.** A calculator for next term: change dues, members or spending and see the result. It
   saves nothing.
 

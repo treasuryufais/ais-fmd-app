@@ -45,6 +45,7 @@ from ais_fmd.config import vp_committees
 
 SESSION_IDENTITY = "identity"   # who signed in (gate mode)
 SESSION_SAMPLE = "as"           # who the open sample site is being viewed as
+SESSION_VIEW = "view"           # the view a signed-in treasurer has borrowed: its label, never an identity
 SESSION_HOURS = 12
 
 
@@ -164,9 +165,55 @@ async def current(request: Request) -> Identity:
                 request.session.pop(SESSION_IDENTITY, None)
         if identity is None:
             raise SignInNeeded
+    request.state.real = identity
+    identity = _borrowed(request, identity)
     streamlit_standin.start_request()[auth.SESSION_KEY] = identity
     request.state.identity = identity
     return identity
+
+
+async def real(request: Request) -> Identity:
+    """Who actually signed in, whoever's view they are looking at."""
+    await current(request)
+    return request.state.real
+
+
+# --- See the app as someone else -----------------------------------------------------
+#
+# The treasurer can open the site the way a VP or the President sees it, without a
+# second account (the Streamlit app's `auth.view_as_people`). It only ever takes
+# access away. The session holds the label of the view and nothing else; on every
+# request the label is looked up again against who is really signed in, so it means
+# nothing in the session of someone who is not a Treasurer or Admin right now.
+
+MY_OWN_VIEW = auth.MY_OWN_VIEW
+
+
+def view_people(real: Identity | None) -> list[tuple[str, Role, int | None]]:
+    """The views this person may borrow: none unless they run treasury. The open sample site has its own switcher."""
+    if real is None or not real.can_write or open_mode():
+        return []
+    return [person for person in auth.sandbox_people() if person[1] in (Role.PRESIDENT, Role.OFFICER)]
+
+
+def view_person(real: Identity | None, label: object) -> Identity | None:
+    """That view as an identity. Their own email stays, so anything saved is recorded as done by them."""
+    for name, role, committee_id in view_people(real):
+        if name == label:
+            return Identity(email=real.email, role=role, committee_id=committee_id)
+    return None
+
+
+def _borrowed(request: Request, real: Identity) -> Identity:
+    label = request.session.get(SESSION_VIEW)
+    if label is None:
+        return real
+    chosen = view_person(real, label)
+    if chosen is None:
+        request.session.pop(SESSION_VIEW, None)      # not theirs to borrow, or no longer
+        return real
+    request.state.viewing = str(label)
+    return chosen
 
 
 def _role_refusal(identity: Identity, required: Role) -> Refused:

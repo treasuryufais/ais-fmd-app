@@ -55,6 +55,17 @@
       </form>
       {% else %}
       <hr>
+      {% if view_people %}
+      <form method="post" action="/profile/view">
+        <label class="field"><span title="Opens the site the way that person sees it. Anything you save there is real and recorded as you.">See the app as</span>
+          <select class="control" name="person" onchange="this.form.submit()">
+            <option value="" {% if not viewing %}selected{% endif %}>{{ my_own_view }}</option>
+            {% for name in view_people %}<option {% if name == viewing %}selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+        </label>
+        <noscript><button class="btn" type="submit">Switch</button></noscript>
+      </form>
+      {% endif %}
       <form method="post" action="/logout">
         <button class="btn wide" type="submit"><span class="icon" aria-hidden="true">logout</span>Sign out</button>
       </form>

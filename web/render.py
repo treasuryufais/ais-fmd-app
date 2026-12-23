@@ -125,6 +125,10 @@ def _common(request: Request) -> dict:
     )
     if context["open_mode"]:
         context.update(people=who.sample_people(), person=who.person_label(me))
+    else:
+        # Offered by who really signed in; the strip on every page says whose view this is.
+        context.update(view_people=[label for label, _role, _committee in who.view_people(getattr(request.state, "real", None))],
+                       viewing=getattr(request.state, "viewing", None), my_own_view=who.MY_OWN_VIEW)
     return context
 
 

@@ -19,6 +19,12 @@
   {% if me %}{% include "_nav.html" %}{% endif %}
 
   <main class="page" id="main">
+    {% if viewing %}
+    <div class="viewing">
+      <p><span class="icon" aria-hidden="true">visibility</span><span>You're seeing the app as the <b>{{ viewing }}</b>. Anything you save is real and recorded as you.</span></p>
+      <form method="post" action="/profile/view"><button class="btn small" type="submit" name="person" value="">Back to my view</button></form>
+    </div>
+    {% endif %}
     {% block envpill %}<span class="envpill"><b>NEW SITE</b><span>In progress · {{ source_note }}</span></span>{% endblock %}
     {% block heading %}{% endblock %}
     {% if tabs %}
