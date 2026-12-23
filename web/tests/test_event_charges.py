@@ -961,7 +961,7 @@ def test_filing_a_charge_as_needing_no_event_and_taking_it_back(visit, club, per
     assert (mine.state, mine.filed_label, mine.filed_note) == (cl.FILED, "General spending", "paper goods for the semester")
     # It counts as done: its own part of the month's money, out of the review, and its box says so.
     assert _boxes(text)[charge] == "filed" and "paper goods for the semester" in _map(text)
-    assert f"No event needed <b>${mine.amount:,.0f}</b> <small>(1)</small>" in text
+    assert f"No event needed <b>${mine.amount:,.0f}</b> <small>(1 charge)</small>" in text
     assert charge not in cl.review_queue(_model(person))
     assert charge not in _boxes(browser.get(PAGE + "?month=2026-10").text)
     assert charge in _boxes(browser.get(PAGE + "?month=2026-10&show=confirmed").text)

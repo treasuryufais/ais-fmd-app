@@ -1362,15 +1362,17 @@ dialog.chargepanel { width: min(560px, 94vw); }
 .rv-lead { margin: 16px 0 8px; font-size: 13.5px; font-weight: 600; color: var(--ink-soft); }
 .rv-likely { display: grid; gap: 8px; }
 .rv-likely form { margin: 0; }
-.btn.rv-pick { width: 100%; height: auto; min-height: 44px; padding: 8px 16px; justify-content: space-between; gap: 12px; text-align: left; border-radius: 14px; }
+.btn.rv-pick { display: flex; align-items: center; width: 100%; height: auto; min-height: 44px; padding: 8px 16px; justify-content: space-between; gap: 12px; text-align: left; border-radius: 14px; }
 .rv-pick b { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .rv-pick span { color: var(--ink-soft); font-weight: 400; font-size: 14px; white-space: nowrap; }
-.rv-fold > form { margin: 0 16px 14px; }
+.rv-fold > form { margin: 0 16px; padding-bottom: 14px; }
+.rv-fold > form > .caption:last-child { margin-bottom: 0; }
 .rv-fold .field { margin: 12px 0; }
 .rv-fold .field small { font-weight: 400; color: var(--ink-soft); }
 .rv-fold .formend { margin: 12px 0 0; }
 .rv-fold .moveform { margin-top: 0; }
 .rv-kinds { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.rv-kinds label.pick { margin: 0; }
 .rv-kinds legend { padding: 0; margin: 0 0 8px; font-size: 14px; font-weight: 600; }
 .rv-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--grid); }
 .rv-details { flex: 1 1 100%; min-width: 0; }
