@@ -27,6 +27,7 @@ import pandas as pd
 import boot  # noqa: F401
 import clubevents
 import identity as who
+import memo
 from ais_fmd.auth import Identity
 from ais_fmd.config import categories, vp_committees
 from ais_fmd.data import repositories as repo
@@ -356,8 +357,12 @@ def view(book: Book, asked: Asked) -> dict:
     asked = Asked(**{**asked.__dict__, "month": month, "committee": committee})
 
     start, end = cl.month_range(*month)
-    full = cl.build(book.money, book.events, book.links, start, end, committees=book.committees, scope_ids=scope_ids,
-                    money_ids=scope.my_ids, rejections=book.rejections)
+    # The month's picture takes a fifth of a second or more to build and only changes when the data does, so it is
+    # kept (memo.py): per month, per committee shown, and per scope, so a VP's picture is never anyone else's.
+    full = memo.kept(
+        ("charges.month", scope.scoped, tuple(sorted(scope.lines)), None if scope_ids is None else tuple(sorted(scope_ids)), month),
+        lambda: cl.build(book.money, book.events, book.links, start, end, committees=book.committees, scope_ids=scope_ids,
+                         money_ids=scope.my_ids, rejections=book.rejections))
     model = cl.filtered(full, SHOWS[asked.show][1])
     month_word = calendar.month_name[month[1]]
 

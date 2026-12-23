@@ -139,6 +139,14 @@ Until then the preview signs in with the treasury password.
 - **This file, steps 1 to 4:** any time. It is not blocking the page-by-page work. It is needed before you can
   look at pages without running anything, and before phase 5's check on staging.
 
+## Where the function runs
+
+Every page asks the database several things, so the distance between the two is paid several times a page.
+On Vercel: the project > Settings > Functions > Function Region. On Supabase: Project Settings > General shows
+the project's region. Pick the Vercel region nearest it (for a Supabase project in "East US (North Virginia)"
+that is "Washington, D.C., USA (iad1)", which is also Vercel's default). I cannot see either setting, so this is
+one to look at once.
+
 ## What has not been checked
 
 No account existed, so none of this has run. In order of how likely it is to need a fix:

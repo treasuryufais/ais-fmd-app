@@ -27,6 +27,7 @@ from fastapi.responses import Response
 import charts as draw
 import data
 import identity as who
+import memo
 import nav
 import render
 from ais_fmd.auth import Identity, Role
@@ -403,7 +404,10 @@ def committee(request: Request, identity: Identity = Depends(_gate)):
         context.update({
             "semesters": semesters, "semester": semester, "committee_id": committee_id,
             "committees": [{"id": cid, "name": committee_name(cid)} for cid in BUDGETED_COMMITTEE_IDS],
-            "b": _body(identity, bundle, committee_id, semester),
+            # The same for everyone with this role and committee until the data changes (memo.py). What depends on
+            # who is looking is their role and their committee, and both are in the key.
+            "b": memo.kept(("committee.body", identity.role, identity.committee_id, committee_id, semester),
+                           lambda: _body(identity, bundle, committee_id, semester)),
             "report_href": "/committee/report?" + urlencode(query),
         })
     return render.page(request, "committee.html", context)

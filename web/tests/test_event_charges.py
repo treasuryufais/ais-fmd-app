@@ -1197,3 +1197,45 @@ def test_the_charge_and_month_in_a_link_from_another_page_open_its_panel(visit, 
     answer = visit("treasurer").get(f"{PAGE}?month=2026-10&charge={charge}")
     assert answer.status_code == 200 and "<b>Piesanos Stone Fired</b>" in _panel(answer.text)
     assert f'data-closed="{PAGE}?month=2026-10"' in answer.text
+
+
+# --- Speed ---------------------------------------------------------------------------------
+
+
+def test_the_months_picture_and_the_calendars_matching_are_kept_until_the_data_changes(visit, club, monkeypatch):
+    """
+    Building the month and scoring charges against events are the slow parts of Charges and of the calendar. Their
+    answers are kept while the data is the same (memo.py), separately for the treasurer and for each VP's scope.
+    """
+    import clubevents
+    import memo
+
+    charge = _charge(PIZZA)
+    monkeypatch.setattr(memo, "KEEP_SECONDS", 120.0)
+    built = []
+    real_build = cl.build
+    monkeypatch.setattr(cl, "build", lambda *a, **k: built.append(k.get("money_ids")) or real_build(*a, **k))
+
+    first = visit("treasurer").get(HERE).text
+    assert visit("treasurer").get(HERE).text == first and built == [None], "the second visit built nothing"
+    visit("president").get(HERE)
+    assert built == [None], "the President reads the same picture the Treasurer does"
+    # A VP's month is their own: built from their own lines, and never the one kept for the treasurer.
+    theirs = visit("vp").get(HERE).text
+    assert len(built) == 2 and built[1] == set(chargemap.scope_of(PEOPLE["vp"]).lines)
+    assert theirs != first and visit("vp").get(HERE).text == theirs and len(built) == 2
+    # Another month is another picture.
+    visit("treasurer").get(PAGE + "?month=2026-11&show=all")
+    assert len(built) == 3
+    # A link stored changes the data, so the month is built again and shows it.
+    _guess(charge, club[PIZZA_NIGHT])
+    assert visit("treasurer").get(HERE).text != first and len(built) == 4
+
+    scored = []
+    real_score = events_domain.suggest_links
+    monkeypatch.setattr(clubevents.events_domain, "suggest_links", lambda money, *a, **k: scored.append(len(money)) or real_score(money, *a, **k))
+    calendar_page = "/events?semester=Fall+2026"
+    whole = visit("treasurer").get(calendar_page).text
+    assert visit("treasurer").get(calendar_page).text == whole and len(scored) == 1
+    visit("vp").get(calendar_page)
+    assert len(scored) == 2 and scored[1] < scored[0], "a VP's suggestions come from their own committee's charges alone"

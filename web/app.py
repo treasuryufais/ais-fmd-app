@@ -53,7 +53,23 @@ app.add_middleware(
     https_only=bool(os.environ.get("VERCEL")),
 )
 
-app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+class _Stamped(StaticFiles):
+    """
+    Static files. One asked for by its stamped address (`?v=<fingerprint>`, render._static)
+    never changes at that address, so the browser is told to keep it: without this
+    every page asks again for the stylesheet and each script. `private` because the
+    session middleware re-sends a signed-in person's cookie on every answer, this one
+    included, and no shared cache should hold that.
+    """
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code in (200, 304) and b"v=" in scope.get("query_string", b""):
+            response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+        return response
+
+
+app.mount("/static", _Stamped(directory=Path(__file__).parent / "static"), name="static")
 
 app.include_router(account.router)
 app.include_router(home.router)

@@ -169,6 +169,13 @@ async def current(request: Request) -> Identity:
     identity = _borrowed(request, identity)
     streamlit_standin.start_request()[auth.SESSION_KEY] = identity
     request.state.identity = identity
+    # Signed in: fetch the tables most pages read at once, before the page asks for them one by one (data.read_ahead).
+    import data
+
+    if data.SOURCE != "sample":
+        from starlette.concurrency import run_in_threadpool
+
+        await run_in_threadpool(data.read_ahead)
     return identity
 
 

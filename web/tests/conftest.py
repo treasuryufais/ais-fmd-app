@@ -33,6 +33,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import app as site  # noqa: E402
 import identity as who  # noqa: E402
+import memo  # noqa: E402
 from ais_fmd.auth import Identity, Role  # noqa: E402
 
 # The four roles the pages are written for, plus the Admin the password signs in as.
@@ -55,10 +56,16 @@ def session_cookie(contents: dict) -> str:
     return itsdangerous.TimestampSigner(SESSION_SECRET).sign(payload).decode()
 
 
+# Tests swap a page's parts out between two visits without touching the data, so nothing a page worked
+# out is kept from one visit to the next. The tests of the keeping itself turn it back on (test_pages.py).
+memo.KEEP_SECONDS = 0
+
+
 @pytest.fixture(autouse=True)
 def _clean_slate():
     who._failures.clear()
     who.forget_access()
+    memo.forget()
     yield
     who._failures.clear()
     who.forget_access()

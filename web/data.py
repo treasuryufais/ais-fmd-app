@@ -12,7 +12,9 @@ can never reach it.
 
 from __future__ import annotations
 
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -22,8 +24,6 @@ import boot  # noqa: F401  (import path, web/.env, the Streamlit stand-in)
 
 from ais_fmd import settings  # noqa: E402
 from ais_fmd.config.categories import COMMITTEES, PURPOSES, committee_label, current_committee_id  # noqa: E402
-from ais_fmd.data.backend import get_backend  # noqa: E402
-from ais_fmd.data.fold import fold_transactions  # noqa: E402
 from ais_fmd.domain import events as events_domain  # noqa: E402
 from ais_fmd.domain.details import tidy  # noqa: E402
 from ais_fmd.domain.terms import attach_semester, ordered_semesters  # noqa: E402
@@ -55,7 +55,11 @@ def backend():
     request is refused before it gets here (identity.current), so importing this
     module must not touch the disk.
     """
-    found = get_backend()
+    # The same object the shared loaders read through (`repositories.backend`), so the site keeps one
+    # connection open to the database and not two.
+    from ais_fmd.data import repositories as repo
+
+    found = repo.backend()
     if SOURCE == "sample" and found.fetch_transactions().empty:
         from ais_fmd.data.seed import seed
 
@@ -79,11 +83,15 @@ def forget() -> None:
     Drop everything read from the database, so the next page reads it again: this
     module's snapshot and the shared loaders' cache (Home and Dues read through those).
     """
-    global _cache
+    global _cache, _ahead
     _cache = None
+    _ahead = None
     from ais_fmd.data import repositories as repo
 
     repo.invalidate()
+    import memo
+
+    memo.forget()
 
 
 COMMITTEE_NAMES = {c.id: c.name for c in COMMITTEES}
@@ -102,22 +110,89 @@ class Snapshot:
 _cache: Snapshot | None = None
 
 
-def snapshot(max_age: float = 120) -> Snapshot:
-    """Everything the page reads, cached for two minutes like the app's own cache."""
+def snapshot(max_age: float = 60) -> Snapshot:
+    """
+    Everything the Transactions pages read.
+
+    Built from the shared loaders, which keep each table for five minutes, so going
+    from Home to Transactions does not read the transactions a second time. The
+    snapshot itself (the tables with their semesters worked out) is kept for a minute.
+    """
     global _cache
     if _cache is None or time.time() - _cache.loaded > max_age:
-        db = backend()
-        terms = db.fetch_terms()
-        tagged = attach_semester(fold_transactions(db.fetch_transactions()), terms)
+        from ais_fmd.data import repositories as repo
+
+        backend()                                  # sample mode: seeds the file on first use
+        terms = repo.load_terms()
         _cache = Snapshot(
-            transactions=tagged,
+            transactions=attach_semester(repo.load_transactions(), terms),
             semesters=ordered_semesters(terms),
-            events=db.fetch_events(),
-            links=db.fetch_event_links(),
-            committees=db.fetch_committees(),
+            events=repo.load_events(),
+            links=repo.load_event_links(),
+            committees=repo.load_committees(),
             loaded=time.time(),
         )
     return _cache
+
+
+# --- Reading ahead -------------------------------------------------------------------------------
+#
+# A page asks for its tables one after another. On the hosted database each answer takes about a
+# fifth of a second (the transactions nearer one), so a page that needs eight waits two seconds when
+# nothing is remembered yet. Asked for together they take as long as the slowest one. So before a
+# page is drawn, the tables nearly every page reads are fetched at once into the shared loaders'
+# memory, and the page then finds them there.
+
+READ_AHEAD_EVERY = 301.0      # just past the five minutes the shared loaders keep a table
+_ahead: tuple[int, float] | None = None      # (the data version read ahead for, when it finished)
+_ahead_lock = threading.Lock()
+
+
+def _ahead_reads() -> list:
+    from ais_fmd.data import repositories as repo
+
+    # What Home, Events, Charges, Treasury, Alerts and the Transactions pages open with. A roster or a
+    # committee's flags depend on which term or committee is asked for, so those stay with their page.
+    return [repo.load_transactions, repo.load_terms, repo.load_committees, repo.load_budgets, repo.load_events,
+            repo.load_event_links, repo.load_statement_balances, repo.load_link_rejections, repo.load_uploaded_files,
+            repo.load_budget_buffers, repo.load_budget_requests]
+
+
+def _quietly(read) -> None:
+    try:
+        read()
+    except Exception:  # noqa: BLE001 - a table that is not there yet is the page's to report, not this one's
+        pass
+
+
+def read_ahead() -> bool:
+    """
+    Fetch the common tables together if they are not remembered. True when it read.
+
+    Only for the hosted database: the sample file answers in microseconds, and its
+    connection belongs to one thread. Runs again after a save (the loaders forget
+    everything then) and once the loaders' five minutes are up.
+    """
+    global _ahead
+    if SOURCE == "sample":
+        return False
+    from ais_fmd.data import repositories as repo
+
+    def fresh() -> bool:
+        return _ahead is not None and _ahead[0] == repo.data_version() and time.monotonic() - _ahead[1] < READ_AHEAD_EVERY
+
+    if fresh():
+        return False
+    with _ahead_lock:
+        if fresh():               # someone else read ahead while this request waited
+            return False
+        version = repo.data_version()
+        reads = _ahead_reads()
+        if reads:
+            with ThreadPoolExecutor(max_workers=len(reads)) as pool:
+                list(pool.map(_quietly, reads))
+        _ahead = (version, time.monotonic())
+    return True
 
 
 STATUSES = ("all", "needs", "done")

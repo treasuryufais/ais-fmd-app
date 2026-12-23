@@ -30,6 +30,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 
 import boot  # noqa: F401
 import identity as who
+import memo
 import tables
 import upload
 from ais_fmd import settings
@@ -403,7 +404,12 @@ def term_view(book: Book, asked: Asked) -> dict:
     rows.loc[~mine, ["Spent", "Purchases", "Inferred", "InferredPurchases"]] = 0
 
     # Minus the pairs somebody turned down on Charges, and charges filed there as needing no event.
-    suggestions = repo.open_suggestions(events_domain.suggest_links(book.money, book.events, book.links, book.committees))
+    # Scoring every charge against every event is the slow part of this page (a fifth of a second on the sample
+    # data, more on the real books), and its answer only changes when the data does, so it is kept (memo.py).
+    # Kept per scope: a VP's suggestions are worked out from their own committee's charges and nobody else's.
+    matched = memo.kept(("events.suggestions", scope.scoped, tuple(sorted(scope.lines))),
+                        lambda: events_domain.suggest_links(book.money, book.events, book.links, book.committees))
+    suggestions = repo.open_suggestions(matched)
     own_events = set(rows.loc[mine, "event_id"])
     term_suggestions = [s for s in suggestions if s.event_id in own_events]
     choices = [int(e) for e in rows.loc[mine].sort_values("day")["event_id"]]

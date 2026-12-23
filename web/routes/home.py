@@ -24,6 +24,7 @@ from fastapi.responses import RedirectResponse
 import charts as draw
 import data
 import identity as who
+import memo
 import nav
 import render
 import treasury as treasury_view
@@ -176,6 +177,11 @@ def _todo(identity: Identity, bundle, balances, semester: str) -> dict:
 # --- The top half: now and next ----------------------------------------------------------
 
 
+def _part_of_day() -> str:
+    hour = datetime.now(CAMPUS).hour
+    return "morning" if hour < 12 else "afternoon" if hour < 18 else "evening"
+
+
 def _overview(identity: Identity, bundle, semester: str, clock, prior: str | None, *, past: bool = False) -> dict:
     balances = repo.load_statement_balances()
     # The Treasurer and the President plan cash against the real budgets, hidden buffer included.
@@ -229,9 +235,8 @@ def _overview(identity: Identity, bundle, semester: str, clock, prior: str | Non
         compact = f"${abs(change) / 1000:,.1f}k" if abs(change) >= 1000 else f"${abs(change):,.0f}"
         dues_delta = f"{'-' if change < 0 else '+'}{compact} vs {prior}"
 
-    hour = datetime.now(CAMPUS).hour
     return {
-        "greeting": "morning" if hour < 12 else "afternoon" if hour < 18 else "evening",
+        "greeting": _part_of_day(),
         # The balance is the bank's only once a statement balance has been recorded (Import asks for it).
         # A finished term other than the current one shows its closing balance, and says which day that was.
         "bank": _metric(f"In the bank{as_of}" if runway.anchored else f"In the books{as_of}, not checked against the bank",
@@ -410,10 +415,13 @@ def home(request: Request, identity: Identity = Depends(who.current)):
             "empty": (f"{semester} has no start and end dates", "Set them on Treasury → Manage Terms."), "picker": picker,
         })
     prior = pace.equivalent_prior(bundle.terms, semester)
+    # The two halves are the same for everyone with this role and committee until the data changes (memo.py).
+    viewer = (identity.role, identity.committee_id)
     return render.page(request, "home.html", {
         "semester": semester, "clock": clock, "picker": picker, "head": _head(semester, clock),
-        "o": _overview(identity, bundle, semester, clock, prior, past=semester != current),
-        "d": _detail(bundle, semesters, semester),
+        "o": memo.kept(("home.overview", viewer, semester, _part_of_day()),
+                       lambda: _overview(identity, bundle, semester, clock, prior, past=semester != current)),
+        "d": memo.kept(("home.detail", semester), lambda: _detail(bundle, semesters, semester)),
         "plotly_src": draw.PLOTLY_SRC,
         "can_open_dues": "dues" in nav.keys_for(identity),
     })

@@ -86,6 +86,9 @@ typeface exchanged for this site's as each is built (`web/charts.py`, `SITE`).
 
 - A button scales to 0.97 while pressed (120ms), only where the device has not asked for less motion.
 - Nothing animates on scroll or on load.
+- Going from one page to the next, the old page gives way to the new one in 130ms, linear, with the bar holding
+  still (a cross-document view transition). Nothing is named to move by itself: a glass pane lifted out of the
+  page loses the blur behind it while it moves. Off where the device has asked for less motion.
 
 ## Components
 

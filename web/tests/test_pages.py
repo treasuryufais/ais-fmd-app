@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
@@ -97,6 +98,176 @@ def test_static_files_are_served_from_the_site_itself(client):
     assert "htmx" in client.get("/static/htmx.min.js").text
     page = client.get("/transactions").text
     assert "/static/htmx.min.js" in page and "cdn.jsdelivr.net" not in page
+
+
+# --- Speed: what makes moving between tabs quick ---------------------------------------------
+
+
+def test_a_stamped_static_file_is_kept_by_the_browser_and_restamped_when_it_changes(client, tmp_path, monkeypatch):
+    import render
+
+    address = render._static("fmd.css")
+    stamp = address.split("?v=")[1]
+    assert re.fullmatch(r"[0-9a-f]{10}", stamp), "a fingerprint of the file, not a time: every file on the host has the build's time"
+    answer = client.get(address)
+    assert answer.status_code == 200 and answer.headers["cache-control"] == "private, max-age=31536000, immutable"
+    # Asked for bare, it may change under the same address, so nothing says to keep it.
+    assert "cache-control" not in client.get("/static/fmd.css").headers
+    assert "cache-control" not in client.get("/static/nothing-here.css?v=1").headers
+    # The same file gives the same address; a changed file gives a new one.
+    (tmp_path / "static").mkdir()
+    (tmp_path / "static" / "a.css").write_text("a { color: red; }")
+    monkeypatch.setattr(render, "WEB", tmp_path)
+    first = render._static("a.css")
+    assert render._static("a.css") == first
+    (tmp_path / "static" / "a.css").write_text("a { color: blue; } /* longer */")
+    assert render._static("a.css") != first and render._static("missing.css") == "/static/missing.css?v=0"
+
+
+def test_a_tabs_page_is_fetched_ahead_only_for_plain_pages(visit):
+    page = visit("treasurer").get("/").text
+    rules = json.loads(re.search(r'<script type="speculationrules">(.*?)</script>', page, re.S).group(1))
+    assert rules == {"prefetch": [{"where": {"selector_matches": ".pills a, .morenav a, .profile a.menulink, .subtabs a"},
+                                   "eagerness": "conservative"}]}      # on press, never on hover: nothing shown is stale
+    # Every link those selectors reach is a page read with GET: the tabs, the menu's pages, the views under a title.
+    # What changes something in the bar (appearance, view as, sign out) is a form's button, never a link.
+    bar = page.split("</header>")[0]
+    reached = [href for href in re.findall(r'<a [^>]*href="([^"]+)"', bar) if href != "#main"]      # the skip link
+    assert reached and all(href.startswith("/") and "logout" not in href and "reseed" not in href for href in reached)
+
+
+def test_the_sign_in_page_fetches_nothing_ahead(gated):
+    page = gated.get("/login")
+    assert page.status_code == 200 and "speculationrules" not in page.text
+
+
+def test_a_page_fetched_ahead_leaves_the_message_for_the_page_that_is_opened(client):
+    import identity as who
+    import render
+
+    from .conftest import PEOPLE, session_cookie
+
+    said = '<p class="notice good flash" role="status">Saved 3 changes.</p>'
+    client.cookies.set("fmd_session", session_cookie({
+        who.SESSION_SAMPLE: who.to_session(PEOPLE["treasurer"], "sample"), render.FLASH: {"kind": "good", "text": "Saved 3 changes."},
+    }))
+    ahead = client.get("/dues", headers={"Sec-Purpose": "prefetch"})
+    assert ahead.status_code == 200 and said not in ahead.text
+    assert said in client.get("/transactions").text, "the message waited for a page someone opened"
+    assert said not in client.get("/transactions").text, "and is said once"
+
+
+def test_the_transactions_pages_read_the_tables_the_other_pages_already_read(visit, monkeypatch):
+    """Home and Transactions used to read the transactions once each. Now one read serves both."""
+    import data
+
+    data.forget()
+    reads = []
+    real = data.backend().fetch_transactions
+    monkeypatch.setattr(data.backend(), "fetch_transactions", lambda: reads.append(1) or real())
+    browser = visit("treasurer")
+    assert browser.get("/").status_code == 200 and browser.get("/transactions").status_code == 200
+    assert browser.get("/events/charges").status_code == 200 and browser.get("/transactions/review").status_code == 200
+    assert len(reads) == 1
+    data.forget()                                             # a save: everything is read again, once
+    assert browser.get("/transactions").status_code == 200 and browser.get("/").status_code == 200
+    assert len(reads) == 2
+
+
+def test_reading_ahead_fetches_the_common_tables_together_once(monkeypatch):
+    import threading
+    import time
+
+    import data
+
+    assert data.read_ahead() is False, "never on the sample file: it answers at once, and its connection is one thread's"
+    monkeypatch.setattr(data, "SOURCE", "staging")
+    data.forget()
+    together = threading.Barrier(3, timeout=5)
+    asked = []
+
+    def table(name, fail=False):
+        def read():
+            asked.append(name)
+            together.wait()                                   # all three must be in flight at once to get past this
+            if fail:
+                raise RuntimeError("no such table")
+        return read
+
+    monkeypatch.setattr(data, "_ahead_reads", lambda: [table("transactions"), table("terms"), table("flags", fail=True)])
+    started = time.monotonic()
+    assert data.read_ahead() is True and sorted(asked) == ["flags", "terms", "transactions"]
+    assert time.monotonic() - started < 4, "together, not one after another"
+    # Remembered: nothing is asked for again until a save or the loaders' five minutes.
+    monkeypatch.setattr(data, "_ahead_reads", lambda: pytest.fail("read ahead twice"))
+    assert data.read_ahead() is False
+    monkeypatch.setattr(data, "_ahead_reads", lambda: [])
+    data.forget()
+    assert data.read_ahead() is True                          # after a save
+    assert data.read_ahead() is False
+    monkeypatch.setattr(data, "_ahead", (data._ahead[0], data._ahead[1] - data.READ_AHEAD_EVERY - 1))
+    assert data.read_ahead() is True                          # after five minutes
+    data.forget()
+
+
+def test_home_keeps_what_it_worked_out_until_the_data_changes(visit, monkeypatch):
+    import data
+    import memo
+    from routes import home
+
+    monkeypatch.setattr(memo, "KEEP_SECONDS", 120.0)
+    drawn = []
+    real = home._overview
+    monkeypatch.setattr(home, "_overview", lambda *a, **k: drawn.append(a[0].role) or real(*a, **k))
+    treasurer = visit("treasurer")
+    first = treasurer.get("/").text
+    assert treasurer.get("/").text == first and len(drawn) == 1
+    # Another role is worked out for itself: the President's Home is not the Treasurer's.
+    visit("president").get("/")
+    assert len(drawn) == 2 and drawn[0] != drawn[1]
+    # Another semester too.
+    semesters = re.findall(r"<option[^>]*>([^<]+)</option>", first.split('name="semester"')[1].split("</select>")[0])
+    visit("treasurer").get("/", params={"semester": semesters[-1]})
+    assert len(drawn) == 3
+    # A save changes the data, so the next visit works it out again.
+    data.forget()
+    visit("treasurer").get("/")
+    assert len(drawn) == 4
+    # The greeting is not kept past the part of the day it was written in.
+    monkeypatch.setattr(home, "_part_of_day", lambda: "evening")
+    assert "Good evening" in visit("treasurer").get("/").text and len(drawn) == 5
+
+
+def test_my_committee_and_plan_keep_what_they_worked_out_one_committee_and_role_at_a_time(visit, monkeypatch):
+    import data
+    import eventplan
+    import memo
+    from routes import committee
+
+    from .conftest import OTHER_COMMITTEE, OWN_COMMITTEE
+
+    monkeypatch.setattr(memo, "KEEP_SECONDS", 120.0)
+    drawn = []
+    real = committee._body
+    monkeypatch.setattr(committee, "_body", lambda who_, bundle, cid, term: drawn.append((who_.role, cid)) or real(who_, bundle, cid, term))
+    own = visit("vp").get("/committee").text
+    assert visit("vp").get("/committee").text == own and len(drawn) == 1
+    visit("treasurer").get("/committee", params={"committee": OTHER_COMMITTEE})
+    assert len(drawn) == 2 and drawn[1][1] == OTHER_COMMITTEE
+    # The treasurer's page for the VP's committee is worked out for the treasurer, never taken from the VP's.
+    visit("treasurer").get("/committee", params={"committee": OWN_COMMITTEE})
+    assert len(drawn) == 3 and drawn[2] != drawn[0]
+    data.forget()                                             # a save
+    visit("vp").get("/committee")
+    assert len(drawn) == 4
+
+    built = []
+    real_profiles = eventplan.recommender.build_profiles
+    monkeypatch.setattr(eventplan.recommender, "build_profiles", lambda *a, **k: built.append(a[4]) or real_profiles(*a, **k))
+    plan = visit("vp").get("/events/plan").text
+    assert visit("vp").get("/events/plan").text == plan and built == [OWN_COMMITTEE]
+    visit("treasurer").get("/events/plan", params={"committee": OTHER_COMMITTEE})
+    assert built == [OWN_COMMITTEE, OTHER_COMMITTEE], "another committee's history is its own"
 
 
 def test_reseeding_the_sample_data_keeps_the_site_working(client):

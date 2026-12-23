@@ -8,11 +8,20 @@
   <meta name="theme-color" content="#07080D" media="(prefers-color-scheme: dark)">
   <title>{% block title %}{{ active.title if active else "" }}{% endblock %} · UF AIS Financial Management</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   {# Text is set in the device's own face; Inter is for a device that has neither San Francisco nor Segoe. #}
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0,0&display=block" rel="stylesheet">
   <link href="{{ static('fmd.css') }}" rel="stylesheet">
   <script src="{{ static('htmx.min.js') }}"></script>
+  {# A tab's page is asked for as the button goes down on it, not when it comes up: a head start of a tenth of a
+     second on every tab. Not on hover: a page fetched then could be shown after a save and be a save out of date.
+     Only the tabs and menu pages: each is a plain page that changes nothing. Browsers that do not know this skip it. #}
+  {% if me %}
+  <script type="speculationrules">
+  {"prefetch": [{"where": {"selector_matches": ".pills a, .morenav a, .profile a.menulink, .subtabs a"}, "eagerness": "conservative"}]}
+  </script>
+  {% endif %}
 </head>
 <body>
   <a class="skip" href="#main">Skip to main content</a>

@@ -1787,3 +1787,14 @@ dialog.planeditor { width: min(620px, 94vw); }
   summary { min-height: 32px; align-content: center; }       /* a finger needs more than a pointer */
   .card.waiting { padding: 12px 0; }       /* its three counts carry their own side padding */
 }
+
+/* ---- From one page to the next ---------------------------------------------------------
+   Going between tabs the page changes in place: the old one stays up until the new one is ready, then gives way in
+   an eighth of a second. Without this the window blanks between pages, which reads as slow however fast the page
+   came. The bar is the same on both, so it holds still through the change. Nothing is given a name of its own: a
+   pane lifted out to move by itself loses the blur behind it for as long as the change lasts. Browsers that do not
+   know the rule load pages as they always have. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 130ms; animation-timing-function: linear; }
+}

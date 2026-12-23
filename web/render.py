@@ -5,9 +5,11 @@ navigation, the hub tabs, and which data this is.
 
 from __future__ import annotations
 
+import hashlib
 import re
 
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import Request
@@ -52,12 +54,24 @@ def by_month(rows: list[dict]) -> list[tuple[str, list[dict]]]:
     return list(groups.items())
 
 
+@lru_cache(maxsize=None)
+def _digest(name: str, modified: float, size: int) -> str:
+    return hashlib.sha1((WEB / "static" / name).read_bytes()).hexdigest()[:10]  # noqa: S324 - a fingerprint, not a secret
+
+
 def _static(name: str) -> str:
-    """A static file's address, changing whenever the file does, so browsers refetch it."""
+    """
+    A static file's address, stamped with a fingerprint of what is in the file.
+
+    It changes when the file does and only then, so a browser may keep the file for
+    good (app.py says so on a stamped address) and still fetches the new one after a
+    deploy. A time would not do: every file on the host carries the build's time.
+    """
     try:
-        stamp = int((WEB / "static" / name).stat().st_mtime)
+        about = (WEB / "static" / name).stat()
+        stamp = _digest(name, about.st_mtime, about.st_size)
     except OSError:
-        stamp = 0
+        stamp = "0"
     return f"/static/{name}?v={stamp}"
 
 
@@ -74,9 +88,15 @@ def flash(request: Request, kind: str, text: str) -> None:
     request.session[FLASH] = {"kind": kind if kind in FLASH_KINDS else "good", "text": str(text)[:600]}
 
 
+def is_prefetch(request: Request) -> bool:
+    """The browser asking for a page before anyone clicked, because the pointer is on its link (base.html)."""
+    return "prefetch" in request.headers.get("Sec-Purpose", "").lower()
+
+
 def _taken_flash(request: Request) -> dict | None:
     # A part of a page swapped in by HTMX has nowhere to show it; leave it for the next whole page.
-    if "session" not in request.scope or request.headers.get("HX-Request") == "true":
+    # Nor does a page the browser fetched ahead of a click: it may never be opened.
+    if "session" not in request.scope or request.headers.get("HX-Request") == "true" or is_prefetch(request):
         return None
     said = request.session.pop(FLASH, None)
     return said if isinstance(said, dict) and said.get("text") else None

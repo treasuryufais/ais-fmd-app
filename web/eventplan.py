@@ -42,6 +42,7 @@ import pandas as pd
 
 import boot  # noqa: F401
 import identity as who
+import memo
 from ais_fmd.auth import Identity
 from ais_fmd.config import vp_committees
 from ais_fmd.config.categories import committee_name
@@ -518,7 +519,11 @@ def open_book(identity: Identity, asked: Asked, session: dict | None = None, tod
     if money is not None and not money.empty:
         money = money[pd.to_numeric(money["budget_category"], errors="coerce").isin(line_ids)]
     mine = all_events[all_events["committee_id"].isin(line_ids)] if not all_events.empty else all_events
-    book.profiles = recommender.build_profiles(mine, links, money, bundle.terms, committee_id, today=today)
+    # What this committee has held before, and what each kind cost: read from the whole history each time, and the
+    # same until the data changes, so it is kept (memo.py), one committee at a time. This page is drawn again on
+    # every Add, Edit and Skip, so the saving is felt on each of them.
+    book.profiles = memo.kept(("plan.profiles", committee_id, today),
+                              lambda: recommender.build_profiles(mine, links, money, bundle.terms, committee_id, today=today))
     if not all_events.empty:
         days = pd.to_datetime(all_events["event_date"], errors="coerce").dt.date
         inside = days.map(lambda d: d is not None and not pd.isna(d) and book.window[0] <= d <= book.window[1])
@@ -527,6 +532,9 @@ def open_book(identity: Identity, asked: Asked, session: dict | None = None, tod
 
     def position(name: str) -> tuple[float, float]:
         """The committee's budget for a semester and what it has already spent of it."""
+        return memo.kept(("plan.position", committee_id, name), lambda: worked_out(name))
+
+    def worked_out(name: str) -> tuple[float, float]:
         try:
             summary = budget_domain.budget_vs_actual(bundle.transactions, bundle.budgets, bundle.terms, name)
             found = vp_metrics.rollup(summary, line_names)

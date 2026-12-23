@@ -1029,6 +1029,70 @@ reading); a member's pages by eye (the sample site has no member to switch to; t
 on a device with no system face. Left as it is: tables have header cells but no caption, so a screen
 reader names a table by the heading above it.
 
+### Speed: moving between tabs (2026-12-23)
+
+Mason, after a night on the hosted site: "will the loading speed between the tabs get faster? it's loading
+kinda slow." Measured first, on the hosted site with FMD Staging behind it, from his Chrome, each page asked
+for twice and the second time kept (so the database's answers were already remembered):
+
+| Page | Before, warm |
+|---|---|
+| Home | 852 ms |
+| Events (calendar) | 1,035 ms |
+| Events > Charges | 972 ms |
+| Transactions (all) | 413 ms (551 kB of page) |
+| Events > Plan | 313 ms |
+| My Committee | 266 ms |
+| Dues | 259 ms |
+| Treasury | 217 ms |
+| Planner | 202 ms |
+| Assistant, Alerts, Settings | 56 to 92 ms (what a page costs when it works nothing out) |
+
+On top of that every page asked the server again for the stylesheet and each script (56 to 330 ms apiece),
+and a page opened with nothing remembered read its tables one after another: eleven reads, 1.7 seconds.
+
+Four causes, and what was done about each:
+
+1. **Static files were asked for on every page.** They are served by the site itself, and nothing told the
+   browser it could keep them. A file's address now carries a fingerprint of what is in the file
+   (`render._static`; it was the file's time, which on the host is the build's time for every file), and a file
+   asked for by that address is answered `Cache-Control: private, max-age=31536000, immutable` (`app._Stamped`).
+   `private` because the session middleware re-sends a signed-in person's cookie on every answer. In Chrome the
+   second page now takes both files from its own cache in 0 ms.
+2. **The tables were read one after another, and the transactions twice.** The Transactions pages had their own
+   copy of five tables (`data.snapshot`), read apart from the shared loaders every other page uses. The snapshot
+   is now built from those loaders, and `data.backend()` is the loaders' own connection. Then `data.read_ahead`,
+   called once someone is known to be signed in (`identity.current`), fetches the eleven tables most pages open
+   with together, in threads, into the loaders' memory, before the page asks for them one by one. On FMD Staging:
+   1,723 ms one after another, 879 ms together (the transactions are 576 ms of it by themselves: four pages of a
+   thousand rows). It runs again after a save and when the loaders' five minutes are up. Never on the sample
+   file, whose connection belongs to one thread.
+3. **Pages worked the same answers out on every visit.** Home draws ten charts and runs every alert; the
+   calendar scores every charge against every event; Charges builds the month; Plan reads a committee's whole
+   history; My Committee draws its charts. `memo.kept` keeps such an answer while the data is the same (the
+   shared version counter), the day is the same, and for two minutes at most. Each is kept per role and
+   committee, so a VP is never shown what was worked out for someone else, and there is a test of that for each.
+   On the sample site, warm: Home 350 ms to 10, the calendar 200 to 24, Charges 222 to 7, Plan 65 to 19,
+   My Committee 38 to 6. Tests switch the keeping off (`conftest`) except the ones that test it.
+4. **The window blanked between pages.** A cross-document view transition (`@view-transition`, in `fmd.css`)
+   keeps the old page up until the new one is ready and changes over in 130 ms; not for someone who has asked
+   for less motion, and browsers that do not know the rule are unchanged. Seen to run in Chrome.
+
+Also: a tab's page is asked for as the button goes down on it (speculation rules, `conservative`), a tenth of a
+second before the click lands. Not on hover: a page fetched on hover could be shown after a save and be one
+save out of date. A page fetched ahead does not use up the one-time message (`render.is_prefetch`).
+
+Not done, and why:
+- `suggest_links` and `charge_links.build` are slow in themselves (shared code, so the Streamlit app pays too).
+  Making them faster is a change to `ais_fmd/domain`, which goes to `staging` in its own PR.
+- The first page after the host has let the site go to sleep still waits for Python to start, and for the
+  transactions (four requests one after another, in the shared backend).
+- All transactions is half a megabyte of page for a full term, most of it the two menus on every row.
+- Not measured on the host yet: these numbers are from the code before this change. The same measurement after
+  it deploys is the check that is left.
+- What is remembered is remembered per running copy of the site. The host usually runs one; if it ran two, a
+  save made on one would reach the other within five minutes (as it already did before this change).
+
 ### Planner: what differs from the Streamlit page
 
 - The whole scenario is in the address (`/planner?base=Fall+2026&rate=40&members=150&c5=150`), so it can be
