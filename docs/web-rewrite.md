@@ -219,6 +219,11 @@ PR if Mason wants it:
   a request for a semester with no term yet is counted in a note; and the treasurer's Home lists
   unanswered requests first under Needs you (answered means that committee has a budget for that term).
   The Streamlit app is unchanged, and a VP's category plan is still seen by the VP alone.
+  **Taken out 2026-12-23, on Mason's word:** VPs do not ask for a budget. The treasurer sets it, they stay
+  within it, and the treasurer monitors. The form on My Plan, its address (`POST /committee/plan/request`), the
+  "Ask for your budget" step on My Committee, and the lists on Treasury > Budgets and Home are gone. The
+  `budget_requests` table stays (it was empty on live); nothing on the new site reads or writes it. What this
+  document says about requests elsewhere is the record of how they worked until then.
 - **Events > Calendar stops with an error when no stored event belongs to a term** (`ais_fmd/views/Events.py`,
   `current = ... semesters[-1]`, an `IndexError` on an empty list). It happens when the only events synced are
   dated outside every term the site knows: a calendar export from before the first term, or a workbook

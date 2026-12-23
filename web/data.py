@@ -211,7 +211,7 @@ def _ahead_reads() -> list:
     # committee's flags depend on which term or committee is asked for, so those stay with their page.
     return [repo.load_transactions, repo.load_terms, repo.load_committees, repo.load_budgets, repo.load_events,
             repo.load_event_links, repo.load_statement_balances, repo.load_link_rejections, repo.load_uploaded_files,
-            repo.load_budget_buffers, repo.load_budget_requests]
+            repo.load_budget_buffers]
 
 
 def _quietly(read) -> None:

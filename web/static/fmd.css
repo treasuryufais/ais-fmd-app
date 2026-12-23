@@ -1033,11 +1033,6 @@ table.people td.act .btn + form { margin-left: 6px; }
 
 /* Treasury */
 .budgets { margin-top: 16px; }
-/* What the VPs asked for, above the boxes that answer it. */
-.asked { margin-top: 16px; }
-.asked > .caption { margin: 0 0 14px; }
-.asked td small { display: block; }
-.asked-none { margin: 16px 0 0; }
 .budgets > .caption { margin: 0 0 14px; }
 .bufferrow { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); gap: 8px 20px; align-items: start; margin: 0 0 20px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
 .bufferrow .caption { margin: 0; max-width: 72ch; }
@@ -1146,7 +1141,6 @@ table.plansheet td.act, table.fillsheet td.act { text-align: center; width: 1%; 
 .scalerow { display: flex; align-items: center; gap: 14px; }
 .scalerow input[type=range] { flex: 1; accent-color: var(--action); }
 .scalerow output { min-width: 3.2em; font-weight: 600; font-variant-numeric: tabular-nums; }
-.planrequest { margin-top: 26px; }
 @media (max-width: 640px) {
   table.plansheet td.num .control { max-width: none; }
   table.plansheet td:first-child { min-width: 0; }

@@ -80,9 +80,6 @@ def budgets(terms: pd.DataFrame, term: str, typed: dict[int, str] | None = None)
     spent_total = sum(_money(spent.get(committee_name(c))) for c in BUDGETED_COMMITTEE_IDS)
     change = saved_total - previous_total
 
-    asked = requests(terms, term, current, held)
-    asked_for = {row["id"]: row["asked"] for row in asked["rows"]}
-
     rows = []
     for cid in BUDGETED_COMMITTEE_IDS:
         last = previous.get(cid)
@@ -90,8 +87,6 @@ def budgets(terms: pd.DataFrame, term: str, typed: dict[int, str] | None = None)
         note += f"Spent ${_money(spent.get(committee_name(cid))):,.0f}"
         if last is not None:
             note += f" · last term ${_money(last) + before.get(cid, 0.0):,.0f}"
-        if cid in asked_for:
-            note += f" · asked for {asked_for[cid]}"
         rows.append({
             "id": cid, "name": committee_name(cid), "note": note,
             "value": typed[cid] if typed and cid in typed else f"{_money(current.get(cid)) + held.get(cid, 0.0):.2f}",
@@ -107,7 +102,6 @@ def budgets(terms: pd.DataFrame, term: str, typed: dict[int, str] | None = None)
             {"label": "Spent so far", "value": f"${spent_total:,.2f}"},
         ],
         "rows": rows,
-        "asked": asked,
         "buffer": {
             "available": kept["available"], "on": bool(held_total),
             "value": typed["buffer"] if typed and "buffer" in typed else f"{kept['percent']:g}",
@@ -184,80 +178,6 @@ def split(real: dict[int, float], percent: Decimal) -> tuple[dict[int, float], d
         back = (whole * percent / 100).quantize(CENT, rounding=ROUND_HALF_UP)
         shown[cid], held[cid] = float(whole - back), float(back)
     return shown, held
-
-
-def _requests() -> pd.DataFrame | None:
-    """Every committee's budget request, or None where the table is not there to read."""
-    try:
-        return repo.load_budget_requests(None, None)
-    except Exception:  # noqa: BLE001 - context for budgeting, as `spent` is: it never blocks the page
-        return None
-
-
-def _sent(value: object) -> str:
-    when = pd.to_datetime(value, errors="coerce")
-    return "" if pd.isna(when) else when.strftime("%b %d, %Y")
-
-
-def requests(terms: pd.DataFrame, term: str, current: dict | None = None, held: dict | None = None) -> dict:
-    """
-    What each committee's VP asked for (My Plan > Next semester > Budget request).
-
-    A request is kept under its semester's name, so it shows on the term with that name. One for a
-    semester that has no term yet cannot be budgeted here until the term is added; those are counted,
-    so they are not lost sight of.
-    """
-    found = _requests()
-    empty = {"rows": [], "total": "", "unplaced": [], "readable": found is not None}
-    if found is None or found.empty:
-        return empty
-    semester = dict(zip(terms["TermID"], terms["Semester"])).get(term, "")
-    named = set(terms["Semester"])
-    found = found[found["committee_id"].isin(BUDGETED_COMMITTEE_IDS)]
-    here = found[found["semester"] == semester].sort_values("committee_id")
-    current = current or {}
-    rows = []
-    for record in here.to_dict("records"):
-        cid, amount, now = int(record["committee_id"]), _money(record["amount"]), _money(current.get(int(record["committee_id"])))
-        gap = amount - now
-        rows.append({
-            "id": cid, "name": committee_name(cid), "asked": f"${amount:,.2f}", "now": f"${now:,.2f}", "set": now > 0,
-            "gap": "" if not now else "the same" if abs(gap) < 0.005 else f"${abs(gap):,.2f} {'less' if gap > 0 else 'more'} than asked",
-            "real": f"${now + (held or {}).get(cid, 0.0):,.2f}" if (held or {}).get(cid) else "",
-            "reason": str(record["reason"]), "by": str(record["requested_by"]), "when": _sent(record.get("requested_at")),
-        })
-    elsewhere = found[~found["semester"].isin(named)]
-    unplaced = [
-        {"semester": name, "count": len(group), "names": ", ".join(committee_name(int(c)) for c in sorted(group["committee_id"]))}
-        for name, group in elsewhere.groupby("semester")
-    ]
-    return {"rows": rows, "total": f"${sum(_money(r['amount']) for r in here.to_dict('records')):,.2f}",
-            "unplaced": unplaced, "readable": True}
-
-
-def waiting(terms: pd.DataFrame) -> list[dict]:
-    """
-    Requests nobody has answered: the committee has no budget for that semester yet. For Home.
-
-    Setting the committee's budget for the term, to any amount, is the answer, and takes it off the list.
-    """
-    found = _requests()
-    if found is None or found.empty or terms.empty:
-        return []
-    stored = repo.load_budgets()
-    term_of = dict(zip(terms["Semester"], terms["TermID"]))
-    has_budget = set() if stored.empty else {
-        (tid, int(cid)) for tid, cid, amount in zip(stored["termid"], stored["committeeid"], stored["budget_amount"]) if _money(amount) > 0
-    }
-    found = found[found["committee_id"].isin(BUDGETED_COMMITTEE_IDS)]
-    out = []
-    for name, group in found.groupby("semester"):
-        tid = term_of.get(name)
-        open_ = [int(c) for c in group["committee_id"] if tid is None or (tid, int(c)) not in has_budget]
-        if open_:
-            out.append({"semester": name, "term": tid, "count": len(open_),
-                        "names": ", ".join(committee_name(c) for c in sorted(open_))})
-    return out
 
 
 def unbudgeted(terms: pd.DataFrame, semester: str) -> dict | None:

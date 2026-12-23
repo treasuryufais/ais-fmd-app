@@ -172,9 +172,8 @@ def term_over(terms: pd.DataFrame, semester: str | None) -> bool:
 
 def ahead(identity: Identity, bundle, committee_id: int, semester: str) -> dict | None:
     """
-    For a VP looking at a term that is over: the next semester's two jobs, and how far each has got.
+    For a VP looking at a term that is over: the next semester's events to plan (Events > Plan), and how far that has got.
 
-    1. Plan its events (Events > Plan). 2. Ask for its budget (My Plan > Next semester).
     Only for the VP's own committee on the latest term with charges in it: an older term has nothing next.
     """
     if not identity.committee_scoped or identity.committee_id != committee_id:
@@ -199,18 +198,6 @@ def ahead(identity: Identity, bundle, committee_id: int, semester: str) -> dict 
             "href": f"{to_plan}?{urlencode({'semester': coming})}", "action": "Open Plan",
         })
 
-    to_ask = nav.way_to(identity, "my-plan")
-    requests = _or_none(repo.load_budget_requests, own, coming)
-    if to_ask == "/committee/plan" and requests is not None:
-        sent = None if requests.empty else requests.iloc[0]
-        when = None if sent is None else pd.to_datetime(sent["requested_at"], errors="coerce")
-        steps.append({
-            "title": "Ask for your budget", "done": sent is not None,
-            "state": ("Not sent yet. Say what you need and why, and it goes to the treasurer." if sent is None else
-                      f"Sent {'' if pd.isna(when) else when.strftime('%b %d') + ' '}for {format_currency(float(sent['amount']))}. "
-                      "You can change it until the treasurer sets the budget."),
-            "href": "/committee/plan?view=next#request", "action": "Open My Plan",
-        })
     if not steps:
         return None
     window = date_range_for_semester(bundle.terms, semester)

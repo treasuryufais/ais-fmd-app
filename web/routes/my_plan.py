@@ -4,7 +4,6 @@ My Plan (`ais_fmd/views/MyPlan.py`): a VP's basic budget for their own committee
   GET  /committee/plan            ?view=this|next  &scale=50..200  &basis=<a past semester>
   POST /committee/plan/lines      save the category plan (this semester's or next's)
   POST /committee/plan/fill       fill planned amounts in from what a past semester spent
-  POST /committee/plan/request    send or update next semester's budget request
 
 A VP's page, and only a VP's. The committee is the signed-in person's own
 (`identity.committee_id`) and is never read from the address or a form: a
@@ -12,8 +11,8 @@ A VP's page, and only a VP's. The committee is the signed-in person's own
 goes to is never typed either. A form says "this" or "next", and the server works
 out which semester that is.
 
-What is written is the VP's own estimate and a message to the treasurer. Nothing
-here books, moves or reserves money. Every save goes through the shared
+What is written is the VP's own estimate. Nothing here books, moves or reserves
+money, and nothing here asks for any: the treasurer sets every budget. Every save goes through the shared
 repository, which is handed the VP's own committee as the only one allowed and
 refuses any other whatever the route passed it.
 """
@@ -462,21 +461,6 @@ def _next(identity: Identity, s: Setting, scale: int, basis: str, failed: dict) 
     sheet = plan.budget_sheet(saved, reference).rename(columns={"Spent": compare})
     planned_next = float(sheet["Planned"].sum()) if not sheet.empty else 0.0
 
-    requests = _or_none(repo.load_budget_requests, s.own, s.upcoming)
-    request_box = None
-    if requests is not None:
-        sent = None if requests.empty else requests.iloc[0]
-        when = None if sent is None else pd.to_datetime(sent["requested_at"], errors="coerce")
-        typed = failed if failed.get("form") == "request" else {}
-        request_box = {
-            "sent": None if sent is None else (
-                f"Sent {'' if pd.isna(when) else when.strftime('%b %d, %Y') + ' '}"
-                f"for {format_currency(float(sent['amount']))}: {sent['reason']}"),
-            "amount": typed.get("amount", f"{float(sent['amount']) if sent is not None else plan.default_request(planned_next, estimate):.2f}"),
-            "reason": typed.get("reason", "" if sent is None else str(sent["reason"])),
-            "label": "Update request" if sent is not None else "Send to the treasurer",
-            "most": plan.MAX_REASON_LENGTH, "least": plan.MIN_REASON_LENGTH,
-        }
     return out | {
         "events": _events(identity, s, s.upcoming, _or_none(repo.load_planned_events, s.own, s.upcoming), estimate or None),
         "so_far": f"Planned so far: {format_currency(planned_next)}." if planned_next else None,
@@ -484,7 +468,6 @@ def _next(identity: Identity, s: Setting, scale: int, basis: str, failed: dict) 
         "charts": _charts(sheet, compare, compare),
         "fill": _fill(s, "next", scale, failed.get("basis") or basis, failed.get("ticked") if failed.get("form") == "fill" else None),
         "fill_open": bool(basis) or failed.get("form") == "fill",
-        "request": request_box, "requests_stored": requests is not None,
     }
 
 
@@ -621,30 +604,3 @@ def fill_from_history(request: Request, form: FormData = Depends(_form(len(PURPO
             else str(picked["Purpose"].iloc[0]) if len(picked) == 1 else f"{len(picked)} categories")
     return _store(request, identity, committee, s, view=view, scale=scale, semester=semester, lines=lines, failed=failed,
                   message=f"Filled in {what} from {past}. Change any you like.")
-
-
-@router.post(ROUTE + "/request")
-def send_request(request: Request, form: FormData = Depends(_form(6)), committee: int | None = Query(None),
-                 identity: Identity = Depends(_gate)):
-    scale = _scale(_said(form, "scale"))
-    s, semester = _ready(identity, committee, "next")
-    typed = {"form": "request", "amount": _said(form, "amount"), "reason": _said(form, "reason")}
-
-    def refused(why: str, status: int = 422):
-        return _page(request, identity, committee, view="next", scale=scale, code=status, failed=typed | {"problems": [why]})
-
-    if _or_none(repo.load_budget_requests, s.own, semester) is None:
-        return refused("Budget requests can't be sent from this site yet.", 409)
-    amount = _money(typed["amount"])
-    if typed["amount"] and amount is None:
-        return refused("Enter the amount as a number, such as 2500 or 2500.00.")
-    value, text, problem = plan.clean_request(amount, typed["reason"])
-    if problem:
-        return refused(problem)
-    result = repo.save_budget_request(_target(identity), semester, value, text, s.own, identity.email)
-    if result.error:
-        own = result.error == repo.READ_ONLY_MESSAGE or "your own committee" in result.error
-        return refused(result.error, 403 if own else 502)
-    data.forget()
-    render.flash(request, "good", f"Budget request for {semester} sent to the treasurer.")
-    return RedirectResponse(_address("next", scale, anchor="request"), status_code=303)
