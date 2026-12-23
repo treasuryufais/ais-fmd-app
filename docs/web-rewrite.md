@@ -128,7 +128,7 @@ Everything in `CLAUDE.md` applies. In particular:
 | 0. Foundation | Done 2026-12-21, except the Vercel preview, which waits for Mason's account (`web/DEPLOY.md`) |
 | 1. Read-only pages | Done 2026-12-21: Home, Dues, the Transactions list, My Committee, Alerts & Data Quality, Reconciliation (reading), the Audit Log and Help (the runbook). Every part of those pages that writes is phase 2 |
 | 2. Pages that write | Started 2026-12-21. Done: recording a statement period (Reconciliation), which set the pattern below; saving on the Transactions list; all of Needs attention (booking rows that have no committee; the treasurer's verdict on a VP's flag; the AI check's run and its flags); Import & review (a statement from the file to the books); Roster (the membership list, who has not paid, confirming a near-miss name). The Dues page itself writes nothing: its price dates are set on Treasury and move with it; Officer Access (who signs in with Google, and as what); all of Treasury (Budgets, Terms, Export); a VP's My Transactions (their committee's ledger, its download, and flagging a charge as not theirs); a VP's My Plan (the category plan for this semester and next, filling it in from past spending, and the budget request); Planner (the scenario calculator, which writes nothing). **Every page in phases 1 and 2 is moved.** Left in phase 2: nothing. Next: phase 3, the Events hub |
-| 3. Events hub | Started 2026-12-22. Done: Calendar (the month and list views, an event's panel, linking purchases to events, syncing a schedule file) Charges (the month's charge map, a charge's panel, confirm, link and move, "Not this event", unlink, undo) and Plan (a committee's next semester suggested from its past ones: the month, the plan, the editor, add, skip, move, undo, the budget share, the game schedule). **Every page in phase 3 is moved.** |
+| 3. Events hub | Started 2026-12-22. Done: Calendar (the month and list views, an event's panel, linking purchases to events, syncing a schedule file) Charges (the month's charge map, the review that asks one question per charge, confirm, link and move, "Not this event", "No event needed", an event's possible charges, unlink, undo) and Plan (a committee's next semester suggested from its past ones: the month, the plan, the editor, add, skip, move, undo, the budget share, the game schedule). **Every page in phase 3 is moved.** |
 | 4. Assistant | Done 2026-12-22: the question box, the examples for each role, answers with the tool that gave them and the page to check them on, their tables and charts, the conversation, and the explainer. **Every page of the Streamlit app now has its own page here**; `routes/pending.py` serves nothing. Next: phase 5, the parity check |
 | 5. Parity check | Done 2026-12-22 on the sample data; what was compared, and how, is under "The parity check" below the parity table. Two things changed on the new site because of it (the Transactions list's opening term; sorting on a phone). Still open, and not something a sweep on sample data can close: a real Member in the browser, FMD Staging, and Mason's own look at each page |
 | 6. Richer planner | Done 2026-12-22: Events > Plan shows a month, the whole semester or one week (`span=` in the address); a drag crosses months in the semester view, and from a month onto the neighbouring month's days shown beside it; the page says the plan is the committee's one saved plan and who last changed it. See "Events > Plan: the semester and the week" |
@@ -331,12 +331,13 @@ rates a sure match. The tests use a weaker example now; the site was not at faul
 |---|---|
 | #67 Visual cleanup | Streamlit styling only. Nothing to bring: the new site has its own look (Glass) |
 | #69 Charges matched by the real purchase date; #70 and #73 tighter matching rules | Shared code (`ais_fmd/domain`), so the new site has them from the merge |
-| #70 "Not this event" and "No event needed" are remembered | Transactions' event ticks and the Events calendar's "Purchases that may belong to an event" now leave those out too (`repo.open_suggestions`). The Charges page's own review flow is the next PR |
+| #70 "Not this event" and "No event needed" are remembered | Transactions' event ticks and the Events calendar's "Purchases that may belong to an event" now leave those out too (`repo.open_suggestions`). |
+| #70 The Charges review: one question per charge, "Not this event" in one click, "No event needed", an event's possible charges | Moved, in the Glass look. See "Events > Charges: what differs from the Streamlit page" |
 | #73 Home tied to the bank | Home's first figure reads "In the bank" only when a statement balance ties it, else "In the books, not checked against the bank". What sponsors still owe is added to the projection. Once the term is over no more spending is assumed, and the second figure is "{term} final" or "Once sponsors pay" |
 | #73 Import asks "What did the bank say you had?" | The same card after a save and on a file with nothing new, `POST /transactions/import/balance`. The file's account, days and total come from the signed statement or the server's note of the save, never the form. It records the period as Reconciliation does and says whether the books agree |
 | #73 Split charges are skipped on import | Shared code (`ais_fmd/domain/dedupe.py`), so it applies here as it is |
 | #73 "Sponsorship expected in a term" | Treasury > Terms uses the same words. The button says "Save expected amount" where Streamlit says "Save", because this page has four forms |
-| #73 "See the app as" a VP or the President | Its own PR after Charges |
+| #73 "See the app as" a VP or the President | Its own PR, after Charges |
 | #71 Storage for the hidden buffer | Already here: the new site's buffer was built on it |
 
 PR #74 (instant saves, one semester picker, a simpler Plan page) was still open into `staging` when this was
@@ -670,9 +671,36 @@ What it does for each role, on both sites:
 | | Sees | May change |
 |---|---|---|
 | Member | Not this view (Plan and Charges are for officers and up) | Nothing |
-| VP | Their own committee's charges; every event, with money only on their own committee's | Confirm a guessed link on their own charge; link a charge nobody has confirmed to their own committee's event; "Not this event" on a guessed or confirmed link, which removes it and sends the charge to the treasurer with a reason. Never moves or unlinks a confirmed link |
+| VP | Their own committee's charges; every event, with money only on their own committee's | Confirm a guessed link on their own charge; link a charge nobody has confirmed to their own committee's event; turn a suggestion down in one click; file an unconfirmed charge as needing no event, and put it back; tick an event's possible charges. "Not this event" on a guessed or confirmed link removes it and sends the charge to the treasurer with a reason. Never moves, files or unlinks a confirmed link |
 | President | Every committee's charges and events ("View only") | Nothing |
-| Treasurer, Admin | Every committee's charges and events, and the by-committee table | Confirm, link, move and unlink anything. "Not this event" is not theirs: it is how a VP asks them |
+| Treasurer, Admin | Every committee's charges and events, and the by-committee table | Confirm, link, move and unlink anything; turn a guess or a suggestion down in one click; file and put back. "Not this event" with a reason is not theirs: it is how a VP asks them |
+
+The review is the Streamlit page's (staging #70), built from the same shared code (`ais_fmd/domain/charge_links.py`):
+the card that says how many charges are left, "Start reviewing", the panel that asks "Which event was this for?"
+with the best match, the next-likeliest events, "No event needed" and "Another event", and an event's panel
+"What did this event cost?". What differs:
+
+- One answer in the panel brings up the next charge, with what was just done said once above it and "Go
+  back". Streamlit keeps that in the browser session; here the next charge is at its own address and the line
+  is in the signed session cookie, shown once. With none left the panel says "All done" (`&done=1`).
+- The same answer given on the map (a box's ✓, a drag) stays on the map: forms in the panel carry
+  `from=panel`, and only those move on.
+- "Not this event" is `POST /events/charges/reject` for a suggestion (anyone who may answer) and for a
+  guessed link (treasurer and admin). A VP's no to a stored link still goes to the treasurer with a reason
+  (`/dispute`); the route refuses a VP who sends the one-click form for one.
+- "No event needed" is `POST /events/charges/file`: one of the four kinds as radio buttons, an optional note
+  (required for Other). A bad one comes back with what was typed. It stores only the label and the note,
+  through `repo.reject_event_match(..., NO_EVENT, ...)`; "Put back in review" is `/unfile`, and "Undo last
+  change" covers a filing too.
+- "Something else?" is two folds, "No event needed" and "Another event", where Streamlit has a row of pills.
+  The first is open when the charge matched nothing.
+- An event's card opens that event's panel (`&event=12`) where it used to go to the Calendar; the panel has
+  the Calendar link. `POST /events/charges/event` takes only charges the panel offers that person for that
+  event, worked out again on the server: a guess stored for the event is confirmed, any other is linked. A
+  VP sees another committee's event with no charges and cannot send one.
+- "Confirm N likely" asks inside the review card (`&bulk=1#review`). The filter's middle choice reads "Done"
+  (confirmed or filed); its address keeps `show=confirmed`.
+- The line key lists only the kinds of line on screen.
 
 - Everything chosen is in the address: the month, the committee, Needs review / Confirmed / All, the open
   charge, and the step it is on (`/events/charges?month=2026-10&show=all&charge=949&step=unlink`). A VP naming
@@ -683,14 +711,10 @@ What it does for each role, on both sites:
 - The lines, the hover highlight and dragging need JavaScript. Without it the month is shown as the list a
   phone gets (each event with its charges under it), and every charge and button still works, since they are
   links and forms. Whatever a drag does, the panel's list of events does too, from the keyboard.
-- An event's card is a link to that event on the Calendar. Streamlit uses a click on a card to pick that event
-  for the charge that is open; here the open charge's panel holds the list, and a card picks an event only
-  when scripts are off.
 - The by-committee table is a real table with a Total row; a committee's name is a link that narrows the map
   to it (Streamlit selects a row). Its dollars are rounded like the strip above it ($127); Streamlit's grid
   cuts the cents off ($126 for $126.89).
-- The bulk confirm asks at its own address (`&bulk=1`), then "Yes, confirm them" sends the charges the
-  question listed. The server takes several at once only when every one is a strong or probable match in that
+- The bulk confirm asks first, then "Yes, confirm them" sends the charges the question listed. The server takes several at once only when every one is a strong or probable match in that
   person's month; a weak guess is confirmed one at a time.
 - Before anything is written the request is checked against the month as that person sees it, built again
   from the stored rows: a charge that is not in it, an event the page did not offer for that charge, a link in

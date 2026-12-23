@@ -76,8 +76,19 @@ Three views.
 belong to an event": the site's guesses at which charge paid for which event. Tick **Link** on the
 ones that are right. To undo or move a link later, ask the treasurer.
 
-**Charges.** The same job, a month at a time: charges on the left, events on the right. Open a charge
-to see why it was matched, then **Confirm** it or say **Not this event**.
+**Charges.** The same job, a month at a time: charges on the left, events on the right. The card at
+the top says how many are left. Press **Start reviewing** and answer one question per charge, "Which
+event was this for?":
+
+- **Yes, confirm** if the event shown is right, or pick one of the other likely events.
+- **Not this event** if it is wrong. The site will not offer that event for that charge again. If the
+  link was already stored, it asks you for a reason and sends the charge to the treasurer.
+- **No event needed** for general spending, an impromptu social or a payback. Add a note if it helps.
+  The charge stays in its category; only the label and note are saved.
+- **Skip** to come back to it later.
+
+Each answer brings up the next charge. Click an event instead to see what it has cost so far and tick
+the open charges that belong to it.
 
 **Plan.** This is where you plan next semester's events.
 
@@ -180,7 +191,8 @@ can check it.
 - **Home** is the summary: bank balance, where it is heading, dues, which committees are near their
   budget, and what needs you. Once a term is over, Home stops assuming more spending: the second
   figure is the balance plus whatever sponsors still owe.
-- **Events > Charges.** Confirm the links between charges and events, for any committee.
+- **Events > Charges.** Confirm the links between charges and events, for any committee. You can turn
+  a guessed link down in one click, where a VP has to give you a reason.
 - **Events > Plan.** Pick a committee to see, and change, the same plan its VP is working on.
 - **My Committee.** Pick any committee to see exactly what its VP sees.
 - **Planner.** A calculator for next term: change dues, members or spending and see the result. It
