@@ -3,7 +3,7 @@
 {% block title %}My Committee{% endblock %}
 {% block heading %}
 <h1>My Committee</h1>
-<p class="lede">Your budget, where the money went, and how this term compares — for your committee only.</p>
+<p class="lede">Your committee's budget and where the money went.</p>
 {% endblock %}
 {% block body %}
 {% if empty %}
@@ -105,6 +105,22 @@
   </section>
 </div>
 
+{% if b.all_kinds %}
+<details class="payfold after-cards">
+  <summary>All {{ b.all_kinds | length }} kinds of spending</summary>
+  <div class="grid plain">
+    <table>
+      <thead><tr><th scope="col">Kind</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Charges</th><th scope="col" class="num">Share</th></tr></thead>
+      <tbody>
+        {% for row in b.all_kinds %}
+        <tr><th scope="row" data-label="Kind">{{ row.kind }}</th><td class="num" data-label="Amount">{{ row.amount | dollar }}</td><td class="num" data-label="Charges">{{ row.charges }}</td><td class="num" data-label="Share">{{ row.share }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</details>
+{% endif %}
+
 {% if b.by_line %}
 <div class="grid plain after-cards">
   <table>
@@ -118,12 +134,6 @@
 </div>
 {% endif %}
 
-{% if b.income %}
-<section class="card after-cards" aria-labelledby="income-title">
-  <div class="cardhead"><h2 id="income-title">Money received</h2></div>
-  {{ chart(b.income, "Money received this term by category, largest first.") }}
-</section>
-{% endif %}
 
 {% if b.past %}
 <section class="card after-cards" aria-labelledby="past-title">
@@ -152,34 +162,6 @@
   </details>
 </section>
 {% endif %}
-
-<hr class="rule">
-
-<h2 class="sectionhead" id="trend-title">Across semesters</h2>
-<div class="{{ 'pair trendburn' if b.show_burn else '' }}">
-  <section class="card" aria-labelledby="trend-title">
-    {{ chart(b.trend, "Budget against actual spending for each semester.") }}
-  </section>
-  {% if b.show_burn %}
-  <section class="card" aria-labelledby="burn-title">
-    <div class="cardhead"><h2 id="burn-title">Projected burn</h2></div>
-    {% if not b.burn %}
-    <p class="caption small">Nothing projected to overrun: at the current pace you finish within budget.</p>
-    {% else %}
-    <div class="grid plain">
-      <table>
-        <thead><tr><th scope="col">Budget line</th><th scope="col" class="num">Per day</th><th scope="col">Projected Exhaustion</th><th scope="col">Risk</th></tr></thead>
-        <tbody>
-          {% for row in b.burn %}
-          <tr><th scope="row" data-label="Budget line">{{ row.line }}</th><td class="num" data-label="Per day">{{ row.per_day | dollar }}</td><td data-label="Projected Exhaustion">{{ row.runs_out }}</td><td data-label="Risk">{{ row.risk }}</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% endif %}
-  </section>
-  {% endif %}
-</div>
 
 <hr class="rule">
 

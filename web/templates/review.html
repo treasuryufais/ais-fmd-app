@@ -156,6 +156,7 @@
 {% endif %}
 {% endblock %}
 {% block after %}
+{% if not empty and view != "uncategorized" and can_book %}<script src="{{ static('batch.js') }}" defer></script>{% endif %}
 {% if not empty and view == "uncategorized" and can_book %}
 <script>
   // Choices are kept by field name ("pick-412", "other-412", "purpose-412") while the

@@ -1,18 +1,9 @@
 {% from "_chart.html" import chart, metric %}
 <section id="{{ d.anchor }}" class="detail" aria-labelledby="detail-title">
-  <form class="detailhead" hx-get="/home/detail" hx-target="#{{ d.anchor }}" hx-swap="outerHTML" hx-trigger="change" method="get" action="/">
-    <div>
-      <h2 id="detail-title">This term in detail</h2>
-      <p>{{ d.subtitle }}</p>
-    </div>
-    <label class="field"><span class="sr">Scope</span>
-      <select class="control" name="scope">{% for s in d.scopes %}<option {% if s == d.scope %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
-    </label>
-    <label class="field"><span class="sr">Semester</span>
-      <select class="control" name="semester">{% for s in d.semesters %}<option {% if s == d.semester %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
-    </label>
-    <noscript><button class="btn" type="submit">Show</button></noscript>
-  </form>
+  <div class="detailhead">
+    <h2 id="detail-title">This term in detail</h2>
+    <p>{{ d.subtitle }}</p>
+  </div>
 
   {% if not d.dated %}
   <div class="empty"><p><b>{{ d.semester }} has no dates</b></p><p>Set them on Treasury → Manage Terms.</p></div>

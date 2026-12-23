@@ -57,7 +57,8 @@ Read-only. Open it first.
 - **Left now** is budget minus what the bank has reported.
 - **Left at term end** assumes you keep spending at the pace you have so far.
 - **Where the money went** groups your charges by what the merchant sells (food, bar tabs, Publix).
-  It is a picture of the figures on the page. It does not change anything.
+  It is a picture of the figures on the page. It does not change anything. With many kinds, the
+  small ones share the last bar, and "All N kinds of spending" under the chart lists each one.
 - Replies from the treasurer to your flags show up here too.
 
 ### 2. My Transactions: is every charge really ours?
@@ -157,10 +158,11 @@ can check it.
    and closing balance from a statement's header. This is the step that catches a missing statement.
 4. **Transactions > Needs attention.** Three lists:
    - *Uncategorized*: charges with no committee. Book each one, largest first.
-   - *Disputed by VPs*: charges a VP flagged as not theirs. Move it or explain, and reply. The VP
-     sees your reply.
-   - *AI check flags*: charges that look unusual for their committee. Look at each and close it.
-     The check never changes a booking.
+   - *Disputed by VPs*: charges a VP flagged as not theirs. Choose an answer on each row (keep it,
+     move it, or close the flag) and add a reply if you want; the VP sees it. Nothing is saved until
+     you press **Apply** on the bar at the bottom, which applies every answer you chose at once.
+   - *AI check flags*: charges that look unusual for their committee. Mark each "Fine as booked" or
+     "I handled it", then press **Apply**. The check never changes a booking.
 5. **Alerts & Data Quality** (profile menu). Clear or explain anything critical.
 
 ### At the start of a semester
@@ -191,6 +193,8 @@ can check it.
 - **Home** is the summary: bank balance, where it is heading, dues, which committees are near their
   budget, and what needs you. Once a term is over, Home stops assuming more spending: the second
   figure is the balance plus whatever sponsors still owe.
+  The **Semester** picker beside the greeting changes every number on the page, so pick an
+  earlier term to see how it ended.
 - **Events > Charges.** Confirm the links between charges and events, for any committee. You can turn
   a guessed link down in one click, where a VP has to give you a reason.
 - **Events > Plan.** Pick a committee to see, and change, the same plan its VP is working on.

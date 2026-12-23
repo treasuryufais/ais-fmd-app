@@ -25,7 +25,7 @@ from ais_fmd.data import repositories as repo
 from ais_fmd.domain import model_runs
 from ais_fmd.ui import txn_display as show
 
-CLOSINGS = {"resolved": "Done", "dismissed": "Fine as booked"}
+CLOSINGS = {"dismissed": "Fine as booked", "resolved": "I handled it"}
 _OPEN_LABELS = {"question": "Ask the VP", "other_committee": "Looks like another committee's"}
 _TABLE_LABELS = {"fits": "Fits", "question": "Ask the VP", "other_committee": "Another committee's"}
 

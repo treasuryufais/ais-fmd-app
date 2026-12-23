@@ -27,9 +27,9 @@ from ais_fmd.ui import txn_display as show
 
 # The treasurer's verdict on a committee flag, and on a disputed event link.
 VERDICTS = {
-    "keep": "It's theirs: keep it where it is",
-    "move": "It isn't theirs: move it to another committee",
-    "fixed": "I already fixed it elsewhere: just close the flag",
+    "keep": "Keep it where it is",
+    "move": "Move it to another committee",
+    "fixed": "Just close the flag",
 }
 LINK_VERDICTS = {"restore": "Restore the link", "relink": "Link to another event", "leave": "Leave it unlinked"}
 LINK_WINDOW_DAYS = 30

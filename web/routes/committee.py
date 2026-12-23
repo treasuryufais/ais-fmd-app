@@ -44,7 +44,7 @@ from ais_fmd.domain.terms import (
     default_semester_index,
     ordered_semesters,
 )
-from ais_fmd.ui import charts, committee_charts, theme
+from ais_fmd.ui import committee_charts
 
 router = APIRouter()
 _gate = who.tab("committee", "/committee")
@@ -54,7 +54,6 @@ PACE_HEIGHT = 360
 # Status from `vp_metrics.status_for` -> the tone the tiles and the bar take.
 TONES = {"on track": "ok", "approaching": "warn", "over": "over"}
 PILLS = {"on track": "ontrack", "approaching": "warn", "over": "over"}
-AT_RISK = {"Projected to exhaust before term end", "Already over budget"}
 
 
 # --- Whose committee --------------------------------------------------------------------
@@ -250,19 +249,6 @@ def _past(bundle, line_ids, semester, through, status) -> dict | None:
     }
 
 
-def _burn(bundle, semester: str, line_names: list[str]) -> list[dict]:
-    burn = budget_domain.burn_rate_projection(bundle.transactions, bundle.budgets, bundle.terms, semester)
-    burn = burn[burn["Committee_Name"].isin(line_names) & burn["Note"].isin(AT_RISK)]
-    return [
-        {
-            "line": row["Committee_Name"], "per_day": float(row["Daily Burn"]),
-            "runs_out": "" if pd.isna(row["Projected Exhaustion"]) else _day(row["Projected Exhaustion"]),
-            "risk": "Over budget" if row["Note"] == "Already over budget" else "Will exhaust",
-        }
-        for _, row in burn.iterrows()
-    ]
-
-
 def _reimbursements(line_ids: tuple[int, ...]) -> dict | None:
     """This committee's requests. None when the deployment has no reimbursement tables yet."""
     requests = _or_none(repo.load_reimbursements)
@@ -359,10 +345,6 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
             height=PACE_HEIGHT,
         )
 
-    income = budget_domain.categorize_flow(scoped, budget_domain.INCOME)
-    history = vp_metrics.historical(mine, bundle.budgets, bundle.terms, line_names)
-    show_burn = vp_committees.shows_projected_burn(line_ids)
-
     body.update({
         "semester": semester,
         "tiles": tiles,
@@ -374,10 +356,18 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
             if status == "over" else ""
         ),
         "updates": _updates(transactions, line_ids),
+        # Seven bars fit beside the pace chart; the smallest kinds are added into the last one,
+        # and the fold under the pair lists every kind (staging #74).
         "kinds": None if kinds.empty else draw.draw(
-            lambda t: _kind_bars(kinds, committee_charts.committee_color(committee_id))
+            lambda t: _kind_bars(spend_kinds.fold_small(kinds, spend_kinds.FOLD_TO), committee_charts.committee_color(committee_id))
         ),
-        "kinds_note": "Grouped by what the merchant sells." + (
+        "all_kinds": [
+            {"kind": row["Kind"], "amount": float(row["Amount"]), "charges": int(row["Charges"]),
+             "share": f"{row['Share']:.0f}%"}
+            for _, row in kinds.iterrows()
+        ] if len(kinds) > spend_kinds.FOLD_TO else [],
+        "kinds_note": "Grouped by what the merchant sells."
+        + (" The small kinds are added together in the last bar." if len(kinds) > spend_kinds.FOLD_TO else "") + (
             f" {', '.join(stores)} {'is' if len(stores) == 1 else 'are'} shown by name: a big-store receipt "
             "could be food, drinks or supplies, and the bank doesn't say which." if stores else ""
         ),
@@ -388,13 +378,7 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
              "percent": "—" if pd.isna(row["% Spent"]) else f"{row['% Spent']:.1f}%", "status": row["Status"]}
             for _, row in lines.iterrows()
         ] if len(line_names) > 1 else [],
-        "income": None if income.empty else draw.draw(
-            lambda t: charts.ranked_bar(income, label_column="Category", value_column="Amount", color=theme.active().income)
-        ),
         "past": _past(bundle, line_ids, semester, freshness["through"], status),
-        "trend": draw.draw(lambda t: charts.trend_bars(history)),
-        "show_burn": show_burn,
-        "burn": _burn(bundle, semester, line_names) if show_burn else [],
         "reimbursements": _reimbursements(line_ids),
     })
     return body

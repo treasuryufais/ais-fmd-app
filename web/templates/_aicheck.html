@@ -53,7 +53,8 @@
 
 {% if a.flags %}
 <p class="flagshead"><b>{{ a.open }} flag(s) to look at</b></p>
-<ul class="inbox">
+{% if can_book and a.flags | length > 1 %}<p class="restrow"><button class="btn small" type="button" data-rest="dismissed" data-rest-in="checks" hidden>The rest are fine as booked</button></p>{% endif %}
+<ul class="inbox" id="checks">
   {% for f in a.flags %}
   <li class="card outline row flag" id="check-{{ f.id }}">
     <p class="rowtop"><span class="amt{% if f.money_in %} in{% endif %}">{{ f.amount }}</span> <span class="who">{{ f.merchant }}</span> <span class="when">{{ f.day }}</span></p>
@@ -67,14 +68,24 @@
     <p class="caption">For you, not a VP: check it against the bank record or the roster.</p>
     {% endif %}
     {% if can_book %}
-    <form method="post" action="/transactions/review/checks/{{ f.id }}" class="verdictgo">
-      <button class="btn small" name="status" value="resolved">Done</button>
-      <button class="btn small" name="status" value="dismissed">Fine as booked</button>
-    </form>
+    <fieldset class="decision answer">
+      <legend class="sr">Your answer</legend>
+      <div class="picks">
+        {% for key, label in closings.items() %}
+        <label class="pick"><input type="radio" form="decide" name="answer-{{ f.id }}" value="{{ key }}"><span>{{ label }}</span></label>
+        {% endfor %}
+      </div>
+    </fieldset>
     {% endif %}
   </li>
   {% endfor %}
 </ul>
+{% if can_book %}
+<form id="decide" class="savebar" method="post" action="/transactions/review/checks" data-batch data-noun="answer">
+  <p id="chosen">Choose an answer on any flag above.</p>
+  <span class="savebar-go"><button class="btn plain" type="reset">Clear</button> <button class="btn primary" id="apply">Apply answers</button></span>
+</form>
+{% endif %}
 {% endif %}
 
 <details class="card outline neversent">

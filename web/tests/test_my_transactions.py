@@ -429,7 +429,7 @@ def test_a_charge_the_treasurer_has_answered_can_be_flagged_again(visit, fresh_s
     browser = visit("vp")
     _post(browser, charge)
     flag_id = int(_flags().iloc[0]["flag_id"])
-    kept = _switch(visit, "treasurer").post(f"/transactions/review/flags/{flag_id}", data={"verdict": "keep", "reply": "It is yours: the receipt names your chair."})
+    kept = _switch(visit, "treasurer").post("/transactions/review/flags", data={f"verdict-{flag_id}": "keep", f"reply-{flag_id}": "It is yours: the receipt names your chair."})
     assert kept.status_code == 303
     page = _switch(visit, "vp").get(PAGE, params={"semester": "All"})
     assert "Treasurer kept it as booked" in page.text and "It is yours: the receipt names your chair." in page.text

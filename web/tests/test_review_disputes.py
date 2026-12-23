@@ -78,6 +78,11 @@ def _flash(browser) -> tuple[str, str]:
     return (found.group(1), html.unescape(found.group(2))) if found else ("", "")
 
 
+def _decide(browser, flag, fields: dict, **more):
+    """Send the bar's form with one row chosen: each field carries its flag's id."""
+    return browser.post(f"{PAGE}/flags", data={f"{name}-{flag}": value for name, value in fields.items()}, **more)
+
+
 def _card(page: str, flag: int) -> str:
     """One flag's card, as sent."""
     return page.split(f'id="flag-{flag}"', 1)[1].split("</li>", 1)[0]
@@ -116,7 +121,7 @@ def test_a_disputed_link_shows_the_event_the_vps_words_and_the_events_on_offer(v
     offered = re.findall(r'<option value="(\d+)"', card)
     assert offered == [str(flagged["events"]["End of Term Dinner"])], "this committee's other events within 30 days, and no others"
     for verdict in ("restore", "relink", "leave"):
-        assert f'name="verdict" value="{verdict}"' in card
+        assert f'name="verdict-{flagged["link"]}" value="{verdict}"' in card
     assert f'/events/charges?month=' in card and f'charge={flagged["charges"]["link"]}' in card
 
 
@@ -124,7 +129,9 @@ def test_a_committee_flag_shows_where_the_charge_is_booked_and_where_it_could_go
     card = _card(visit("treasurer").get(LIST).text, flagged["plain"])
     assert "Booked to Membership" in card and f"Flagged by {VP}" in card
     assert "&lt;b&gt;client&lt;/b&gt;" in card and "<b>client</b>" not in card, "a VP's note is shown as text"
-    assert [v for v in re.findall(r'name="verdict" value="(\w+)"', card)] == ["keep", "move", "fixed"]
+    assert [v for v in re.findall(r'name="verdict-\d+" value="(\w+)"', card)] == ["keep", "move", "fixed"]
+    for label in ("Keep it where it is", "Move it to another committee", "Just close the flag"):
+        assert f"<span>{label}</span>" in card
     assert "checked" not in card, "no verdict is chosen for the treasurer"
     destinations = re.findall(r'<option value="(\d+)"', card)
     assert "5" not in destinations and "7" in destinations and len(destinations) > 5
@@ -133,7 +140,7 @@ def test_a_committee_flag_shows_where_the_charge_is_booked_and_where_it_could_go
 def test_a_charge_that_moved_since_it_was_flagged_cannot_be_moved_again(visit, flagged):
     card = _card(visit("treasurer").get(LIST).text, flagged["moved"])
     assert "it was in Membership and is now in Professional Development" in card
-    assert re.findall(r'name="verdict" value="(\w+)"', card) == ["keep", "fixed"] and 'name="destination"' not in card
+    assert re.findall(r'name="verdict-\d+" value="(\w+)"', card) == ["keep", "fixed"] and 'name="destination-' not in card
 
 
 def test_the_last_closed_flags_are_listed(visit, flagged):
@@ -146,7 +153,8 @@ def test_the_president_reads_the_flags_and_gets_no_way_to_decide_them(visit, fla
     page = visit("president").get(LIST).text
     assert f'id="flag-{flagged["plain"]}"' in page and "read-only for you" in page
     main = page.split("<main", 1)[1]
-    assert 'method="post"' not in main and 'name="verdict"' not in main and "Apply decision" not in main
+    assert 'method="post"' not in main and 'name="verdict-' not in main and "Apply decision" not in main
+    assert "Keep the rest where they are" not in main
 
 
 @pytest.mark.parametrize("person", ["member", "vp"])
@@ -159,13 +167,13 @@ def test_a_member_and_a_vp_cannot_read_other_committees_flags(visit, flagged, pe
 
 @pytest.mark.parametrize("person", ["member", "vp", "president"])
 def test_nobody_but_a_writer_can_apply_a_verdict(visit, flagged, applied, person):
-    refused = visit(person).post(f"{PAGE}/flags/{flagged['plain']}", data={"verdict": "move", "destination": "7"})
+    refused = _decide(visit(person), flagged['plain'], {"verdict": "move", "destination": "7"})
     assert refused.status_code == 403 and applied == []
 
 
 def test_a_verdict_from_another_site_is_refused(visit, flagged, applied):
     for headers in ({"Origin": "https://elsewhere.example"}, {"Sec-Fetch-Site": "cross-site"}):
-        assert visit("treasurer").post(f"{PAGE}/flags/{flagged['plain']}", data={"verdict": "keep"}, headers=headers).status_code == 403
+        assert _decide(visit("treasurer"), flagged['plain'], {"verdict": "keep"}, headers=headers).status_code == 403
     assert applied == []
 
 
@@ -175,7 +183,7 @@ def test_with_the_routes_gate_taken_away_the_data_layer_still_refuses_the_presid
 
     site.app.dependency_overrides[who.writer] = who.current
     try:
-        answer = visit("president").post(f"{PAGE}/flags/{flagged['plain']}", data={"verdict": "move", "destination": "7"})
+        answer = _decide(visit("president"), flagged['plain'], {"verdict": "move", "destination": "7"})
         assert answer.status_code == 502 and "Could not apply that decision." in answer.text and "read-only" in answer.text
     finally:
         site.app.dependency_overrides.clear()
@@ -188,7 +196,7 @@ def test_with_the_routes_gate_taken_away_the_data_layer_still_refuses_the_presid
 
 def test_keep_closes_the_flag_as_kept(visit, flagged, applied):
     browser = visit("treasurer")
-    done = browser.post(f"{PAGE}/flags/{flagged['plain']}", data={"verdict": "keep", "reply": "  The receipt names your chair.  "})
+    done = _decide(browser, flagged['plain'], {"verdict": "keep", "reply": "  The receipt names your chair.  "})
     assert done.status_code == 303 and done.headers["location"] == LIST
     assert applied == [("resolve_flag", (flagged["plain"], "dismissed", TREASURER, "The receipt names your chair."), {})]
     assert _flash(browser) == ("good", "Flag closed. The charge stays with Membership.")
@@ -196,14 +204,14 @@ def test_keep_closes_the_flag_as_kept(visit, flagged, applied):
 
 def test_fixed_elsewhere_closes_the_flag_as_resolved(visit, flagged, applied):
     browser = visit("treasurer")
-    browser.post(f"{PAGE}/flags/{flagged['moved']}", data={"verdict": "fixed"})
+    _decide(browser, flagged['moved'], {"verdict": "fixed"})
     assert applied == [("resolve_flag", (flagged["moved"], "resolved", TREASURER, ""), {})]
     assert _flash(browser) == ("good", "Flag marked resolved.")
 
 
 def test_move_sends_the_charge_to_the_committee_chosen(visit, flagged, applied):
     browser = visit("admin")
-    browser.post(f"{PAGE}/flags/{flagged['plain']}", data={"verdict": "move", "destination": "7", "reply": "Agreed."})
+    _decide(browser, flagged['plain'], {"verdict": "move", "destination": "7", "reply": "Agreed."})
     assert applied == [("move_flagged_charge", (flagged["plain"], 7, "treasurer", "Agreed."), {})]
     assert _flash(browser) == ("good", "Moved to Consulting. The flag is closed and every total has updated.")
 
@@ -217,7 +225,7 @@ def test_each_verdict_on_a_disputed_link(visit, flagged, applied, verdict, event
     event_id = flagged["events"][event] if event else None
     browser = visit("treasurer")
     # An event sent with a verdict that does not use one is not passed on.
-    browser.post(f"{PAGE}/flags/{flagged['link']}", data={"verdict": verdict, "event": str(event_id or flagged["events"]["End of Term Dinner"]), "reply": "Noted."})
+    _decide(browser, flagged['link'], {"verdict": verdict, "event": str(event_id or flagged["events"]["End of Term Dinner"]), "reply": "Noted."})
     assert applied == [("resolve_event_dispute", (flagged["link"], verdict, TREASURER), {"event_id": event_id, "note": "Noted."})]
     assert _flash(browser)[1].startswith(said)
 
@@ -226,14 +234,12 @@ def test_each_verdict_on_a_disputed_link(visit, flagged, applied, verdict, event
 
 
 @pytest.mark.parametrize("which, sent, field, said", [
-    ("plain", {}, "verdict", "Choose a decision."),
     ("plain", {"verdict": "restore"}, "verdict", "Choose a decision."),
     ("plain", {"verdict": "move"}, "destination", "Choose the committee to move it to."),
     ("plain", {"verdict": "move", "destination": "5"}, "destination", "Choose the committee to move it to."),
     ("plain", {"verdict": "move", "destination": "999"}, "destination", "Choose the committee to move it to."),
     ("plain", {"verdict": "move", "destination": "7; drop"}, "destination", "Choose the committee to move it to."),
     ("moved", {"verdict": "move", "destination": "7"}, "verdict", "cannot be moved again from here"),
-    ("link", {}, "verdict", "Choose what to do with the link."),
     ("link", {"verdict": "keep"}, "verdict", "Choose what to do with the link."),
     ("link", {"verdict": "relink"}, "event", "Choose one of the events listed."),
     ("link", {"verdict": "relink", "event": "Winter Social"}, "event", "Choose one of the events listed."),
@@ -245,7 +251,7 @@ def test_a_verdict_the_page_could_not_have_offered_changes_nothing(visit, flagge
     flag = flagged[which]
     if sent.get("event") in flagged["events"]:
         sent = {**sent, "event": str(flagged["events"][sent["event"]])}
-    answer = visit("treasurer").post(f"{PAGE}/flags/{flag}", data={"reply": "typed already", **sent})
+    answer = _decide(visit("treasurer"), flag, {"reply": "typed already", **sent})
     assert answer.status_code == 422 and applied == []
     card = _card(answer.text, flag)
     assert f'id="err-{field}-{flag}"' in card and said in html.unescape(card)
@@ -257,27 +263,89 @@ def test_a_verdict_the_page_could_not_have_offered_changes_nothing(visit, flagge
 def test_a_flag_that_is_closed_or_was_never_there_changes_nothing(visit, flagged, applied):
     browser = visit("treasurer")
     for flag in (flagged["closed"], 99999):
-        done = browser.post(f"{PAGE}/flags/{flag}", data={"verdict": "keep"})
+        done = _decide(browser, flag, {"verdict": "keep"})
         assert done.status_code == 303 and applied == []
         assert _flash(browser) == ("warn", "That flag is no longer open, so nothing was changed.")
-    assert browser.post(f"{PAGE}/flags/not-a-number", data={"verdict": "keep"}).status_code == 422
+    # A field that names no flag is not a choice.
+    assert browser.post(f"{PAGE}/flags", data={"verdict-not-a-number": "keep"}).status_code == 303 and applied == []
+    assert _flash(browser) == ("warn", "Choose an answer on at least one row first. Nothing was changed.")
 
 
 def test_a_flag_someone_else_closed_first_is_said(visit, flagged, monkeypatch):
     monkeypatch.setattr(review.repo, "resolve_flag", lambda *a, **k: UpdateResult(unchanged=1))
     browser = visit("treasurer")
-    browser.post(f"{PAGE}/flags/{flagged['plain']}", data={"verdict": "keep"})
+    _decide(browser, flagged['plain'], {"verdict": "keep"})
     assert _flash(browser) == ("warn", "That flag was already closed, so nothing was changed.")
 
 
 def test_a_failure_is_said_on_the_card_with_the_choice_kept(visit, flagged, monkeypatch):
     closed = "That charge falls in Fall 2026, which is closed. Reopen the term before moving it."
     monkeypatch.setattr(review.repo, "move_flagged_charge", lambda *a, **k: UpdateResult(error=closed))
-    answer = visit("treasurer").post(f"{PAGE}/flags/{flagged['plain']}", data={"verdict": "move", "destination": "7", "reply": "Moving it"})
+    answer = _decide(visit("treasurer"), flagged['plain'], {"verdict": "move", "destination": "7", "reply": "Moving it"})
     assert answer.status_code == 502
     card = _card(answer.text, flagged["plain"])
     assert "Could not apply that decision." in card and closed in card
     assert re.search(r'value="move"\s+checked', card) and re.search(r'<option value="7"\s+selected', card) and 'value="Moving it"' in card
+
+
+# --- Several at once ---------------------------------------------------------------------
+
+
+def test_the_treasurer_chooses_on_every_row_and_applies_once(visit, flagged):
+    page = visit("treasurer").get(LIST).text
+    main = page.split("<main", 1)[1]
+    assert main.count('<form id="decide"') == 1 and 'action="/transactions/review/flags"' in main
+    assert main.count('method="post"') == 1, "one form for every row, sent by the bar"
+    assert "Choose an answer for each, then apply them all together." in main
+    assert ">Apply decisions</button>" in main and '<button class="btn plain" type="reset">Clear</button>' in main
+    assert "Keep the rest where they are" in main, "two committee flags, so the shortcut is offered"
+    assert "Leave the rest unlinked" not in main, "one disputed link, so there is no rest"
+    assert 'batch.js' in page
+
+
+def test_no_choice_changes_nothing(visit, flagged, applied):
+    browser = visit("treasurer")
+    done = browser.post(f"{PAGE}/flags", data={f"reply-{flagged['plain']}": "typed, but no decision"})
+    assert done.status_code == 303 and applied == []
+    assert _flash(browser) == ("warn", "Choose an answer on at least one row first. Nothing was changed.")
+
+
+def test_several_decisions_are_applied_together_and_the_rows_left_alone_stay(visit, flagged, applied):
+    browser = visit("treasurer")
+    done = browser.post(f"{PAGE}/flags", data={
+        f"verdict-{flagged['plain']}": "move", f"destination-{flagged['plain']}": "7", f"reply-{flagged['plain']}": "Agreed.",
+        f"verdict-{flagged['link']}": "leave",
+        f"reply-{flagged['moved']}": "no decision on this one",
+    })
+    assert done.status_code == 303 and done.headers["location"] == LIST
+    assert sorted(call[0] for call in applied) == ["move_flagged_charge", "resolve_event_dispute"]
+    assert _flash(browser) == ("good", "Applied 2 decisions.")
+
+
+def test_one_row_missing_a_detail_and_nothing_is_saved(visit, flagged, applied):
+    answer = visit("treasurer").post(f"{PAGE}/flags", data={
+        f"verdict-{flagged['plain']}": "move",                       # no committee to move it to
+        f"verdict-{flagged['moved']}": "keep", f"reply-{flagged['moved']}": "Stays.",
+    })
+    assert answer.status_code == 422 and applied == []
+    assert f'id="err-destination-{flagged["plain"]}"' in _card(answer.text, flagged["plain"])
+    kept = _card(answer.text, flagged["moved"])
+    assert re.search(r'value="keep"\s+checked', kept) and 'value="Stays."' in kept, "the other row keeps its choice"
+    assert answer.text.count('class="fielderr"') == 1
+
+
+def test_a_refusal_stays_on_its_row_and_the_rest_go_through(visit, flagged, monkeypatch):
+    closed = "That charge falls in Fall 2026, which is closed. Reopen the term before moving it."
+    kept = []
+    monkeypatch.setattr(review.repo, "move_flagged_charge", lambda *a, **k: UpdateResult(error=closed))
+    monkeypatch.setattr(review.repo, "resolve_flag", lambda *a, **k: kept.append(a) or UpdateResult(updated=1))
+    answer = visit("treasurer").post(f"{PAGE}/flags", data={
+        f"verdict-{flagged['plain']}": "move", f"destination-{flagged['plain']}": "7",
+        f"verdict-{flagged['moved']}": "fixed",
+    })
+    assert answer.status_code == 502 and [call[0] for call in kept] == [flagged["moved"]]
+    assert '<p class="notice good" role="status">Flag marked resolved.</p>' in answer.text
+    assert closed in _card(answer.text, flagged["plain"])
 
 
 # --- Really writing ----------------------------------------------------------------------
@@ -287,7 +355,7 @@ def test_a_real_move_changes_the_booking_closes_the_flag_and_is_audited(visit, f
     charge, flag = flagged["charges"]["plain"], flagged["plain"]
     before = len(repo.load_audit(2000))
     browser = visit("treasurer")
-    browser.post(f"{PAGE}/flags/{flag}", data={"verdict": "move", "destination": "7", "reply": "Agreed."})
+    _decide(browser, flag, {"verdict": "move", "destination": "7", "reply": "Agreed."})
     assert _flash(browser)[0] == "good"
     assert data.shown_bookings({charge})[charge][0] == 7, "every list reads the new booking"
     flags = repo.load_flags(None).set_index("flag_id")
@@ -302,7 +370,7 @@ def test_a_real_move_changes_the_booking_closes_the_flag_and_is_audited(visit, f
 def test_a_real_relink_links_the_charge_to_the_other_event(visit, flagged):
     charge, dinner = flagged["charges"]["link"], flagged["events"]["End of Term Dinner"]
     browser = visit("treasurer")
-    browser.post(f"{PAGE}/flags/{flagged['link']}", data={"verdict": "relink", "event": str(dinner), "reply": "It was the dinner."})
+    _decide(browser, flagged['link'], {"verdict": "relink", "event": str(dinner), "reply": "It was the dinner."})
     assert _flash(browser) == ("good", "Linked to the other event. The dispute is closed.")
     links = repo.load_event_links()
     assert links[links["transaction_id"] == charge]["event_id"].astype(int).tolist() == [dinner]

@@ -2,11 +2,11 @@
 Home: now and next, then the term in detail (`ais_fmd/views/Home.py`).
 
   GET /               the page
-  GET /home/detail    "This term in detail" alone, swapped in when its pickers change
 
 Every figure comes from the same domain functions the Streamlit page calls, in the
-same order, through the same repository loaders. What is new is where the two
-pickers live: in the address (`?semester=…&scope=…`), so a view can be shared.
+same order, through the same repository loaders. One Semester picker beside the
+greeting sets the term for every number on the page (staging #74); it lives in the
+address (`?semester=…`), so a view can be shared.
 
 A VP has no Home (it shows every committee and the bank balance). They are sent to
 their first page, as the Streamlit app does after sign-in.
@@ -15,7 +15,6 @@ their first page, as the Streamlit app does after sign-in.
 from __future__ import annotations
 
 from datetime import datetime
-from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -29,7 +28,7 @@ import nav
 import render
 import treasury as treasury_view
 from ais_fmd.auth import Identity, Role
-from ais_fmd.config.categories import BUDGETED_COMMITTEE_IDS, committee_name
+from ais_fmd.config.categories import committee_name
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import alerts as alert_domain
 from ais_fmd.domain import dues as dues_domain
@@ -42,7 +41,6 @@ from ais_fmd.ui import charts
 router = APIRouter()
 
 ANCHOR = "term-detail"
-ORGANIZATION = "Organization"
 TODO_ROWS = 4        # rows shown in Needs you before "N more"
 PAIR_HEIGHT = 340    # Committee budgets and Where the money went end level
 # The club's clock. The Streamlit app greets by the server's hour, which on a host is UTC.
@@ -178,7 +176,7 @@ def _todo(identity: Identity, bundle, balances, semester: str) -> dict:
 # --- The top half: now and next ----------------------------------------------------------
 
 
-def _overview(identity: Identity, bundle, semester: str, clock, prior: str | None) -> dict:
+def _overview(identity: Identity, bundle, semester: str, clock, prior: str | None, *, past: bool = False) -> dict:
     balances = repo.load_statement_balances()
     # The Treasurer and the President plan cash against the real budgets, hidden buffer included.
     # Everyone else's Home is worked out from the budgets they can see, and never reads the buffer.
@@ -190,6 +188,7 @@ def _overview(identity: Identity, bundle, semester: str, clock, prior: str | Non
         bundle.transactions, cash_budgets, bundle.terms, balances, clock, prior=prior,
         expected=sponsorship_domain.still_expected(bundle.transactions, bundle.terms, semester),
     )
+    as_of = f" on {clock.end:%b} {clock.end.day}" if clock.finished and past else ""
     # Once the term is over nothing more is assumed spent: the balance is today's, plus sponsor money still owed.
     owed = f"{format_currency(runway.expected)} is still expected from sponsors. " if runway.expected else ""
     if runway.finished:
@@ -234,7 +233,9 @@ def _overview(identity: Identity, bundle, semester: str, clock, prior: str | Non
     return {
         "greeting": "morning" if hour < 12 else "afternoon" if hour < 18 else "evening",
         # The balance is the bank's only once a statement balance has been recorded (Import asks for it).
-        "bank": _metric("In the bank" if runway.anchored else "In the books, not checked against the bank", runway.today_balance),
+        # A finished term other than the current one shows its closing balance, and says which day that was.
+        "bank": _metric(f"In the bank{as_of}" if runway.anchored else f"In the books{as_of}, not checked against the bank",
+                        runway.today_balance),
         "projected": _metric(ahead, runway.end_mid, delta=runway.end_mid - pace.RESERVE_FLOOR),
         "runway": draw.draw(lambda t: charts.cash_runway(runway, clock, reserve=pace.RESERVE_FLOOR)),
         "runway_alt": ("Bank balance from the start of term to its end. " if runway.finished else
@@ -269,11 +270,7 @@ def _short(semester: str) -> str:
     return f"{parts[0][0]}{parts[-1][-2:]}" if len(parts) >= 2 else semester[:4]
 
 
-def _detail(bundle, semesters: list[str], semester: str, scope: str) -> dict:
-    scopes = [ORGANIZATION] + [committee_name(cid) for cid in BUDGETED_COMMITTEE_IDS]
-    scope = scope if scope in scopes else ORGANIZATION
-    committee_id = next((cid for cid in BUDGETED_COMMITTEE_IDS if committee_name(cid) == scope), None)
-
+def _detail(bundle, semesters: list[str], semester: str) -> dict:
     clock = pace.term_clock(bundle.terms, semester)
     prior = pace.equivalent_prior(bundle.terms, semester)
     if clock is None:
@@ -283,17 +280,13 @@ def _detail(bundle, semesters: list[str], semester: str, scope: str) -> dict:
     else:
         subtitle = f"{semester} at day {clock.day}" + (f", against {prior} at the same day" if prior else "")
     view = {
-        "anchor": ANCHOR, "semesters": semesters, "semester": semester, "scopes": scopes, "scope": scope,
+        "anchor": ANCHOR, "semester": semester,
         "subtitle": subtitle, "dated": clock is not None, "prior": prior,
     }
     if clock is None:
         return view
 
-    # Committee scope narrows every figure in the section to that committee's rows.
     transactions, budgets = bundle.transactions, bundle.budgets
-    if committee_id is not None:
-        transactions = transactions[transactions["budget_category"] == committee_id]
-        budgets = budgets[budgets["committeeid"] == committee_id] if not budgets.empty else budgets
 
     day = None if clock.finished else clock.day
     recent = semesters[: semesters.index(semester) + 1][-5:]
@@ -359,7 +352,7 @@ def _detail(bundle, semesters: list[str], semester: str, scope: str) -> dict:
             "left": float(committees["Remaining"].sum()),
         }
 
-    steps = pace.flow_steps(bundle.transactions, bundle.terms, semester, committee_id=committee_id)
+    steps = pace.flow_steps(bundle.transactions, bundle.terms, semester)
     view["flow"] = draw.draw(lambda t: charts.flow_waterfall(steps), height=PAIR_HEIGHT)
 
     lines = [(semester, pace.cumulative_by_day(transactions, bundle.terms, semester, through_day=day))]
@@ -381,11 +374,17 @@ def _load():
     return bundle, ordered_semesters(bundle.terms)
 
 
-def _chosen(request: Request, bundle, semesters: list[str]) -> tuple[str, str]:
-    semester = request.query_params.get("semester")
-    if semester not in semesters:
-        semester = default_semester(bundle.transactions, bundle.terms)
-    return semester, request.query_params.get("scope", ORGANIZATION)
+def _head(semester: str, clock) -> dict:
+    """The line under the greeting, and the term's progress while it is running."""
+    started = clock.start <= pd.Timestamp.today().normalize()
+    if not started:
+        said = f"{semester} starts {clock.start:%b} {clock.start.day}"
+    elif clock.finished:
+        said = f"{semester}, finished {clock.end:%b} {clock.end.day}"
+    else:
+        said = f"{semester} · week {clock.week} of {clock.weeks}"
+    running = started and not clock.finished
+    return {"said": said, "progress": {"text": f"Day {clock.day} of {clock.length}", "fraction": clock.fraction} if running else None}
 
 
 @router.get("/")
@@ -399,29 +398,22 @@ def home(request: Request, identity: Identity = Depends(who.current)):
         return render.page(request, "home.html", {
             "empty": ("No terms defined yet", "Add an academic term from Treasury → Manage Terms to get started."),
         })
-    semester = default_semester(bundle.transactions, bundle.terms)
+    # One picker, beside the greeting, sets the term for every number on the page.
+    current = default_semester(bundle.transactions, bundle.terms)
+    semester = request.query_params.get("semester")
+    if semester not in semesters:
+        semester = current
+    picker = {"semesters": list(reversed(semesters)), "semester": semester}
     clock = pace.term_clock(bundle.terms, semester)
     if clock is None:
         return render.page(request, "home.html", {
-            "empty": (f"{semester} has no start and end dates", "Set them on Treasury → Manage Terms."),
+            "empty": (f"{semester} has no start and end dates", "Set them on Treasury → Manage Terms."), "picker": picker,
         })
     prior = pace.equivalent_prior(bundle.terms, semester)
     return render.page(request, "home.html", {
-        "semester": semester, "clock": clock,
-        "o": _overview(identity, bundle, semester, clock, prior),
-        "d": _detail(bundle, semesters, *_chosen(request, bundle, semesters)),
+        "semester": semester, "clock": clock, "picker": picker, "head": _head(semester, clock),
+        "o": _overview(identity, bundle, semester, clock, prior, past=semester != current),
+        "d": _detail(bundle, semesters, semester),
         "plotly_src": draw.PLOTLY_SRC,
         "can_open_dues": "dues" in nav.keys_for(identity),
     })
-
-
-@router.get("/home/detail")
-def home_detail(request: Request, _: Identity = Depends(who.page("home"))):
-    bundle, semesters = _load()
-    if not semesters:
-        raise who.Refused("No terms defined yet", status=404)
-    semester, scope = _chosen(request, bundle, semesters)
-    view = _detail(bundle, semesters, semester, scope)
-    response = render.page(request, "_home_detail.html", {"d": view})
-    response.headers["HX-Push-Url"] = "/?" + urlencode({"semester": view["semester"], "scope": view["scope"]}) + f"#{ANCHOR}"
-    return response
