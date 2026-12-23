@@ -389,7 +389,7 @@ It merged without a conflict, and the shared suite passed on the result. The new
   requests: "Spring 2027 has no term or budgets yet" (to Treasury > Terms, at Add a term) while the term is
   missing, then "No budgets set for Spring 2027" or "2 committees without a budget for Spring 2027" (to that
   term's budgets) until every budgeted committee has one above zero. VPs plan the next semester in the break
-  and Events > Plan shows them last year's figure as "Budget (assumed)" until then. Treasurer only: the
+  and Events > Plan shows them last year's figure as "Rough budget" until then (since 2026-12-23 My Committee and My Plan do too: `web/rough.py`). Treasurer only: the
   President is handed no chores, and nobody else has a Treasury page (`home._next_term`,
   `treasury.unbudgeted`).
 - **A Needs you row wraps to two lines** where the Streamlit card cut it to one with an ellipsis, which hid the

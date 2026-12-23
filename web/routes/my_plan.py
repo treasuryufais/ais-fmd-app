@@ -20,7 +20,7 @@ refuses any other whatever the route passed it.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from urllib.parse import urlencode
 
@@ -36,6 +36,7 @@ import identity as who
 import memo
 import nav
 import render
+import rough
 from ais_fmd.auth import Identity
 from ais_fmd.config import vp_committees
 from ais_fmd.config.categories import PURPOSES, committee_name
@@ -189,17 +190,18 @@ def _usual_extra(s: Setting, today: date) -> tuple[str, float] | None:
     return str(row["Kind"]), float(row["Average cost"])
 
 
-def _projection(s: Setting, budget: float, spent: float, planned: pd.DataFrame, semester: str) -> dict:
+def _projection(s: Setting, budget: float, spent: float, planned: pd.DataFrame, semester: str,
+                word: str = "budget") -> dict:
     """Spent (reported) + planned events still ahead (estimate) = projected; the rest is room for extras."""
     today = date.today()
     figures = event_ideas.projection(budget, spent, planned, today=today)
     room = figures["room"]
     out: dict = {
         "tiles": [
-            {"label": "Budget", "value": _whole(budget), "tone": ""},
+            {"label": word.capitalize(), "value": _whole(budget), "tone": ""},
             {"label": "Spent so far", "value": _whole(spent), "tone": ""},
             {"label": "Planned events ahead", "value": _whole(figures["ahead"]), "tone": ""},
-            {"label": "Over the budget" if room is not None and room < 0 else "Room for extras",
+            {"label": f"Over the {word}" if room is not None and room < 0 else "Room for extras",
              "value": _whole(abs(room) if room is not None else None),
              "tone": {"over": "over", "tight": "warn", "room": "ok"}.get(figures["status"], "")},
         ],
@@ -222,7 +224,7 @@ def _projection(s: Setting, budget: float, spent: float, planned: pd.DataFrame, 
     events_word = f"{count} planned event{'s' if count != 1 else ''}"
     if figures["status"] == "over":
         out["over"] = (f"What's been spent plus your {events_word} comes to {_whole(figures['projected'])}, "
-                       f"{_whole(-room)} over {s.title}'s budget. Trim an event or its estimate, or talk to the treasurer.")
+                       f"{_whole(-room)} over {s.title}'s {word}. Trim an event or its estimate, or talk to the treasurer.")
     else:
         tail = ""
         extra = _usual_extra(s, today)
@@ -408,22 +410,26 @@ def _this(identity: Identity, s: Setting, scale: int, basis: str, failed: dict) 
     if saved is None:
         return {"unstored": NO_PLANS}
     sheet = plan.budget_sheet(saved, _spent_in(s, s.current))
-    position = _position(s, s.current)
+    # No budget yet: the figures are against a rough one, and the page says so.
+    bundle, guess = rough.fill(s.bundle, s.committee_id, s.current)
+    word = "rough budget" if guess else "budget"
+    position = _position(replace(s, bundle=bundle), s.current)
     totals = plan.sheet_totals(sheet, position["budget"])
     planned = _or_none(repo.load_planned_events, s.own, s.current)
 
     fit = None
     if totals["status"] == "over":
-        fit = ("warn", f"The category plan is {format_currency(-totals['unplanned'])} more than {s.title}'s budget. "
+        fit = ("warn", f"The category plan is {format_currency(-totals['unplanned'])} more than {s.title}'s {word}. "
                        "Trim it, or talk to the treasurer.")
     elif totals["status"] == "tight":
-        fit = ("caption", f"Tight: {format_currency(totals['unplanned'])} of the budget is left unplanned by category.")
+        fit = ("caption", f"Tight: {format_currency(totals['unplanned'])} of the {word} is left unplanned by category.")
     elif totals["status"] == "fits" and totals["planned"]:
-        fit = ("caption", f"The category plan fits, with {format_currency(totals['unplanned'])} of the budget not given to a category.")
+        fit = ("caption", f"The category plan fits, with {format_currency(totals['unplanned'])} of the {word} not given to a category.")
     return {
         "semester": s.current,
+        "rough": rough.says(guess, s.title) if guess else "",
         "projection": _projection(s, position["budget"], float(position["spent"]),
-                                  planned if planned is not None else pd.DataFrame(), s.current),
+                                  planned if planned is not None else pd.DataFrame(), s.current, word),
         "events": _events(identity, s, s.current, planned),
         "fit": fit,
         "editor": _editor(saved, sheet, "Spent", failed.get("rows") if failed.get("form") == "lines" else None),

@@ -43,6 +43,7 @@ import pandas as pd
 import boot  # noqa: F401
 import identity as who
 import memo
+import rough
 from ais_fmd.auth import Identity
 from ais_fmd.config import vp_committees
 from ais_fmd.config.categories import committee_name
@@ -106,13 +107,6 @@ def clock(typed: str) -> tuple[str | None, bool]:
         return None, True
     match = _TIME.match(typed)
     return (f"{int(match.group(1)):02d}:{match.group(2)}", True) if match else (None, False)
-
-
-def _season_year(name: str) -> tuple[int, int]:
-    match = re.match(r"^\s*(spring|summer|fall|winter)\s+(\d{4})", name or "", re.I)
-    if not match:
-        return (9999, 0)
-    return int(match.group(2)), {"spring": 1, "summer": 2, "fall": 3, "winter": 0}[match.group(1).lower()]
 
 
 def _clock12(typed: str | None) -> str | None:
@@ -371,7 +365,7 @@ def semester_options(today: date, terms: pd.DataFrame) -> tuple[list[str], str]:
         window = date_range_for_semester(terms, name)
         if window is not None and pd.Timestamp(window[1]).date() >= today:
             names.append(name)
-    return sorted(dict.fromkeys(names), key=_season_year), first
+    return sorted(dict.fromkeys(names), key=rough.season_year), first
 
 
 @dataclass
@@ -547,13 +541,7 @@ def open_book(identity: Identity, asked: Asked, session: dict | None = None, tod
 
     book.budget, book.spent = position(semester)
     if book.budget <= 0:
-        # The committee's latest budget for the same season, else its latest of any earlier term.
-        year, season = _season_year(semester)
-        earlier = [n for n in ordered_semesters(bundle.terms) if _season_year(n) < (year, season)]
-        figures = [(n, budget_for(n)) for n in sorted(earlier, key=_season_year, reverse=True)]
-        figures = [(n, b) for n, b in figures if b > 0]
-        same = [f for f in figures if _season_year(f[0])[1] == season]
-        book.fallback = (same or figures or [None])[0]
+        book.fallback = rough.latest(bundle.terms, semester, budget_for)
 
     book.planned = planned
     book.rows = [] if planned.empty else [{k: (None if blank(v) else v) for k, v in row.items()} for row in planned.to_dict("records")]
@@ -613,17 +601,18 @@ def _top(book: Book) -> dict:
     total, spent, ahead, target, share = book.planning_budget, book.spent, book.ahead, fit.target, book.saved_share
     assumed = book.budget <= 0
     left, room = total - spent - ahead, target - spent - ahead
+    word = "rough budget" if assumed else "budget"
     whose = "your" if scope.scoped else f"{book.title}'s"
     if not assumed:
         source = f"Set by the treasurer for {book.semester}."
     elif book.fallback and abs(total - float(book.fallback[1])) < 0.005:
-        source = f"No budget is set for {book.semester} yet, so this is what {book.title} had in {book.fallback[0]}."
+        source = rough.says(rough.Rough(book.semester, *book.fallback), book.title)
     else:
         source = "The figure you typed under Budget settings. It isn't saved as a budget."
     figures, bar, say = [], None, ""
     if total > 0:
         figures = [
-            {"label": "Budget (assumed)" if assumed else "Budget", "amount": whole(total), "swatch": "", "tip": source},
+            {"label": "Rough budget" if assumed else "Budget", "amount": whole(total), "swatch": "", "tip": source},
             {"label": "Spent", "amount": whole(spent), "swatch": "spent",
              "tip": f"Charges already booked to {book.title} in {book.semester}."},
             {"label": "Planned", "amount": whole(ahead), "swatch": "ahead",
@@ -639,7 +628,7 @@ def _top(book: Book) -> dict:
             "spent": f"{pct(spent):.2f}", "ahead": f"{pct(ahead):.2f}", "tick": f"{tick:.2f}",
             # Shifted by as much of its own width as the tick is along the bar, the label never leaves the bar.
             "shift": f"-{tick:.2f}%", "tick_label": f"Plan up to here ({share:.0%})",
-            "says": (f"Of a {whole(total)} budget{', assumed' if assumed else ''}: {whole(spent)} spent, {whole(ahead)} planned, "
+            "says": (f"Of a {whole(total)} {word}: {whole(spent)} spent, {whole(ahead)} planned, "
                      + (f"{whole(left)} left." if left >= 0 else f"over by {whole(-left)}.")),
         }
         if left < 0:
@@ -650,7 +639,7 @@ def _top(book: Book) -> dict:
             say = f"{'You' if scope.can_edit else 'The committee'} can plan about {whole(room)} more."
     missing = sum(1 for r in book.rows if float(r.get("estimated_cost") or 0) <= 0)
     return {
-        "heading": f"{whose[0].upper()}{whose[1:]} budget for {book.semester}", "figures": figures, "bar": bar, "say": say,
+        "heading": f"{whose[0].upper()}{whose[1:]} {word} for {book.semester}", "figures": figures, "bar": bar, "say": say,
         "source": source if total > 0 else "",
         "kept": f"Plans stop at {share:.0%} of the budget, so {1 - share:.0%} is kept for charges nobody planned.",
         "empty": "" if total > 0 else "Type a budget under Budget settings to see how much you can plan.",

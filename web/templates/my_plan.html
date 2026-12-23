@@ -155,6 +155,7 @@
   <p class="notice info">{{ b.unstored }}</p>
   {% else %}
   {% set p = b.projection %}
+  {% if b.rough %}<p class="notice"><b>Rough budget.</b> {{ b.rough }}</p>{% endif %}
   <div class="kpis plantiles">
     {% for t in p.tiles %}
     <div class="card tile{% if t.tone %} tone-{{ t.tone }}{% endif %}"><div class="metric"><span class="metric-label">{{ t.label }}</span><span class="metric-value">{{ t.value }}</span></div></div>
