@@ -1,4 +1,4 @@
-"""Home: who gets it, what each role is shown, and the term-in-detail fragment."""
+"""Home: who gets it, what each role is shown, and the one Semester picker that sets every number."""
 
 from __future__ import annotations
 
@@ -29,6 +29,11 @@ def _figures(page: str) -> list[dict]:
     return [json.loads(text) for text in re.findall(r'<script type="application/json" data-mode="\w+">(.*?)</script>', page, re.S)]
 
 
+def _detail(page: str) -> str:
+    """ "This term in detail", the lower half of the page."""
+    return page[page.index('id="term-detail"'):]
+
+
 def _dollars(cell: str) -> float:
     return float(cell.replace("$", "").replace(",", ""))
 
@@ -51,25 +56,24 @@ def test_a_vp_has_no_home_and_is_sent_to_their_committee(visit):
     assert "In the bank" not in answer.text
 
 
-def test_a_vp_is_refused_the_detail_fragment(visit):
-    # The fragment holds every committee's figures and the org's income: the gate is
-    # on the route, not on whether the page that asks for it was shown.
-    for query in ({}, {"scope": "Membership"}, {"scope": "Consulting"}):
-        answer = visit("vp").get("/home/detail", params=query)
-        assert answer.status_code == 403
-        assert "Net this term" not in answer.text and "Committee budgets" not in answer.text
+def test_a_vp_asking_for_any_term_is_still_sent_away(visit):
+    # The page holds every committee's figures and the org's income: the gate is on the route.
+    for query in ({}, {"semester": "Spring 2026"}):
+        answer = visit("vp").get("/", params=query)
+        assert answer.status_code == 303 and "Net this term" not in answer.text and "Committee budgets" not in answer.text
 
 
-def test_nobody_signed_in_gets_neither_page_nor_fragment(gated):
+def test_nobody_signed_in_gets_the_page(gated):
     assert gated.get("/").status_code == 303 and gated.get("/").headers["location"].startswith("/login")
-    fragment = gated.get("/home/detail")
-    assert fragment.status_code in (303, 401) and "Net this term" not in fragment.text
+
+
+def test_the_detail_is_part_of_the_page_and_no_longer_a_route_of_its_own(visit):
+    assert visit("treasurer").get("/home/detail").status_code == 404
 
 
 def test_signed_in_through_the_gate_each_role_gets_what_the_sample_site_gives(signed_in):
     assert signed_in("treasurer").get("/").status_code == 200
     assert signed_in("vp").get("/").status_code == 303
-    assert signed_in("vp").get("/home/detail").status_code == 403
 
 
 # --- The balance: the bank's, or only the books' ------------------------------------------
@@ -182,46 +186,63 @@ def test_a_row_for_a_page_someone_cannot_open_is_dropped(visit, monkeypatch):
 # --- This term in detail -----------------------------------------------------------------
 
 
-def test_the_detail_fragment_is_a_fragment_and_names_its_address(visit):
-    answer = visit("treasurer").get("/home/detail", params={"semester": "Spring 2026", "scope": "Membership"})
-    assert answer.status_code == 200
-    assert "<html" not in answer.text and answer.text.lstrip().startswith("<section")
-    assert answer.headers["HX-Push-Url"] == "/?semester=Spring+2026&scope=Membership#term-detail"
-    assert "Spring 2026, whole term, against Spring 2025" in answer.text
-    assert "<option selected>Membership</option>" in answer.text and "<option selected>Spring 2026</option>" in answer.text
-
-
-def test_the_address_alone_gives_the_same_view(visit):
+def test_one_semester_picker_sets_every_number_on_the_page(visit):
+    """Staging #74: the picker beside the greeting, and no pickers in the detail section."""
     browser = visit("treasurer")
-    page = browser.get("/", params={"semester": "Spring 2026", "scope": "Membership"}).text
-    fragment = browser.get("/home/detail", params={"semester": "Spring 2026", "scope": "Membership"}).text
-    values = lambda text: re.findall(r'<span class="metric-value">([^<]+)</span>', text[text.index('id="term-detail"'):])  # noqa: E731
-    assert values(page) == values(fragment) and len(values(fragment)) == 4
-    # The top half stays on the current term whatever the picker says.
-    assert "Spring 2026 · week" not in page
+    now = browser.get("/").text
+    head = now[now.index('<div class="homehead">'):now.index("</form>", now.index('<div class="homehead">'))]
+    assert 'class="termpick" method="get" action="/"' in head and 'name="semester"' in head
+    offered = re.findall(r"<option (?:selected)?>([^<]+)</option>", head)
+    assert offered == list(reversed(home.ordered_semesters(home.repo.load_bundle().terms))), "newest first"
+    assert now.count('name="semester"') == 1 and 'name="scope"' not in now and "hx-get" not in _detail(now)
+
+    then = browser.get("/", params={"semester": "Spring 2026"}).text
+    assert "<option selected>Spring 2026</option>" in then
+    assert "Spring 2026, finished " in then and "Spring 2026 · week" not in then, "the line under the greeting follows the term"
+    assert "Spring 2026, whole term, against Spring 2025" in _detail(then), "and so does the detail"
+    top = lambda text: re.findall(r'<span class="metric-value">([^<]+)</span>', text[:text.index('id="term-detail"')])  # noqa: E731
+    assert top(then) != top(now), "the top half is that term's too"
 
 
-def test_a_committee_scope_narrows_the_figures(visit):
+def test_a_past_term_says_which_day_its_balance_is_for_and_shows_no_progress(visit):
     browser = visit("treasurer")
-    everything = browser.get("/home/detail").text
-    one = browser.get("/home/detail", params={"scope": "Membership"}).text
-    table = lambda text: re.findall(r'<th scope="row"[^>]*>([^<]+)</th>', text)  # noqa: E731
-    assert len(table(everything)) > 2
-    assert [name for name in table(one) if name != "Total"] == ["Membership"]
-    income = lambda text: re.findall(r'<span class="metric-value">([^<]+)</span>', text)[1]  # noqa: E731
-    assert income(one) == "$0.00" and income(everything) != "$0.00"
+    then = browser.get("/", params={"semester": "Spring 2026"}).text
+    clock = home.pace.term_clock(home.repo.load_bundle().terms, "Spring 2026")
+    assert re.search(rf"In the (bank|books) on {clock.end:%b} {clock.end.day}", then)
+    assert "<progress" not in then[:then.index('id="term-detail"')].split('class="homegrid"')[0]
+
+
+def test_the_line_under_the_greeting_says_where_the_term_is(monkeypatch):
+    terms = home.repo.load_bundle().terms
+    clock = home.pace.term_clock(terms, "Spring 2026")
+    before = dataclasses.replace(clock, today=clock.start)
+    monkeypatch.setattr(home.pd.Timestamp, "today", classmethod(lambda cls, *a, **k: clock.start - pd.Timedelta(days=3)))
+    head = home._head("Spring 2026", before)
+    assert head["said"] == f"Spring 2026 starts {clock.start:%b} {clock.start.day}" and head["progress"] is None
+    monkeypatch.undo()
+    running = dataclasses.replace(clock, today=clock.start + pd.Timedelta(days=20))
+    monkeypatch.setattr(home.pd.Timestamp, "today", classmethod(lambda cls, *a, **k: running.today))
+    head = home._head("Spring 2026", running)
+    assert head["said"] == f"Spring 2026 · week {running.week} of {running.weeks}"
+    assert head["progress"]["text"] == f"Day {running.day} of {running.length}"
+
+
+def test_a_scope_in_an_old_address_is_ignored(visit):
+    browser = visit("treasurer")
+    table = lambda text: re.findall(r'<th scope="row"[^>]*>([^<]+)</th>', _detail(text))  # noqa: E731
+    assert table(browser.get("/", params={"scope": "Membership"}).text) == table(browser.get("/").text)
+    assert len(table(browser.get("/").text)) > 2
 
 
 def test_a_nonsense_picker_falls_back_instead_of_failing(visit):
-    answer = visit("treasurer").get("/home/detail", params={"semester": "Winter 1999", "scope": "<script>"})
-    assert answer.status_code == 200
-    assert "<option selected>Organization</option>" in answer.text
-    assert "scope=Organization" in answer.headers["HX-Push-Url"] and "<script>" not in answer.headers["HX-Push-Url"]
-    assert visit("treasurer").get("/", params={"semester": "Winter 1999", "scope": "x"}).status_code == 200
+    answer = visit("treasurer").get("/", params={"semester": "Winter 1999", "scope": "<script>"})
+    assert answer.status_code == 200 and "Winter 1999" not in answer.text and "<script>alert" not in answer.text
+    current = home.default_semester(home.repo.load_bundle().transactions, home.repo.load_bundle().terms)
+    assert f"<option selected>{current}</option>" in answer.text
 
 
 def test_the_budgets_table_adds_up(visit):
-    text = visit("treasurer").get("/home/detail").text
+    text = _detail(visit("treasurer").get("/").text)
     body = text[text.index("<table"):text.index("</table>")]
     rows = re.findall(r"<tr[^>]*>(.*?)</tr>", body, re.S)
     money = [[_dollars(cell) for cell in re.findall(r">\s*(-?\$[\d,]+\.\d\d)\s*<", row)] for row in rows]
@@ -267,7 +288,7 @@ def test_listed_ticks_keep_their_percent_sign():
 
 
 def test_light_and_dark_differ_only_in_colour(visit):
-    figures = _figures(visit("treasurer").get("/home/detail").text)
+    figures = _figures(_detail(visit("treasurer").get("/").text))
     light, dark = figures[0], figures[1]
     assert light["data"][0]["y"] == dark["data"][0]["y"]
     assert json.dumps(light) != json.dumps(dark)
@@ -281,7 +302,6 @@ def test_no_terms_yet_says_so(visit, monkeypatch):
     browser = visit("treasurer")
     page = browser.get("/")
     assert page.status_code == 200 and "No terms defined yet" in page.text and "In the bank" not in page.text
-    assert browser.get("/home/detail").status_code == 404
 
 
 def test_a_term_without_dates_says_so(visit, monkeypatch):

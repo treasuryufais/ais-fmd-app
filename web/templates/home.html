@@ -2,18 +2,35 @@
 {% from "_chart.html" import chart, metric %}
 {% block title %}Home{% endblock %}
 {% block heading %}
+{% macro semester_picker() %}
+  <form class="termpick" method="get" action="/">
+    <label class="field"><span>Semester</span>
+      <select class="control" name="semester" onchange="this.form.submit()" aria-describedby="termpick-note">{% for s in picker.semesters %}<option {% if s == picker.semester %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+    </label>
+    <span class="sr" id="termpick-note">Changes every number on this page.</span>
+    <noscript><button class="btn small" type="submit">Show</button></noscript>
+  </form>
+{% endmacro %}
 {% if empty %}
-<h1>UF AIS Financial Management</h1>
+<div class="homehead">
+  <div><h1>UF AIS Financial Management</h1></div>
+  {% if picker %}<div class="termside">{{ semester_picker() }}</div>{% endif %}
+</div>
 {% else %}
 <div class="homehead">
   <div>
     <h1>Good {{ o.greeting }}, {{ me_label }}</h1>
-    <p class="lede">{{ semester }} · week {{ clock.week }} of {{ clock.weeks }}</p>
+    <p class="lede">{{ head.said }}</p>
   </div>
-  <label class="termbar">
-    <span>{{ semester }} · day {{ clock.day }} of {{ clock.length }}</span>
-    <progress max="100" value="{{ (clock.fraction * 100) | round(1) }}">{{ (clock.fraction * 100) | round | int }}%</progress>
-  </label>
+  <div class="termside">
+    {{ semester_picker() }}
+    {% if head.progress %}
+    <label class="termbar">
+      <span>{{ head.progress.text }}</span>
+      <progress max="100" value="{{ (head.progress.fraction * 100) | round(1) }}">{{ (head.progress.fraction * 100) | round | int }}%</progress>
+    </label>
+    {% endif %}
+  </div>
 </div>
 {% endif %}
 {% endblock %}
