@@ -91,7 +91,7 @@ def _done(request: Request, identity: Identity, saved: dict, *, typed: str = "",
     data.backend()
     transactions = repo.load_transactions()
     context = _common(identity) | upload.done(saved, transactions) | {
-        "state": "done", "message": saved.get("message", ""), "a": aicheck.view(transactions),
+        "state": "done", "message": saved.get("message", ""), "a": aicheck.view(transactions), "closings": aicheck.CLOSINGS,
         "balance": upload.balance_card(saved.get("bank"), typed, problem) if identity.can_write else None,
     }
     return render.page(request, "import.html", context, status=code)

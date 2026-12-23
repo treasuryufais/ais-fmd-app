@@ -15,6 +15,7 @@ import re
 import pandas as pd
 import pytest
 
+import aicheck
 import data
 import upload
 from ais_fmd.data import repositories as repo
@@ -662,6 +663,26 @@ def test_each_stored_statement_shows_how_far_it_has_got(fresh_sample, monkeypatc
 
     monkeypatch.setattr(repo, "load_spend_reviews", missing)
     assert upload.statements(repo.load_transactions())[0]["ai"]["text"] == "Not available yet"
+
+
+def test_the_saved_page_opens_while_ai_flags_are_open(visit, fresh_sample):
+    """
+    Live, 2026-12-23: the first import on production saved its 131 rows and then showed
+    "Internal Server Error". The page lists the open AI flags, and their answers were not passed to it.
+    """
+    charge = repo.load_transactions().query("budget_category.notna()").iloc[0]
+    flag = {"transaction_id": int(charge.transactionid), "booked_committee_id": int(charge.budget_category), "verdict": "question",
+            "suggested_committee_id": None, "confidence": 0.8, "reason": "Asked in a test", "message_to_vp": None, "status": "open",
+            "run_id": None, "model": "made-up-for-a-test", "prompt_version": "test"}
+    assert data.backend().insert_spend_reviews([flag], TREASURER).updated == 1
+    data.forget()
+    browser = visit("treasurer")
+    sealed = _sealed(_send(browser).text)
+    assert browser.post(PAGE + "/save", data={"staged": sealed}).headers["location"] == PAGE + "?saved=1"
+    done = browser.get(PAGE + "?saved=1")
+    assert done.status_code == 200 and "Asked in a test" in done.text
+    for label in aicheck.CLOSINGS.values():
+        assert label in done.text
 
 
 # --- What the bank said ------------------------------------------------------------------
