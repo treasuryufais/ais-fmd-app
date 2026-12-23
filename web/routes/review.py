@@ -66,11 +66,12 @@ def _link(view: str, filters: attention.Filters | None = None, **changes) -> str
     return f"{ROUTE}?{urlencode(query)}"
 
 
-def _page(request: Request, identity: Identity, *, view: str | None = None, problem: dict | None = None, code: int = 200):
+def _page(request: Request, identity: Identity, *, view: str | None = None, problem: dict | None = None,
+          code: int = 200, applied: dict | None = None):
     """
     The page. `view` forces one of the lists (a verdict that could not be applied
-    comes back to the disputes); `problem` is that verdict: the flag, what was
-    wrong with each field, and what was typed.
+    comes back to the disputes); `problem` is those verdicts by flag: what was wrong
+    with each field, and what was typed. `applied` says what did go through beside them.
     """
     data.backend()
     transactions = repo.load_transactions()
@@ -107,7 +108,7 @@ def _page(request: Request, identity: Identity, *, view: str | None = None, prob
     elif view == "disputes":
         charges = nav.way_to(identity, "events", "/events/charges")
         context.update(
-            d=disputes.view(transactions), problem=problem or {}, max_reply=disputes.MAX_REPLY,
+            d=disputes.view(transactions), problem=problem or {}, applied=applied, max_reply=disputes.MAX_REPLY,
             link_verdicts=disputes.LINK_VERDICTS, charges=charges if charges == "/events/charges" else None,
         )
     else:
@@ -307,56 +308,83 @@ def _checked_verdict(card: dict, verdict: str, destination: str, event: str, rep
     return errors
 
 
-@router.post(ROUTE + "/flags/{flag_id}")
-def decide(
-    request: Request,
-    flag_id: int,
-    verdict: str = Form(""),
-    destination: str = Form(""),
-    event: str = Form(""),
-    reply: str = Form(""),
-    _reader: Identity = Depends(_gate),
-    identity: Identity = Depends(who.writer),
-):
-    data.backend()
-    back = RedirectResponse(_link("disputes"), status_code=303)
-    card = disputes.find(disputes.view(repo.load_transactions()), flag_id)
-    if card is None:
-        render.flash(request, "warn", "That flag is no longer open, so nothing was changed.")
-        return back
-
-    reply = reply.strip()
-    typed = {"verdict": verdict, "destination": destination, "event": event, "reply": reply}
-    errors = _checked_verdict(card, verdict, destination, event, reply)
-    if errors:
-        return _page(request, identity, view="disputes", problem={"flag": flag_id, "errors": errors, "typed": typed}, code=422)
-
+def _apply_verdict(card: dict, choice: dict, actor: str) -> tuple[object, str]:
+    """One decision through the shared write path: (the result, what to say when it is the only one)."""
+    flag_id, verdict, reply = card["id"], choice["verdict"], choice["reply"]
     if card["kind"] == "link":
-        result = repo.resolve_event_dispute(flag_id, verdict, identity.email, event_id=int(event) if verdict == "relink" else None, note=reply)
-        done = {
+        result = repo.resolve_event_dispute(
+            flag_id, verdict, actor, event_id=int(choice["event"]) if verdict == "relink" else None, note=reply)
+        return result, {
             "restore": f"Link restored to {card['pointed']}. The dispute is closed.",
             "relink": "Linked to the other event. The dispute is closed.",
             "leave": "Left unlinked. The dispute is closed and that match will not be suggested again.",
         }[verdict]
-    elif verdict == "move":
-        result = repo.move_flagged_charge(flag_id, int(destination), identity.email, reply)
-        done = f"Moved to {committee_name(int(destination))}. The flag is closed and every total has updated."
-    elif verdict == "keep":
-        result = repo.resolve_flag(flag_id, flags_domain.DISMISSED, identity.email, reply)
-        done = f"Flag closed. The charge stays with {card['current_name']}."
-    else:
-        result = repo.resolve_flag(flag_id, flags_domain.RESOLVED, identity.email, reply)
-        done = "Flag marked resolved."
+    if verdict == "move":
+        destination = int(choice["destination"])
+        return (repo.move_flagged_charge(flag_id, destination, actor, reply),
+                f"Moved to {committee_name(destination)}. The flag is closed and every total has updated.")
+    if verdict == "keep":
+        return (repo.resolve_flag(flag_id, flags_domain.DISMISSED, actor, reply),
+                f"Flag closed. The charge stays with {card['current_name']}.")
+    return repo.resolve_flag(flag_id, flags_domain.RESOLVED, actor, reply), "Flag marked resolved."
 
-    if result.error:
-        # Left on the page with what was chosen. If the charge did move but the flag
-        # could not close, the card now says it has moved, and the flag can be closed.
-        return _page(request, identity, view="disputes", problem={"flag": flag_id, "errors": {"save": result.error}, "typed": typed}, code=502)
+
+@router.post(ROUTE + "/flags")
+async def decide(request: Request, _reader: Identity = Depends(_gate), identity: Identity = Depends(who.writer)):
+    """
+    Every decision chosen on the list, applied together (staging #74: choose on every
+    row, apply once). A row with no decision is left alone. If any chosen row is missing
+    a detail nothing is saved and each such row says what it needs. One the data layer
+    refuses stays on the list with its reason; the rest go through.
+    """
+    posted = dict(await _posted(request))
+    data.backend()
+    back = RedirectResponse(_link("disputes"), status_code=303)
+    asked = sorted({int(name.split("-", 1)[1]) for name, value in posted.items()
+                    if name.startswith("verdict-") and name.split("-", 1)[1].isdigit() and value})
+    if not asked:
+        render.flash(request, "warn", "Choose an answer on at least one row first. Nothing was changed.")
+        return back
+    listed = disputes.view(repo.load_transactions())
+    chosen, problems = [], {}
+    for flag_id in asked:
+        card = disputes.find(listed, flag_id)
+        if card is None:
+            continue
+        typed = {field: posted.get(f"{field}-{flag_id}", "").strip() for field in ("verdict", "destination", "event", "reply")}
+        chosen.append((card, typed))
+        errors = _checked_verdict(card, typed["verdict"], typed["destination"], typed["event"], typed["reply"])
+        if errors:
+            problems[flag_id] = {"errors": errors, "typed": typed}
+    if not chosen:
+        render.flash(request, "warn", "That flag is no longer open, so nothing was changed.")
+        return back
+    if problems:
+        # Nothing is saved; every chosen row keeps its choice.
+        kept = {card["id"]: {"errors": {}, "typed": typed} for card, typed in chosen} | problems
+        return _page(request, identity, view="disputes", problem=kept, code=422)
+
+    done, stale, refused = [], 0, {}
+    for card, typed in chosen:
+        result, said = _apply_verdict(card, typed, identity.email)
+        if result.error:
+            # Left on the page with what was chosen. If the charge did move but the flag
+            # could not close, the card now says it has moved, and the flag can be closed.
+            refused[card["id"]] = {"errors": {"save": result.error}, "typed": typed}
+        elif result.updated:
+            done.append(said)
+        else:
+            stale += 1
     data.forget()
-    if result.updated:
-        render.flash(request, "good", done)
+    said = done[0] if len(done) == 1 else f"Applied {len(done)} decisions."
+    if refused:
+        note = {"kind": "good", "text": said} if done else None
+        return _page(request, identity, view="disputes", problem=refused, code=502, applied=note)
+    if done:
+        render.flash(request, "good", said + (f" {stale} had already been closed." if stale else ""))
     else:
-        render.flash(request, "warn", "That flag was already closed, so nothing was changed.")
+        render.flash(request, "warn", "That flag was already closed, so nothing was changed." if stale == 1
+                     else "Those flags were already closed, so nothing was changed.")
     return back
 
 
@@ -378,23 +406,34 @@ def check(request: Request, _reader: Identity = Depends(_gate), identity: Identi
     return RedirectResponse(_link("ai") + (f"&run={report.run_id}" if report.run_id is not None else ""), status_code=303)
 
 
-@router.post(ROUTE + "/checks/{review_id}")
-def close_check(
-    request: Request,
-    review_id: int,
-    status: str = Form(""),
-    _reader: Identity = Depends(_gate),
-    identity: Identity = Depends(who.writer),
-):
-    if status not in aicheck.CLOSINGS:
-        raise who.Refused("That is not one of the choices.", "A flag is closed as Done or as Fine as booked.", status=422)
+@router.post(ROUTE + "/checks")
+async def close_checks(request: Request, _reader: Identity = Depends(_gate), identity: Identity = Depends(who.writer)):
+    """Every answer chosen on the AI check's flags, closed together. A flag with no answer stays open."""
+    posted = dict(await _posted(request))
+    answers = {int(name.split("-", 1)[1]): value for name, value in posted.items()
+               if name.startswith("answer-") and name.split("-", 1)[1].isdigit() and value}
+    if any(value not in aicheck.CLOSINGS for value in answers.values()):
+        raise who.Refused("That is not one of the choices.", "A flag is closed as Fine as booked or as I handled it.", status=422)
+    back = RedirectResponse(_link("ai"), status_code=303)
+    if not answers:
+        render.flash(request, "warn", "Choose an answer on at least one flag first. Nothing was changed.")
+        return back
     data.backend()
-    result = repo.resolve_spend_review(review_id, status, identity.email)
-    if result.error:
-        render.flash(request, "error", f"Could not close it: {result.error}")
-    elif result.updated:
-        render.flash(request, "good", "Closed.")
-    else:
-        render.flash(request, "warn", "That flag was already closed, so nothing was changed.")
+    closed, stale, refused = 0, 0, []
+    for review_id, status in sorted(answers.items()):
+        result = repo.resolve_spend_review(review_id, status, identity.email)
+        if result.error:
+            refused.append(result.error)
+        elif result.updated:
+            closed += 1
+        else:
+            stale += 1
     data.forget()
-    return RedirectResponse(_link("ai"), status_code=303)
+    if refused:
+        render.flash(request, "error", f"Could not close {len(refused)} of {len(answers)}: {refused[0]}")
+    elif closed:
+        render.flash(request, "good", f"Closed {closed}." + (f" {stale} had already been closed." if stale else ""))
+    else:
+        render.flash(request, "warn", "That flag was already closed, so nothing was changed." if stale == 1
+                     else "Those flags were already closed, so nothing was changed.")
+    return back
