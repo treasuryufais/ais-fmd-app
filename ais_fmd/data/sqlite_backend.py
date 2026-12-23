@@ -446,6 +446,21 @@ CREATE TABLE IF NOT EXISTS budget_requests (
     UNIQUE (committee_id, semester)
 );
 
+-- The treasurer's hidden buffer (2026-12-22). `committeebudgets.budget_amount`
+-- stays the figure a VP sees on every page. What is held back on top of it for
+-- one committee and term lives here, in a table no VP page reads, so it cannot
+-- leak through a `SELECT *` on budgets. Real budget = budget_amount + buffer_amount.
+-- `buffer_percent` is what the treasurer typed, kept to refill the form.
+CREATE TABLE IF NOT EXISTS budget_buffers (
+    termid         TEXT NOT NULL,
+    committeeid    INTEGER NOT NULL,
+    buffer_percent REAL NOT NULL DEFAULT 0,
+    buffer_amount  REAL NOT NULL DEFAULT 0,
+    updated_by     TEXT,
+    updated_at     TEXT DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (termid, committeeid)
+);
+
 -- Events a VP plans for a semester (My Plan, 2026-11-09): what, roughly when,
 -- what it should cost and who should come. Like plan lines, keyed by the
 -- semester's name and only an estimate -- it never books or reserves money.
@@ -2599,6 +2614,52 @@ class SqliteBackend(Backend):
             result.error = f"{type(exc).__name__}: {exc}"
         return result
 
+    def fetch_budget_buffers(self) -> pd.DataFrame:
+        return self._read("SELECT * FROM budget_buffers ORDER BY termid, committeeid")
+
+    def save_budget_buffers(
+        self, term_id: str, percent: float, amounts: dict[int, float], actor: str
+    ) -> UpdateResult:
+        result = UpdateResult()
+        try:
+            with self._connect() as connection:
+                connection.execute("BEGIN")
+                for committee_id, amount in amounts.items():
+                    existing = connection.execute(
+                        "SELECT buffer_percent, buffer_amount FROM budget_buffers "
+                        "WHERE termid = ? AND committeeid = ?",
+                        (term_id, int(committee_id)),
+                    ).fetchone()
+                    if existing is not None and (
+                        float(existing["buffer_amount"]) == float(amount)
+                        and float(existing["buffer_percent"]) == float(percent)
+                    ):
+                        result.unchanged += 1
+                        continue
+                    connection.execute(
+                        "INSERT INTO budget_buffers "
+                        "(termid, committeeid, buffer_percent, buffer_amount, updated_by) "
+                        "VALUES (?, ?, ?, ?, ?) ON CONFLICT (termid, committeeid) DO UPDATE SET "
+                        "buffer_percent = excluded.buffer_percent, "
+                        "buffer_amount = excluded.buffer_amount, "
+                        "updated_by = excluded.updated_by, updated_at = CURRENT_TIMESTAMP",
+                        (term_id, int(committee_id), float(percent), float(amount), actor),
+                    )
+                    self._audit(
+                        connection,
+                        transaction_id=None,
+                        action="budget buffer",
+                        actor=actor,
+                        field=f"{term_id}/committee {int(committee_id)}",
+                        old_value=existing["buffer_amount"] if existing is not None else None,
+                        new_value=float(amount),
+                    )
+                    result.updated += 1
+                connection.commit()
+        except sqlite3.Error as exc:
+            result.error = f"{type(exc).__name__}: {exc}"
+        return result
+
     def insert_term(
         self, term_id: str, semester: str, start_date: str, end_date: str, actor: str
     ) -> UpdateResult:
@@ -2850,7 +2911,7 @@ class SqliteBackend(Backend):
         with self._connect() as connection:
             tables = [
                 "spend_reviews", "llm_runs",
-                "committee_plan_lines", "budget_requests", "planned_events",
+                "committee_plan_lines", "budget_requests", "budget_buffers", "planned_events",
                 "transaction_flags", "event_links",  # before transactions, which they reference
                 "receipts", "reimbursements", "transaction_audit", "statement_balances",
                 "merchants", "uploaded_files", "transactions", "committeebudgets",

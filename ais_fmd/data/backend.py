@@ -645,6 +645,19 @@ class Backend(ABC):
     def replace_event_ideas(self, committee_id: int, season: str, rows: list[dict], actor: str) -> UpdateResult:
         return self._unsupported("Saving an idea list")
 
+    def fetch_budget_buffers(self) -> pd.DataFrame:
+        """
+        What the treasurer holds back on top of each committee's budget, per term:
+        termid, committeeid, buffer_percent, buffer_amount. Never shown to a VP.
+        """
+        raise NotImplementedError(f"{self.name} does not store budget buffers yet.")
+
+    def save_budget_buffers(
+        self, term_id: str, percent: float, amounts: dict[int, float], actor: str
+    ) -> UpdateResult:
+        """One buffer per committee and term; saving again replaces it."""
+        return self._unsupported("Saving a budget buffer")
+
     def fetch_budget_requests(
         self, committee_ids: tuple[int, ...] | None = None, semester: str | None = None
     ) -> pd.DataFrame:
