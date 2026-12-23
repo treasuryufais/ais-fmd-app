@@ -123,8 +123,8 @@ PAGES: tuple[PageInfo, ...] = (
     ),
     PageInfo(
         "My Plan", "My Plan", None, "officer",
-        "your committee's plan for this semester and next, and a budget request to the treasurer",
-        ("my plan", "plan", "planned", "next semester", "budget request", "request more budget"),
+        "your committee's plan for this semester and next",
+        ("my plan", "plan", "planned", "next semester"),
     ),
     PageInfo(
         "Reconciliation", "Reconciliation", None, "member",

@@ -8,14 +8,14 @@ where the plan goes. Past spending can fill the amounts in, and the VP edits
 from there.
 
 This semester: does the plan fit the budget, and how is each category tracking?
-Next semester: what the same season has cost before, a plan sheet compared with
-last time, and a budget request for the treasurer.
+Next semester: what the same season has cost before, and a plan sheet compared
+with last time.
 
 For the committee VPs only: the page is in `nav.VP_PAGES` and not in the
 treasurer's navigation. The committee comes from the signed-in profile, never
 from a widget, so there is nothing a VP could change to see another committee's
-plan. A plan is an estimate -- nothing here books, moves or reserves money --
-and a request is a message, like a flag.
+plan. A plan is an estimate: nothing here books, moves or reserves money, and
+nothing here asks for any. The treasurer sets every budget.
 """
 
 from __future__ import annotations
@@ -495,42 +495,3 @@ else:
          for n in dict.fromkeys(filter(None, [current, last_same]))},
         "fill_next",
     )
-
-    shell.heading("Budget request")
-    requests = _load(repo.load_budget_requests, own, upcoming)
-    if requests is None:
-        st.caption("Budget requests can't be sent from this site yet.")
-    else:
-        sent = None if requests.empty else requests.iloc[0]
-        if sent is not None:
-            when = pd.to_datetime(sent["requested_at"], errors="coerce")
-            shell.say(
-                f"Sent {'' if pd.isna(when) else when.strftime('%b %d, %Y') + ' '}"
-                f"for {format_currency(float(sent['amount']))}: {sent['reason']}",
-                caption=True,
-            )
-        if can_edit:
-            st.caption("The treasurer sets every budget. This tells them what you'd like and why.")
-            amount = st.number_input(
-                "Amount", min_value=0.0, max_value=plan.MAX_AMOUNT,
-                value=float(sent["amount"]) if sent is not None else plan.default_request(planned_next, estimate),
-                step=10.0, format="%.2f", key="plan_request_amount",
-            )
-            reason = st.text_area(
-                "What it's for", value="" if sent is None else str(sent["reason"]),
-                max_chars=plan.MAX_REASON_LENGTH, key="plan_request_reason",
-            )
-            label = "Update request" if sent is not None else "Send to the treasurer"
-            if st.button(label, key="plan_request_send"):
-                value, text, problem = plan.clean_request(amount, reason)
-                if problem:
-                    shell.notify("warning", problem)
-                else:
-                    result = repo.save_budget_request(committee_id, upcoming, value, text, own, identity.email)
-                    if result.error:
-                        shell.notify("warning", result.error)
-                    else:
-                        st.session_state[_FLASH] = f"Budget request for {upcoming} sent to the treasurer."
-                        st.rerun()
-        elif sent is None:
-            st.caption(f"{title} hasn't sent a request for {upcoming}.")

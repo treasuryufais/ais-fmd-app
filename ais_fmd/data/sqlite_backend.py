@@ -1160,7 +1160,7 @@ class SqliteBackend(Backend):
             result.error = f"{type(exc).__name__}: {exc}"
         return result
 
-    # --- Committee plans and budget requests ----------------------------------
+    # --- Committee plans ------------------------------------------------------
 
     def _scoped_read(
         self, table: str, committee_ids: tuple[int, ...] | None, semester: str | None, order: str
@@ -1506,55 +1506,6 @@ class SqliteBackend(Backend):
                       str(r.get("source") or "seed")) for r in rows if str(r.get("idea") or "").strip()])
                 connection.commit()
             result.updated = len(rows)
-        except sqlite3.Error as exc:
-            result.error = f"{type(exc).__name__}: {exc}"
-        return result
-
-    def fetch_budget_requests(
-        self, committee_ids: tuple[int, ...] | None = None, semester: str | None = None
-    ) -> pd.DataFrame:
-        return self._scoped_read(
-            "budget_requests", committee_ids, semester, "semester, committee_id"
-        )
-
-    def save_budget_request(
-        self,
-        committee_id: int,
-        semester: str,
-        amount: float,
-        reason: str,
-        allowed_committee_ids: tuple[int, ...],
-        actor: str,
-    ) -> UpdateResult:
-        result = UpdateResult()
-        if int(committee_id) not in {int(i) for i in allowed_committee_ids}:
-            result.error = "You can only send a request for your own committee."
-            return result
-        try:
-            with self._connect() as connection:
-                connection.execute("BEGIN")
-                previous = connection.execute(
-                    "SELECT amount FROM budget_requests WHERE committee_id = ? AND semester = ?",
-                    (int(committee_id), semester),
-                ).fetchone()
-                connection.execute(
-                    "INSERT INTO budget_requests (committee_id, semester, amount, reason, requested_by) "
-                    "VALUES (?, ?, ?, ?, ?) ON CONFLICT (committee_id, semester) DO UPDATE SET "
-                    "amount = excluded.amount, reason = excluded.reason, "
-                    "requested_by = excluded.requested_by, requested_at = CURRENT_TIMESTAMP",
-                    (int(committee_id), semester, float(amount), reason, actor),
-                )
-                self._audit(
-                    connection,
-                    transaction_id=None,
-                    action="budget request",
-                    actor=actor,
-                    field=f"committee {int(committee_id)} / {semester}",
-                    old_value=None if previous is None else previous["amount"],
-                    new_value=float(amount),
-                )
-                connection.commit()
-                result.updated = 1
         except sqlite3.Error as exc:
             result.error = f"{type(exc).__name__}: {exc}"
         return result

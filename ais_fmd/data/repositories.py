@@ -848,7 +848,7 @@ def dispute_event_link(
         invalidate()
     return result
 
-# --- Committee plans and budget requests --------------------------------------
+# --- Committee plans ----------------------------------------------------------
 
 @st.cache_data(ttl=60, show_spinner=False)
 def _plan_lines(version: int, committee_ids: tuple[int, ...] | None, semester: str | None) -> pd.DataFrame:
@@ -1000,21 +1000,6 @@ def load_event_ideas(committee_id: int, season: str) -> pd.DataFrame:
     return _event_ideas(data_version(), int(committee_id), season).copy()
 
 
-@st.cache_data(ttl=60, show_spinner=False)
-def _budget_requests(
-    version: int, committee_ids: tuple[int, ...] | None, semester: str | None
-) -> pd.DataFrame:
-    return backend().fetch_budget_requests(committee_ids, semester)
-
-
-def load_budget_requests(
-    committee_ids: tuple[int, ...] | None = None, semester: str | None = None
-) -> pd.DataFrame:
-    """Budget requests; `None` committees is every committee's, for the treasurer."""
-    scope = None if committee_ids is None else tuple(int(i) for i in committee_ids)
-    return _budget_requests(data_version(), scope, semester)
-
-
 @_blocked_when_read_only(_update_refusal)
 def replace_plan_lines(
     committee_id: int,
@@ -1024,23 +1009,6 @@ def replace_plan_lines(
     actor: str,
 ) -> UpdateResult:
     result = backend().replace_plan_lines(committee_id, semester, lines, allowed_committee_ids, actor)
-    if result.updated:
-        invalidate()
-    return result
-
-
-@_blocked_when_read_only(_update_refusal)
-def save_budget_request(
-    committee_id: int,
-    semester: str,
-    amount: float,
-    reason: str,
-    allowed_committee_ids: tuple[int, ...],
-    actor: str,
-) -> UpdateResult:
-    result = backend().save_budget_request(
-        committee_id, semester, amount, reason, allowed_committee_ids, actor
-    )
     if result.updated:
         invalidate()
     return result
