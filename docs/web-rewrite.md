@@ -119,6 +119,8 @@ order and with every setting, are in `web/DEPLOY.md` under "Going to production"
       preview or a laptop holding a live URL is still refused.
 - [x] The production deploy exists (`.github/workflows/web-production.yml`), off until `VERCEL_PRODUCTION` is `on`.
 - [ ] A backup of live, and `budget_buffers` pushed to it (`supabase_push.py`, on Mason's yes for that push).
+      Backup taken 2026-12-23 (`2026-12-23-155324-manual`). The dry run names that one file. The push itself
+      is still to do.
 - [ ] The 2026-12-22 corrections made on FMD Staging are repeated on live, before staging is re-copied.
 - [ ] Production variables on the host, pointing at live. The Google OAuth redirect URI for the new address
       added to the FMD1 project's OAuth client. The new VPs on live's officer list.

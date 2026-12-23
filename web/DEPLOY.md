@@ -174,11 +174,19 @@ Open Docker Desktop (the backup needs it). Then, from a checkout of `web`, which
 .venv/bin/python scripts/prod/supabase_push.py status
 ```
 
-Both ask for live's database password with the typing hidden. `status` should list one file,
+Both ask for live's database password with the typing hidden. `status` lists one file,
 `20261222180000_budget_buffers.sql`: a new table for the hidden buffer, nothing dropped, no stored
-categorization touched. Everything else the new site reads (budget requests, event plans, flags) came from
-migrations 001 to 019, which `supabase/README.md` records as already applied to live by hand, except 017.
-`push` runs it, on your yes for that push.
+categorization touched. `push` runs it, on your yes for that push.
+
+Done 2026-12-23 as far as `status`: the backup `2026-12-23-155324-manual` is LATEST, and the dry run named that
+one file. Getting there took two fixes, both in the repository now. Live's migration history held twelve
+versions with no local file, so the CLI refused the dry run until they were fetched (`supabase/README.md`).
+And `status` printed the file and then said none would run, because the script did not read the stream the
+CLI lists them on.
+
+What live has, read from that backup's `schema.sql` (table and column names only): every table and column the
+new site needs from migrations 001 to 019, except `budget_buffers`. It lacks `receipts`, `reimbursements` and
+`merchants.committee_counts`, as FMD Staging does; the site treats all three as optional.
 
 FMD Staging is missing the same table. It gets it when staging is re-copied from live in step E.
 

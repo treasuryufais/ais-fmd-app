@@ -281,12 +281,57 @@ def test_additive_sql_passes(sql):
 REPO = Path(__file__).resolve().parents[1]
 
 
-def test_only_timestamped_new_migrations_are_pushable():
-    """001-019 were applied by hand; putting them here would make db push re-run them (017 included)."""
-    names = [p.name for p in (REPO / "supabase" / "migrations").glob("*.sql")]
+# What live's own migration history held on 2026-12-23 (`supabase migration fetch --remote`). The CLI refuses
+# a dry run unless every version in that history has a local file, so these twelve sit beside the new ones.
+# They are in the history, so `db push` never runs them again.
+RECORDED_ON_LIVE = {
+    "20261019203323_001_extend_live_schema.sql", "20261019203857_003_enforce_period_locks.sql",
+    "20261019203933_005_spot_check_weights.sql", "20261019203935_006_rename_operations.sql",
+    "20261019203936_007_statement_balances.sql", "20261019203937_009_budget_term_committee_unique.sql",
+    "20261019203938_010_transaction_flags.sql", "20261019203939_012_sponsorship.sql",
+    "20261019212454_008_lock_down.sql", "20261026211825_013_profiles.sql",
+    "20261030151407_014_committee_plans.sql", "20261103210606_013_model_runs.sql",
+}
+
+
+def test_only_new_migrations_and_the_ones_live_already_recorded_are_here():
+    """
+    A hand-applied migration that live's history does NOT hold must never be here: `db push` would run
+    it again. 017 above all, which rewrites stored transactions and has deliberately not been run.
+    """
+    names = {p.name for p in (REPO / "supabase" / "migrations").glob("*.sql")}
     assert all(sp.MIGRATION_NAME.match(n) for n in names), names
-    hand_applied = {p.read_text() for p in (REPO / "ais_fmd" / "data" / "migrations").glob("*.sql")}
-    assert not any((REPO / "supabase" / "migrations" / n).read_text() in hand_applied for n in names)
+    assert RECORDED_ON_LIVE <= names, "the CLI refuses a dry run when a recorded version has no local file"
+    hand_applied = {p.stem for p in (REPO / "ais_fmd" / "data" / "migrations").glob("*.sql")}
+    for name in names - RECORDED_ON_LIVE:
+        stem = sp.MIGRATION_NAME.match(name).group(2)
+        assert stem not in hand_applied, f"{name} was applied by hand and is not in live's history"
+        assert "017" not in name and "seven_committees" not in name, name
+    hand_text = {p.read_text() for p in (REPO / "ais_fmd" / "data" / "migrations").glob("*.sql")}
+    assert not any((REPO / "supabase" / "migrations" / n).read_text() in hand_text for n in names - RECORDED_ON_LIVE)
+    newest_recorded = max(n[:14] for n in RECORDED_ON_LIVE)
+    assert all(n[:14] > newest_recorded for n in names - RECORDED_ON_LIVE), "a new migration must sort after the recorded ones"
+
+
+@pytest.mark.parametrize("args, merged", [
+    (["db", "push", "--remote", "--dry-run"], True),
+    (["db", "push", "--remote"], False),
+    (["db", "dump", "--remote", "-f", "x.sql"], False),
+])
+def test_a_dry_runs_list_is_read_and_everything_else_stays_on_the_terminal(monkeypatch, args, merged):
+    """The CLI writes "Would push these migrations" to stderr. Unread, status said none would run."""
+    seen = {}
+
+    def fake_run(command, **kwargs):
+        seen.update(kwargs, command=command)
+        return subprocess.CompletedProcess(command, 0, stdout="")
+
+    monkeypatch.setattr(sp.subprocess, "run", fake_run)
+    monkeypatch.setattr(sp.shutil, "which", lambda name: "/usr/local/bin/supabase")
+    sp.default_runner(args, {"SUPABASE_DB_PASSWORD": "x"})
+    assert seen["stdout"] is subprocess.PIPE
+    assert seen["stderr"] is (subprocess.STDOUT if merged else None)
+    assert seen["command"] == ["/usr/local/bin/supabase", *args]
 
 
 def test_claude_is_asked_before_a_push_and_denied_the_raw_cli():

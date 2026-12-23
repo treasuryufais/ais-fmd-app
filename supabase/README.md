@@ -6,24 +6,34 @@ Merging to `main` deploys the app (aisfmd.streamlit.app). A migration in
 `scripts/prod/supabase_push.py push`. That script refuses to run until it has a
 verified backup and a typed confirmation.
 
-## Why 001–019 are not in `migrations/`
+## What is in `migrations/`, and why most of 001–019 are not
 
-`ais_fmd/data/migrations/001…019` were applied by hand in the Supabase SQL
-editor, so the live database has no CLI migration history. If those files were
-in `supabase/migrations/`, the first `supabase db push` would try to run every
-one of them again. Two problems:
+Checked against live on 2026-12-23, the first time `status` was run against it.
 
-- **017 (seven committees) has deliberately not been run.** It rewrites stored
-  transactions, and that needs the treasurer's say-so.
-- The others are already live, and re-running them is not something to leave
-  to chance.
+**Twelve files that live's own migration history holds.** Between 2026-10-19 and 2026-11-03 these were applied
+through a tool that records history: 001, 003, 005, 006, 007, 008, 009, 010, 012, 013 (profiles),
+013 (model runs) and 014. The CLI refuses even a dry run unless every version in that history has a local
+file ("Remote migration versions not found in local migrations directory"), so they were fetched with
+`supabase migration fetch --remote` and committed under the timestamps live gave them. Each is the same SQL as
+the file of the same name in `ais_fmd/data/migrations/`. Because they are in the history, `db push` never runs
+them again. Do not rename or delete them, and never run the `supabase migration repair` the CLI suggests.
 
-So the CLI's history starts empty. **Only migrations written from now on go
-here**, and those are the only files `db push` can ever run.
+**New migrations**, which are the only files `db push` can ever run. Today that is
+`20261222180000_budget_buffers.sql`.
 
-`ais_fmd/data/migrations/` stays as the record of what was applied by hand.
-When 017 is approved, copy it here under a new timestamped name. It is then
-pushed like any other migration and caught by the categorization check below.
+**Not here: the rest of 001–019**, which were applied by hand in the Supabase SQL editor and so are in no
+history. If one of those files were added, the next push would run it again.
+
+- **017 (seven committees) has deliberately not been run.** It rewrites stored transactions, and that needs
+  the treasurer's say-so. When it is approved, copy it here under a new timestamped name. It is then pushed
+  like any other migration and caught by the categorization check below.
+- 011, 015, 016, 018 and 019 are on live: every table and column they create is in live's schema.
+- 002 and 004 are **not fully on live**. Live has no `receipts` or `reimbursements` table (002) and no
+  `merchants.committee_counts` column (004). FMD Staging is the same. Both apps already treat those as
+  optional, so nothing is broken, but the features behind them cannot be switched on until they are pushed.
+
+`ais_fmd/data/migrations/` stays as the record of all of them. `tests/test_supabase_push.py` pins the twelve
+names and fails if a hand-applied file that live's history does not hold turns up here.
 
 ## One-time setup (Mason, in your own terminal)
 

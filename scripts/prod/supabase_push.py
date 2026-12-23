@@ -189,10 +189,18 @@ def lint_sql(name: str, sql: str) -> list[Finding]:
 
 
 def default_runner(args: list[str], env: dict | None = None) -> subprocess.CompletedProcess:
-    """The Supabase CLI, from the repo root. Prompts still reach the terminal."""
+    """
+    The Supabase CLI, from the repo root. Prompts still reach the terminal.
+
+    A dry run is the exception: its "Would push these migrations" list is written to stderr, and that
+    list is the whole answer `pending` is after. Left on the terminal it was shown to the person and
+    never read here, so `status` printed the file and then said "0 migration(s) would run" (found on
+    the first real run against live, 2026-12-23). A dry run asks nothing, so both streams are captured.
+    """
     binary = shutil.which("supabase")
     command = [binary, *args] if binary else ["npx", "--yes", "supabase@latest", *args]
-    return subprocess.run(command, cwd=REPO_ROOT, stdout=subprocess.PIPE, text=True,
+    return subprocess.run(command, cwd=REPO_ROOT, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT if "--dry-run" in args else None, text=True,
                           env={**os.environ, **(env or {})})
 
 
