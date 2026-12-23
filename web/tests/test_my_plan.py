@@ -45,6 +45,16 @@ def _sample_data():
     data.forget()
 
 
+@pytest.fixture(autouse=True)
+def _in_term(monkeypatch):
+    """
+    Which view a bare address opens on goes by the date: this semester while it runs, the next one
+    once it is over. These tests are about the views themselves, so the term is held as still running;
+    the tests of the opening view say which they mean.
+    """
+    monkeypatch.setattr(page_module, "term_over", lambda terms, semester: False)
+
+
 @pytest.fixture
 def fresh_sample():
     """For a test that really writes: the sample data is put back afterwards."""
@@ -115,7 +125,7 @@ def test_a_vp_opens_their_own_committees_plan(visit):
     assert answer.status_code == 200
     assert "<b>Committee</b><br>Membership" in answer.text
     assert "Your plan is your own estimate. It doesn't move or reserve any money." in answer.text
-    assert f'<a href="/committee/plan" aria-current="page">This semester · {NOW}</a>' in answer.text
+    assert f'<a href="/committee/plan?view=this" aria-current="page">This semester · {NOW}</a>' in answer.text
     assert f'<a href="/committee/plan?view=next" >Next semester · {NEXT}</a>' in answer.text
 
 
@@ -289,7 +299,7 @@ def test_a_plan_is_saved_for_this_semester_and_read_back(visit, fresh_sample):
         ("Social Events", "1,400", "Two socials and the dinner"), ("meeting  food", "$1200.50"),
         ("Formal", "0.00"), ("Tabling supplies", "75"), ("", ""),
     ))
-    assert (answer.status_code, answer.headers["location"]) == (303, "/committee/plan#plan")
+    assert (answer.status_code, answer.headers["location"]) == (303, "/committee/plan?view=this#plan")
     assert _lines() == {"Social Events": (1400.0, "Two socials and the dinner"), "Meeting Food": (1200.5, None),
                         "Tabling supplies": (75.0, None)}
     assert _lines(NEXT) == {}
@@ -448,7 +458,7 @@ def test_filling_in_sets_those_amounts_and_keeps_the_rest_of_the_plan(visit, fre
     browser = visit("vp")
     browser.post(LINES, data=_rows(("Merch", "300", "hoodies"), ("Meeting Food", "10", "keep this note")))
     answer = browser.post(FILL, data={"view": "this", "basis": LAST_SPRING, "use": list(spent)})
-    assert (answer.status_code, answer.headers["location"]) == (303, "/committee/plan#plan")
+    assert (answer.status_code, answer.headers["location"]) == (303, "/committee/plan?view=this#plan")
     assert _lines() == {"Merch": (300.0, "hoodies")} | {c: (plan.round_up(a), "keep this note" if c == "Meeting Food" else None)
                                                          for c, a in spent.items()}
     assert f"Filled in all categories from {LAST_SPRING}. Change any you like." in browser.get(PAGE).text
@@ -627,3 +637,39 @@ def test_the_charges_banner_leads_to_events_charges(visit, monkeypatch):
         "lead": "2 charges need you.", "rest": "The app matched them to an event; confirm or correct the match ($80.00).", "href": "/events/charges"})
     answer = visit("vp").get(PAGE)
     assert "<b>2 charges need you.</b>" in answer.text and 'href="/events/charges"' in answer.text
+
+
+# --- Which view the page opens on --------------------------------------------------------------
+
+
+def test_once_the_term_is_over_the_page_opens_on_next_semester(visit, monkeypatch):
+    """Between terms the plan to work on is the next semester's. This semester stays one click away."""
+    asked = []
+    monkeypatch.setattr(page_module, "term_over", lambda terms, semester: asked.append(semester) or True)
+    opened = visit("vp").get(PAGE)
+    assert opened.status_code == 200 and asked == [NOW]
+    assert f'<a href="/committee/plan?view=this" >This semester · {NOW}</a>' in opened.text
+    assert f'<a href="/committee/plan?view=next" aria-current="page">Next semester · {NEXT}</a>' in opened.text
+    assert opened.text == visit("vp").get(PAGE + "?view=next").text, "the same page as asking for it by name"
+    # Asked for by name, this semester still opens, and so does anything that is not a view at all.
+    this = visit("vp").get(PAGE + "?view=this").text
+    assert f'<a href="/committee/plan?view=this" aria-current="page">This semester · {NOW}</a>' in this
+    assert visit("vp").get(PAGE + "?view=nonsense").text == opened.text
+
+
+def test_while_the_term_runs_the_page_opens_on_it(visit):
+    opened = visit("vp").get(PAGE).text
+    assert f'<a href="/committee/plan?view=this" aria-current="page">This semester · {NOW}</a>' in opened
+    assert opened == visit("vp").get(PAGE + "?view=this").text
+
+
+def test_the_term_is_over_the_day_after_its_last_day(monkeypatch):
+    from routes import committee
+
+    terms = repo.load_bundle().terms
+    start, end = date_range_for_semester(terms, NOW)
+    real = committee.pace.term_clock
+    for day, over in ((pd.Timestamp(end) - pd.Timedelta(days=3), False), (pd.Timestamp(end) + pd.Timedelta(days=1), True)):
+        monkeypatch.setattr(committee.pace, "term_clock", lambda t, s, day=day: real(t, s, as_of=day))
+        assert committee.term_over(terms, NOW) is over, day
+    assert committee.term_over(terms, None) is False and committee.term_over(terms, "Spring 2099") is False

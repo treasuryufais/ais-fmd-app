@@ -665,6 +665,21 @@ progress.neutral::-moz-progress-bar { background: var(--ink); }
 .notice.good { background: var(--positive-tint); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--positive) 35%, transparent); }
 .notice.nudge { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 
+/* Between terms: the next semester's two jobs, on the page a VP lands on. A list because they come in order. */
+.aheadcard { margin: 12px 0 6px; }
+.aheadhead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.aheadhead h2 { font-size: 16.5px; font-weight: 600; letter-spacing: -.01em; margin: 0; }
+.aheadhead .caption { margin: 0; }
+.aheadsteps { list-style: none; margin: 0; padding: 0; }
+.aheadsteps li { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.aheadsteps li + li { border-top: 1px solid var(--grid); }
+.aheadsteps li:last-child { padding-bottom: 0; }
+.aheadmark { font-size: 22px; color: var(--ink-mute); flex: none; }
+.aheadmark.done { color: var(--positive); }
+.aheadtext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.aheadtext .caption { margin: 0; }
+.aheadsteps .btn { flex: none; }
+
 /* "See the numbers": this term's row stands out; each past bar carries a mark at where this term is now. */
 .compare tr.now th, .compare tr.now td { background: var(--subtle); font-weight: 600; }
 .chip { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--subtle); color: var(--ink-soft); vertical-align: 1px; }
@@ -682,6 +697,9 @@ progress.neutral::-moz-progress-bar { background: var(--ink); }
 @media (max-width: 640px) {
   .pick.two, .tiles { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .notice.nudge { flex-direction: column; align-items: flex-start; }
+  .aheadsteps li { flex-wrap: wrap; row-gap: 8px; }
+  .aheadtext { flex-basis: calc(100% - 34px); }      /* the words take the row; the button goes under them */
+  .aheadsteps .btn { margin-left: 34px; height: 44px; }
   .cardhead h2.big, .sectionhead { font-size: 20px; }
 }
 

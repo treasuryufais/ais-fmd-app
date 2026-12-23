@@ -637,6 +637,14 @@ committee of whoever is signed in. The page passes the question on and draws wha
 - The spend bar, the Updates list and "See the numbers" are drawn by the template. The Streamlit versions
   (`ais_fmd/ui/committee_panels.py`, `ui/flags.py`) import Streamlit's components and cannot load here.
 - "N charges need you" leads to Events → Charges by a link.
+- **Between terms, a VP is shown what comes next (2026-12-23; not in the Streamlit page).** Once the last day
+  of the latest term with charges has passed, a VP's own committee page leads with "Next: Spring 2027" and the
+  two jobs in order: "Plan your events" (to Events > Plan on that semester) and "Ask for your budget" (to My
+  Plan > Next semester, at the request). Each says how far it has got, from that committee's planned events and
+  its budget request, read for the VP's own committee and nothing wider; a mark and the words "(started)" or
+  "(not started)" say which are done. A job this site cannot store is left out, and so is the card when neither
+  can be. Not shown to the treasurer or the President, on an earlier term, or while the term runs
+  (`committee.ahead`, `committee.term_over`).
 - Reimbursements, when there are any, get a Total row.
 - On a phone the tiles and the bar stack, and "See the numbers" becomes one card per term.
 
@@ -1029,24 +1037,56 @@ reading); a member's pages by eye (the sample site has no member to switch to; t
 on a device with no system face. Left as it is: tables have header cells but no caption, so a screen
 reader names a table by the heading above it.
 
+### The check against staging after #74 (2026-12-23)
+
+Mason asked for a thorough check between the staging app he had been working on and this site.
+
+- **The code.** `origin/staging` has no commit that `origin/web` lacks: #74 and #31 were merged in, and
+  PRs 79 and 80 carried #74's Home picker, Needs attention bar, My Committee and Plan changes into the pages.
+- **Both sites on the same sample database**, the Streamlit app run from this checkout (which is staging's
+  code): Home as Treasurer (bank balance, term final, dues paid and collected: the same; "Needs you" is 12
+  here and 11 there, the extra row being the budget request, which only this site has). Events > Plan for
+  Membership in Spring 2027: Budget (assumed) $6,582, Spent $0, Planned $254, Left $6,328, "You can plan about
+  $5,012 more", 7 suggestions, and the same three entries in January, on both. The plan row was written on
+  this site with two cost items and reads "$254.00 (2 items)" in Streamlit, so an itemized cost goes both ways.
+  My Committee as Treasurer (Treasury, Fall 2026): word for word, apart from this site's caption under the
+  pace chart.
+- **The hosted site on FMD Staging**, in Mason's Chrome, signed in as he left it, reading only: all twenty
+  pages and views answer 200 with no error on them, as Admin and in the borrowed Membership VP view. Home's
+  budgets table for Fall 2026 is the same, committee for committee and to the cent, as `budget_vs_actual` run
+  on FMD Staging from this checkout (Membership $5,300.00 budget and $6,499.72 spent, and the six others), and
+  My Committee for Membership shows the same two figures. After PR 81 deployed: six tabs and More at 1,027
+  wide, the page in hand kept in the bar, and "Updates on flagged charges (5)" folded under the budget.
+- **Not done:** the staging Streamlit app on the same real data. Its address
+  (aisfmd-staging.streamlit.app) answered "You do not have access to this app or it does not exist" for the
+  account signed in to Chrome, and Mason's own open tab is in a window this session cannot read. Nothing
+  that writes was pressed on the hosted site, so saves there were not exercised.
+
 ### Speed: moving between tabs (2026-12-23)
 
 Mason, after a night on the hosted site: "will the loading speed between the tabs get faster? it's loading
 kinda slow." Measured first, on the hosted site with FMD Staging behind it, from his Chrome, each page asked
 for twice and the second time kept (so the database's answers were already remembered):
 
-| Page | Before, warm |
-|---|---|
-| Home | 852 ms |
-| Events (calendar) | 1,035 ms |
-| Events > Charges | 972 ms |
-| Transactions (all) | 413 ms (551 kB of page) |
-| Events > Plan | 313 ms |
-| My Committee | 266 ms |
-| Dues | 259 ms |
-| Treasury | 217 ms |
-| Planner | 202 ms |
-| Assistant, Alerts, Settings | 56 to 92 ms (what a page costs when it works nothing out) |
+| Page | Before, warm | After (#82 on the host) |
+|---|---|---|
+| Home | 852 ms | 140 ms |
+| Events (calendar) | 1,035 ms | 230 ms |
+| Events > Charges | 972 ms | 85 ms |
+| Transactions (all) | 413 ms (551 kB of page) | 545 ms (the same page; not touched) |
+| Events > Plan | 313 ms | 140 ms |
+| My Committee | 266 ms | 95 ms |
+| Dues | 259 ms | 300 ms (not touched) |
+| Treasury | 217 ms | 265 to 350 ms (not touched) |
+| Planner | 202 ms | 245 ms (not touched) |
+| Assistant, Alerts, Settings | 56 to 92 ms (what a page costs when it works nothing out) | 64 to 80 ms |
+
+The After column is the same measurement an hour later, after #82 deployed: each page asked for three times,
+the second and third shown. The first asking of Events, Charges, Plan and My Committee after the deploy took
+1.1 to 1.5 seconds, which is the working-out being done once; Home was already 117 ms. The pages #82 did not
+touch moved by 40 to 130 ms either way, so that much is the host's own spread from one run to the next.
+A whole page change in Chrome, My Committee: the answer in 115 ms, the page finished at 288 ms, and the
+stylesheet and both scripts taken from the browser's own cache (0 ms, nothing transferred).
 
 On top of that every page asked the server again for the stylesheet and each script (56 to 330 ms apiece),
 and a page opened with nothing remembered read its tables one after another: eleven reads, 1.7 seconds.
@@ -1088,8 +1128,8 @@ Not done, and why:
 - The first page after the host has let the site go to sleep still waits for Python to start, and for the
   transactions (four requests one after another, in the shared backend).
 - All transactions is half a megabyte of page for a full term, most of it the two menus on every row.
-- Not measured on the host yet: these numbers are from the code before this change. The same measurement after
-  it deploys is the check that is left.
+- Dues, Treasury, the Planner and All transactions work their figures out afresh on every visit (250 to 550 ms
+  on the host). They are the next ones to keep.
 - What is remembered is remembered per running copy of the site. The host usually runs one; if it ran two, a
   save made on one would reach the other within five minutes (as it already did before this change).
 
@@ -1118,6 +1158,11 @@ Not done, and why:
 - The view and the slider live in the address: `/committee/plan?view=next&scale=120`. The committee is
   never in it, and neither is the semester a save goes to: a form says "this" or "next" and the server
   works out which semester that is.
+- **Which view a bare address opens on goes by the date (2026-12-23).** `/committee/plan`, the My Plan tab in
+  the bar, opens on This semester while the term runs and on Next semester once its last day has passed, when
+  the next semester is the one left to plan. The Streamlit page always opens on This semester. Every link and
+  redirect the page writes now names its view (`?view=this` or `?view=next`), so none of them depends on the
+  date.
 - The budget sheet is a form in a real table instead of Streamlit's grid. Category is a box that offers
   the standard categories and takes a typed one. Three empty rows sit at the bottom for new categories,
   and "Add another row" adds more (up to 40). It has a Total row. Left and the total are worked out when

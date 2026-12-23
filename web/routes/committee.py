@@ -35,13 +35,16 @@ from ais_fmd.config import vp_committees
 from ais_fmd.config.categories import BUDGETED_COMMITTEE_IDS, committee_name
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import budgets as budget_domain
+from ais_fmd.domain import committee_plan as plan_domain
 from ais_fmd.domain import committee_report, exports, spend_kinds, vp_history, vp_metrics
 from ais_fmd.domain import flags as flags_domain
+from ais_fmd.domain import pace
 from ais_fmd.domain import reimbursements as reimb
 from ais_fmd.domain.money import format_currency
 from ais_fmd.domain.terms import (
     attach_semester,
     date_range_for_semester,
+    default_semester,
     default_semester_index,
     ordered_semesters,
 )
@@ -156,6 +159,65 @@ def _or_none(load, *args):
         return load(*args)
     except Exception:  # noqa: BLE001 - a missing table is a deployment state, not an error
         return None
+
+
+# --- Between terms: what comes next -------------------------------------------------------
+
+
+def term_over(terms: pd.DataFrame, semester: str | None) -> bool:
+    """The term's last day has passed. Between terms, the semester to work on is the next one."""
+    clock = pace.term_clock(terms, semester) if semester else None
+    return clock is not None and clock.finished
+
+
+def ahead(identity: Identity, bundle, committee_id: int, semester: str) -> dict | None:
+    """
+    For a VP looking at a term that is over: the next semester's two jobs, and how far each has got.
+
+    1. Plan its events (Events > Plan). 2. Ask for its budget (My Plan > Next semester).
+    Only for the VP's own committee on the latest term with charges in it: an older term has nothing next.
+    """
+    if not identity.committee_scoped or identity.committee_id != committee_id:
+        return None
+    if semester != default_semester(bundle.transactions, bundle.terms) or not term_over(bundle.terms, semester):
+        return None
+    coming = plan_domain.next_semester_name(semester)
+    if coming is None:
+        return None
+    own = (int(committee_id),)
+    steps = []
+
+    to_plan = nav.way_to(identity, "events", "/events/plan")
+    planned = _or_none(repo.load_planned_events, own, coming)
+    if to_plan and planned is not None:
+        cost = 0.0 if planned.empty else float(pd.to_numeric(planned["estimated_cost"], errors="coerce").fillna(0).sum())
+        count = len(planned)
+        steps.append({
+            "title": "Plan your events", "done": count > 0,
+            "state": (f"{count} {'event' if count == 1 else 'events'} planned, about {format_currency(cost)}."
+                      if count else "Nothing planned yet. The planner suggests events from what your committee did before."),
+            "href": f"{to_plan}?{urlencode({'semester': coming})}", "action": "Open Plan",
+        })
+
+    to_ask = nav.way_to(identity, "my-plan")
+    requests = _or_none(repo.load_budget_requests, own, coming)
+    if to_ask == "/committee/plan" and requests is not None:
+        sent = None if requests.empty else requests.iloc[0]
+        when = None if sent is None else pd.to_datetime(sent["requested_at"], errors="coerce")
+        steps.append({
+            "title": "Ask for your budget", "done": sent is not None,
+            "state": ("Not sent yet. Say what you need and why, and it goes to the treasurer." if sent is None else
+                      f"Sent {'' if pd.isna(when) else when.strftime('%b %d') + ' '}for {format_currency(float(sent['amount']))}. "
+                      "You can change it until the treasurer sets the budget."),
+            "href": "/committee/plan?view=next#request", "action": "Open My Plan",
+        })
+    if not steps:
+        return None
+    window = date_range_for_semester(bundle.terms, semester)
+    return {
+        "semester": coming, "steps": steps,
+        "why": f"{semester} ended {pd.Timestamp(window[1]):%b %d}." if window is not None else f"{semester} is over.",
+    }
 
 
 def _updates(transactions: pd.DataFrame, line_ids: tuple[int, ...]) -> dict | None:
@@ -294,6 +356,7 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
     body = {
         "title": chosen_name,
         "nudge": nudge(identity, committee_id, transactions),
+        "ahead": ahead(identity, bundle, committee_id, semester),
         "freshness": vp_metrics.freshness_text(transactions, uploaded),
         "empty": None,
     }

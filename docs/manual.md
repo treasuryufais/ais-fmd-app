@@ -60,7 +60,10 @@ Read-only. Open it first.
 - **Where the money went** groups your charges by what the merchant sells (food, bar tabs, Publix).
   It is a picture of the figures on the page. It does not change anything. With many kinds, the
   small ones share the last bar, and "All N kinds of spending" under the chart lists each one.
-- Replies from the treasurer to your flags show up here too.
+- Replies from the treasurer to your flags are under the charts, in "Updates on flagged charges".
+- **Between semesters** a card at the top says what comes next, for example "Next: Spring 2027", with the two
+  jobs in order: plan your events, then ask for your budget. Each line says how far it has got ("3 events
+  planned, about $620", "Sent Dec 20 for $3,200.00") and its button takes you to the right place.
 
 ### 2. My Transactions: is every charge really ours?
 
@@ -116,7 +119,8 @@ the open charges that belong to it.
 ### 4. My Plan: the rest of the budget, and asking for money
 
 My Plan is your own worksheet. Its first line says so: "Your plan is your own estimate. It doesn't
-move or reserve any money."
+move or reserve any money." While a semester is running it opens on **This semester**. Once the semester's
+last day has passed it opens on **Next semester**, because that is the one left to plan.
 
 - **This semester** shows budget, spent, the cost of planned events still to come, and what is left
   for extras.

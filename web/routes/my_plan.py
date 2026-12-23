@@ -46,7 +46,7 @@ from ais_fmd.domain import event_ideas, vp_metrics
 from ais_fmd.domain.money import format_currency
 from ais_fmd.domain.terms import date_range_for_semester, default_semester, ordered_semesters
 from ais_fmd.ui import plan_charts
-from routes.committee import nudge
+from routes.committee import nudge, term_over
 
 router = APIRouter()
 ROUTE = "/committee/plan"
@@ -120,6 +120,16 @@ def _view(asked: str | None) -> str:
     return "next" if asked == "next" else "this"
 
 
+def _opens_on(s: Setting) -> str:
+    """
+    The view an address that names none opens on (the My Plan tab in the bar).
+
+    While a term runs, that term. Once its last day has passed the plan to work on is
+    the next semester's, so the page opens there; "This semester" is still one click away.
+    """
+    return "next" if s.upcoming and term_over(s.bundle.terms, s.current) else "this"
+
+
 def _scale(asked: str | None) -> int:
     """The slider's percent: one of its own steps, or 100."""
     text = asked or ""
@@ -131,11 +141,10 @@ def _scale(asked: str | None) -> int:
 
 
 def _address(view: str, scale: int = 100, *, basis: str = "", anchor: str = "") -> str:
-    query = {}
-    if view == "next":
-        query["view"] = "next"
-        if scale != 100:
-            query["scale"] = scale
+    # The view is always named: which one a bare address opens on depends on the date (_opens_on).
+    query = {"view": "next" if view == "next" else "this"}
+    if view == "next" and scale != 100:
+        query["scale"] = scale
     if basis:
         query["basis"] = basis
     return ROUTE + (f"?{urlencode(query)}" if query else "") + (f"#{anchor}" if anchor else "")
@@ -373,6 +382,7 @@ def _page(request: Request, identity: Identity, committee: int | None, *, view: 
     s = _setting(identity, committee)
     if isinstance(s, str):
         return render.page(request, "my_plan.html", {"state": s}, status=code)
+    view = view or _opens_on(s)
     failed = failed or {}
     context: dict = {
         "state": "plan", "title": s.title, "view": view, "scale": scale, "failed": failed,
@@ -473,7 +483,9 @@ def _next(identity: Identity, s: Setting, scale: int, basis: str, failed: dict) 
 @router.get(ROUTE)
 def my_plan(request: Request, committee: int | None = Query(None), identity: Identity = Depends(_gate)):
     p = request.query_params
-    return _page(request, identity, committee, view=_view(p.get("view")), scale=_scale(p.get("scale")), basis=p.get("basis", "")[:40])
+    asked = p.get("view")
+    return _page(request, identity, committee, view=asked if asked in ("this", "next") else "", scale=_scale(p.get("scale")),
+                 basis=p.get("basis", "")[:40])
 
 
 # --- Saving --------------------------------------------------------------------------------

@@ -31,6 +31,25 @@
   {% if b.nudge.href %}<a class="btn small" href="{{ b.nudge.href }}"><span class="icon" aria-hidden="true">link</span> Review</a>{% endif %}
 </div>
 {% endif %}
+{# Between terms: the term on this page is over, so the two jobs for the next one lead. In order, so numbered. #}
+{% if b.ahead %}
+<section class="card aheadcard" aria-labelledby="ahead-title">
+  <div class="aheadhead">
+    <h2 id="ahead-title">Next: {{ b.ahead.semester }}</h2>
+    <p class="caption small">{{ b.ahead.why }}</p>
+  </div>
+  <ol class="aheadsteps">
+    {% for step in b.ahead.steps %}
+    <li>
+      <span class="icon aheadmark{% if step.done %} done{% endif %}" aria-hidden="true">{{ "check_circle" if step.done else "radio_button_unchecked" }}</span>
+      <div class="aheadtext"><b>{{ step.title }}</b><span class="sr">{{ " (started)" if step.done else " (not started)" }}</span>
+        <span class="caption small">{{ step.state }}</span></div>
+      <a class="btn small{% if not step.done %} primary{% endif %}" href="{{ step.href }}">{{ step.action }}</a>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
 {% if not can_choose %}<p class="caption small">You are seeing only your own committee. Treasurers can view any committee.</p>{% endif %}
 <p class="caption small">{{ b.freshness }}</p>
 
