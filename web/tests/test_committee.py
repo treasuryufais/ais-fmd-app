@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 
 import pandas as pd
@@ -12,7 +13,7 @@ from ais_fmd.config import vp_committees
 from ais_fmd.config.categories import BUDGETED_COMMITTEE_IDS, committee_name
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import budgets as budget_domain
-from ais_fmd.domain import vp_metrics
+from ais_fmd.domain import spend_kinds, vp_metrics
 from ais_fmd.domain.terms import default_semester_index, ordered_semesters
 from routes import committee
 
@@ -152,7 +153,7 @@ def test_the_headline_says_where_the_budget_stands(visit):
     assert f'<div class="vbar-pct">{position["percent"]:.0f}%</div>' in page
     assert f'tone-{committee.TONES[status]}' in page
     assert "Includes charges through" in page
-    for heading in ("Where the money went", "Spending pace", "Across semesters", "Reimbursements for this committee"):
+    for heading in ("Where the money went", "Spending pace", "Reimbursements for this committee"):
         assert heading in page
     assert page.count('<div class="chart"') >= 3
 
@@ -181,13 +182,35 @@ def test_an_overspent_committee_is_told_to_speak_to_the_treasurer(visit):
     pytest.skip("the sample data has no overspent committee")
 
 
-def test_projected_burn_is_shown_only_to_the_committees_it_is_switched_on_for(visit):
+def test_the_sections_staging_dropped_are_gone(visit):
+    """Staging #74: "Money received", "Across semesters" and "Projected burn" left My Committee."""
     browser = visit("treasurer")
     for line in BUDGETED_COMMITTEE_IDS:
-        page = browser.get("/committee", params={"committee": line}).text
-        if "No budget or spending recorded" in page:
+        page = html.unescape(browser.get("/committee", params={"committee": line}).text)
+        for gone in ("Money received", "Across semesters", "Projected burn", "how this term compares"):
+            assert gone not in page, (line, gone)
+        assert "Your committee's budget and where the money went." in page
+
+
+def test_small_kinds_of_spending_fold_into_one_bar_and_a_table_lists_them_all(visit, monkeypatch):
+    browser = visit("treasurer")
+    seen = {"folded": 0, "whole": 0}
+    for line in BUDGETED_COMMITTEE_IDS:
+        page = html.unescape(browser.get("/committee", params={"committee": line}).text)
+        if "Where the money went" not in page or "Nothing spent yet" in page:
             continue
-        assert ("Projected burn" in page) == vp_committees.shows_projected_burn(vp_committees.budget_ids_for(line))
+        folded = "The small kinds are added together in the last bar." in page
+        assert folded == ("kinds of spending</summary>" in page), line
+        seen["folded" if folded else "whole"] += 1
+    if not seen["folded"]:
+        # The sample committees spend on few kinds. With a lower limit, the same page folds.
+        monkeypatch.setattr(spend_kinds, "FOLD_TO", 2)
+        page = html.unescape(browser.get("/committee", params={"committee": OWN_COMMITTEE}).text)
+        if "Nothing spent yet" in page or "No budget or spending recorded" in page:
+            pytest.skip("the sample VP's committee has spent nothing")
+        assert "The small kinds are added together in the last bar." in page
+        fold = page[page.index('<details class="payfold after-cards">'):].split("</details>")[0]
+        assert "kinds of spending</summary>" in fold and fold.count("<tr>") >= 4, "a heading row and three kinds or more"
 
 
 # --- Charges waiting on a VP -------------------------------------------------------------
