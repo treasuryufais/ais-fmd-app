@@ -102,6 +102,14 @@ def _taken_flash(request: Request) -> dict | None:
     return said if isinstance(said, dict) and said.get("text") else None
 
 
+# The pill beside the title: which books this is. The production site shows none, so anything wearing one
+# is somewhere it is safe to try things. (label, what it means)
+SOURCE_NOTES = {
+    "staging": ("STAGING", "Practice site, not the real books"),
+    "sample": ("SAMPLE", "Made-up data on this computer"),
+}
+
+
 def _common(request: Request) -> dict:
     """Added to every template. Works with nobody signed in (the sign-in page)."""
     me = getattr(request.state, "identity", None)
@@ -111,7 +119,7 @@ def _common(request: Request) -> dict:
     context = {
         "me": me,
         "source": data.SOURCE,
-        "source_note": "FMD Staging, a copy of live" if data.SOURCE == "staging" else "sample data",
+        "source_note": SOURCE_NOTES.get(data.SOURCE),
         "open_mode": who.open_mode(),
         "appearance": appearance if appearance in APPEARANCES else "system",
         "static": _static,

@@ -3,8 +3,8 @@
 For Mason. Everything here is a setting or the **name** of a secret. No value of any key or password belongs in
 this file, in a PR, or in a chat with Claude. You paste those yourself.
 
-Nothing in this file has been run yet: there is no Vercel account. The first deploy is the test, and
-"[What has not been checked](#what-has-not-been-checked)" lists what to watch for.
+Staging has been up at `https://ais-fmd-staging.vercel.app` since 2026-12-22 (steps 1 to 5 below). Production
+is "[Going to production](#going-to-production)", written 2026-12-23 and not run yet.
 
 ## What was checked on Vercel's site (2026-12-21)
 
@@ -131,6 +131,132 @@ project's OAuth client, add the redirect URI `https://ais-fmd-staging.vercel.app
 (and the production address's at cutover), and add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` on Vercel.
 Until then the preview signs in with the treasury password.
 
+## Going to production
+
+Written 2026-12-23, after Mason's go-ahead to cut over during the winter break. The shape:
+
+| | Production | Staging |
+|---|---|---|
+| Address | `https://aisfmd.vercel.app` (if the name is free) | `https://ais-fmd-staging.vercel.app` |
+| Who | Treasurer, President, VPs (each VP their own committee) | Mason, and anyone trying things out |
+| Database | Live ("FMD Database") | FMD Staging, scrambled after cutover |
+| Branch | `main` | `web`, renamed `staging` in step D |
+| Deployed by | `.github/workflows/web-production.yml` | `.github/workflows/web-preview.yml` |
+
+It is one Vercel project with two environments, so there is no second account, project or token. Real plans and
+budget requests are made on production. Staging is for practice and for trying a change before it ships.
+
+The site reads live only when two things agree: Vercel itself says the deployment is `production`, and the
+variable `AIS_FMD_DATA` says `live`. A preview deployment or a laptop can have the live key pasted into it by
+mistake and still be refused (`web/data.py`, `_guard`; tests in `web/tests/test_boot.py`).
+
+Do the steps in this order. Each one is safe to stop after.
+
+### A. A backup of live, and the one table it is missing
+
+In your own terminal, once (Claude never runs these two, and never sees the database password):
+
+```bash
+supabase login
+```
+
+```bash
+supabase link --project-ref tcdzceodgsftvfdczjpt
+```
+
+Open Docker Desktop (the backup needs it). Then, from a checkout of `web`, which is where the migration file is:
+
+```bash
+.venv/bin/python scripts/prod/supabase_push.py backup
+```
+
+```bash
+.venv/bin/python scripts/prod/supabase_push.py status
+```
+
+Both ask for live's database password with the typing hidden. `status` should list one file,
+`20261222180000_budget_buffers.sql`: a new table for the hidden buffer, nothing dropped, no stored
+categorization touched. Everything else the new site reads (budget requests, event plans, flags) came from
+migrations 001 to 019, which `supabase/README.md` records as already applied to live by hand, except 017.
+`push` runs it, on your yes for that push.
+
+FMD Staging is missing the same table. It gets it when staging is re-copied from live in step E.
+
+### B. The corrections made on staging on 2026-12-22
+
+They exist only in FMD Staging and are lost when it is re-copied, so they go to live first. In the live app:
+
+1. Import the same `Checking_12.csv` (Wells Fargo). On staging it added 131 rows, none repeating an older one.
+2. Unlock SP25. Set the two 2025-04-14 payments that have no category (-$600.00 and -$1,100.00) to Formal.
+   Delete the three rows staging deleted (-$1,100.00, -$600.00, -$6.45). Lock SP25 again.
+3. The seven event links made by hand and flags 1 to 5, if you want them on live too.
+
+### C. The production environment on Vercel
+
+1. **Variables.** Settings > Environment Variables. Add each of these with **Production only** ticked. The
+   staging ones stay as they are, on Preview only.
+
+   | Name | Value | Secret? |
+   |---|---|---|
+   | `AIS_FMD_ENV` | `production` | No |
+   | `AIS_FMD_DATA` | `live`. Production only, never Preview. This is the word that allows the live books | No |
+   | `SUPABASE_URL` | `https://tcdzceodgsftvfdczjpt.supabase.co` | No |
+   | `SUPABASE_SERVICE_KEY` | Live's secret key (Supabase > FMD Database > Project Settings > API Keys) | **Yes** |
+   | `WEB_SESSION_SECRET` | A new one, made the same way as staging's. Not the same value | **Yes** |
+   | `TREASURY_PASSWORD` | A new one for this site | **Yes** |
+   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | The same OAuth client as staging | Second: **yes** |
+   | `AIS_FMD_LLM_ENABLED` | `0` | No |
+
+2. **The address.** Settings > Domains > Add `aisfmd.vercel.app`, assigned to Production. If Vercel says the
+   name is taken, pick another and use it in the next step.
+3. **Google sign-in.** In the FMD1 Google Cloud project's OAuth client, add the redirect URI
+   `https://aisfmd.vercel.app/auth/google/callback`.
+4. **Who can sign in.** Production checks live's officer list (Settings > Officer Access), so the new VPs need
+   to be on it with their `@ufais.org` address and committee.
+5. **The switch.** GitHub > Settings > Secrets and variables > Actions > Variables: add `VERCEL_PRODUCTION`
+   with the value `on`. Nothing deploys to production until step D puts the workflow on `main`.
+
+Vercel's Standard Protection covers preview addresses only. The production address is open to the internet and
+is as private as its sign-in, the same as the Streamlit app today.
+
+### D. `web` becomes `staging`, and the first production deploy
+
+`web` already holds every commit on `staging` (checked 2026-12-23: 0 missing), so this is a rename with nothing
+to merge.
+
+1. Close PR #30 (`staging` to `main`). Its ten commits ship with the PR in step 5.
+2. GitHub > Branches: rename `staging` to `streamlit-staging`. It stays as a record and deploys nothing once
+   the Streamlit staging app is gone.
+3. Rename `web` to `staging`. GitHub moves open PRs and the branch's protection rule with the name.
+4. Streamlit Community Cloud: delete the `aisfmd-staging` app. Leave `aisfmd` (live) running.
+5. Open a PR from `staging` to `main` and merge it. That one merge updates the live Streamlit app with what
+   PR #30 held, and makes the first production deploy of the new site.
+6. On your computer:
+
+   ```bash
+   git fetch --prune origin && git branch -m web staging && git branch -u origin/staging staging
+   ```
+
+Then tell Claude it is up. Claude opens the production address, signs in as you allow, and compares its
+figures with the Streamlit app's on the same live data before any VP is sent the link.
+
+### E. After it is up
+
+- **Staging gets scrambled.** `seed-staging` re-copies live into FMD Staging, then a scrambling script replaces
+  people's names and payment details and shifts each amount by a small, steady percentage, so a coffee tab
+  stays a coffee tab. Committee names, event names and budgets stay real. The script is not written yet.
+- **Checking numbers against real data** is done by Claude on your say-so, read-only, or by opening production.
+  Staging never holds a live key.
+- **Streamlit live** stays up for a few weeks as the fallback. Both sites read and write the same database, so
+  there is nothing to move when it is switched off.
+- **`CLAUDE.md`** still says the new site never reads live. Change that section when production is up.
+
+### Turning production off
+
+Set `VERCEL_PRODUCTION` to anything but `on` to stop deploys. To take the site itself down, remove
+`AIS_FMD_DATA` from the Production variables and redeploy: it then refuses to start. The Streamlit app is
+untouched by either.
+
 ## When Claude needs you
 
 - **Now:** nothing. The site is being built locally on sample data.
@@ -170,7 +296,9 @@ No account existed, so none of this has run. In order of how likely it is to nee
 
 ## What the site does to stay safe on the host
 
-- `web/data.py` refuses to start on any Supabase project but FMD Staging, and refuses live by name.
+- `web/data.py` refuses to start on any Supabase project but FMD Staging, and reads live only on the production
+  deployment that has also been told `AIS_FMD_DATA=live` ("Going to production" above). Anywhere else a live URL
+  stops the site before it reads a row.
 - With no variables (production before cutover, or a preview with a missing one), it resolves to sample mode,
   and sample mode is refused on any host: nobody is handed a Treasurer session by a missing setting.
 - With no `WEB_SESSION_SECRET` or no `TREASURY_PASSWORD`, sign-in says "not configured" and lets nobody in.

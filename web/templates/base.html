@@ -34,7 +34,7 @@
       <form method="post" action="/profile/view"><button class="btn small" type="submit" name="person" value="">Back to my view</button></form>
     </div>
     {% endif %}
-    {% block envpill %}<span class="envpill"><b>NEW SITE</b><span>In progress · {{ source_note }}</span></span>{% endblock %}
+    {% block envpill %}{% if source_note %}<span class="envpill"><b>{{ source_note[0] }}</b><span>{{ source_note[1] }}</span></span>{% endif %}{% endblock %}
     {% block heading %}{% endblock %}
     {% if tabs %}
     <nav class="subtabs" aria-label="{{ active.title }} views">

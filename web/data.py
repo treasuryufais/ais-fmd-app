@@ -5,13 +5,14 @@ The money logic (folding retired lines,
 semesters, readable merchant names, event matching) is the app's own Python,
 imported unchanged from `ais_fmd`. Only the screens are new.
 
-Read-only so far: nothing here calls a write method. And it refuses to start
-against anything but the sample data or the FMD Staging copy, so a stray live key
-can never reach it.
+It refuses to start against anything but the sample data, the FMD Staging copy, or
+(on the host's production deployment only, see `_guard`) the live books, so a stray
+live key on a laptop or a preview can never reach them.
 """
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -30,17 +31,37 @@ from ais_fmd.domain.terms import attach_semester, ordered_semesters  # noqa: E40
 from ais_fmd.ui import txn_display as show  # noqa: E402
 
 
+# The word Mason sets, on the host's Production environment only, to say "this one is the real books".
+LIVE_SWITCH = "AIS_FMD_DATA"
+
+
+def _on_production_host() -> bool:
+    """
+    True only on the host's production deployment that has also been told, in words, to use live.
+
+    Two things must agree, because either alone can be set by mistake:
+      - VERCEL_ENV is "production". The host sets it itself; a preview deployment says "preview" and a
+        laptop has none, so neither can pass however its other settings read.
+      - AIS_FMD_DATA is "live", which is set on the Production environment and nowhere else.
+    """
+    return (os.environ.get("VERCEL_ENV", "").strip().lower() == "production"
+            and os.environ.get(LIVE_SWITCH, "").strip().lower() == "live")
+
+
 def _guard() -> str:
-    """Which data this is. Refuses the live database outright."""
+    """Which data this is: "sample", "staging" or "live". Refuses live anywhere but the production site."""
     if settings.is_sandbox():
         return "sample"
     url = settings.supabase_url()
-    if settings.LIVE_SUPABASE_REF in url or settings.STAGING_SUPABASE_REF not in url:
-        raise SystemExit(
-            "The new site only reads sample data or FMD Staging until cutover. "
-            "SUPABASE_URL must be the staging project's URL."
-        )
-    return "staging"
+    names_live, names_staging = settings.LIVE_SUPABASE_REF in url, settings.STAGING_SUPABASE_REF in url
+    if names_staging and not names_live:
+        return "staging"
+    if names_live and not names_staging and _on_production_host():
+        return "live"
+    raise SystemExit(
+        "This site reads sample data or FMD Staging. The live books are read by the production "
+        "deployment only (see web/DEPLOY.md). SUPABASE_URL must be the staging project's URL here."
+    )
 
 
 SOURCE = _guard()

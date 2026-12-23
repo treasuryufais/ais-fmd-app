@@ -6,11 +6,13 @@ name: web preview
 #
 # Off until the repository variable VERCEL_PREVIEW is set to "on", so it does
 # nothing (and fails nothing) before the Vercel project and its three secrets exist.
-# Only pushes to `web` run it; pull requests never see the secrets.
+# Only pushes to the staging branch run it; pull requests never see the secrets.
+# The branch is `web` today and takes the name `staging` at cutover (web/DEPLOY.md), so both are
+# listed and the rename needs no change here.
 
 on:
   push:
-    branches: [web]
+    branches: [web, staging]
     paths:
       - "web/**"
       - "ais_fmd/**"

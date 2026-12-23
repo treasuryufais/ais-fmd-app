@@ -109,17 +109,34 @@ Everything in `CLAUDE.md` applies. In particular:
 
 ## Cutover checklist
 
-- [ ] Every page in the parity table below is checked by Mason.
+Mason gave the go-ahead on 2026-12-23: cut over during the winter break so the new VPs plan Spring 2027 on the
+new site. He set the shape (one production site on live at `aisfmd.vercel.app`, one staging site for practice,
+`web` renamed `staging`, the Streamlit staging app retired, Streamlit live kept for a few weeks). The steps, in
+order and with every setting, are in `web/DEPLOY.md` under "Going to production".
+
+- [x] The guard in `web/data.py` lets the production deployment, and nothing else, read live. Done 2026-12-23
+      in its own PR: live needs Vercel's own `VERCEL_ENV=production` and `AIS_FMD_DATA=live` together, and a
+      preview or a laptop holding a live URL is still refused.
+- [x] The production deploy exists (`.github/workflows/web-production.yml`), off until `VERCEL_PRODUCTION` is `on`.
+- [ ] A backup of live, and `budget_buffers` pushed to it (`supabase_push.py`, on Mason's yes for that push).
+- [ ] The 2026-12-22 corrections made on FMD Staging are repeated on live, before staging is re-copied.
+- [ ] Production variables on the host, pointing at live. The Google OAuth redirect URI for the new address
+      added to the FMD1 project's OAuth client. The new VPs on live's officer list.
+- [ ] `staging` renamed `streamlit-staging`, `web` renamed `staging`, PR #30 closed, the Streamlit staging app
+      deleted. A PR from `staging` to `main`, merged by Mason, makes the first production deploy.
+- [ ] The production site's figures compared with the Streamlit app's on the same live data, before a VP is
+      sent the link.
+- [ ] FMD Staging re-copied from live and scrambled (names, payment details, amounts by a steady percentage).
+      The scrambling script is not written yet.
 - [ ] The full test suite passes, old and new.
-- [ ] A week of the treasurer and two VPs using the new site on FMD Staging.
-- [ ] The guard in `web/data.py` accepts only FMD Staging and refuses live by name. Letting production
-      read live is a code change made at this step, in its own PR, and not before.
-- [ ] Production secrets on the host, pointing at live. Google OAuth redirect URI for the new domain added to
-      the FMD1 project's OAuth client.
-- [ ] Switch the link the officers use. Keep aisfmd.streamlit.app running, read-only if possible, for two weeks.
-- [ ] Retire the Streamlit apps and delete `app.py`, `ais_fmd/views`, `ais_fmd/ui` and `.streamlit/`.
+- [ ] Switch the link the officers use. Keep aisfmd.streamlit.app running for a few weeks.
+- [ ] Retire the Streamlit app and delete `app.py`, `ais_fmd/views`, `ais_fmd/ui` and `.streamlit/`.
       First move `ais_fmd/ui/charts.py` and `ais_fmd/ui/theme.py` into `web/`: the new site draws its charts
       with them.
+- [ ] `CLAUDE.md`: the section on the web rewrite still says the new site never reads live. Mason changes it.
+
+Dropped by Mason's decision on 2026-12-23: "every page checked by Mason" and "a week of the treasurer and two
+VPs on FMD Staging" as gates. The club is paused for the break, and the Streamlit app stays up as the fallback.
 
 ## Where it stands
 
@@ -133,7 +150,7 @@ Everything in `CLAUDE.md` applies. In particular:
 | 5. Parity check | Done 2026-12-22 on the sample data; what was compared, and how, is under "The parity check" below the parity table. Two things changed on the new site because of it (the Transactions list's opening term; sorting on a phone). Still open, and not something a sweep on sample data can close: a real Member in the browser, FMD Staging, and Mason's own look at each page |
 | 6. Richer planner | Done 2026-12-22: Events > Plan shows a month, the whole semester or one week (`span=` in the address); a drag crosses months in the semester view, and from a month onto the neighbouring month's days shown beside it; the page says the plan is the committee's one saved plan and who last changed it. See "Events > Plan: the semester and the week" |
 | 7. Fresh design | **Done** (2026-12-22). Mason chose **Glass** from four directions tried on the real pages. It is now the site's one stylesheet (`web/static/fmd.css`), with the rules for later pages in `DESIGN.md` at the top of the repository; the preview page, its bar and the other three directions are deleted. What it is, what was checked and what was not: "The design" below the parity table |
-| 8. Cutover | Not started |
+| 8. Cutover | Started 2026-12-23 on Mason's go-ahead. Done: the guard that lets only the production deployment read live, the production deploy workflow, and the steps for Mason (`web/DEPLOY.md`, "Going to production"). Nothing has touched live yet: the backup, the push, the production variables and the branch rename are Mason's, in that order |
 
 Shared code (`ais_fmd/`) changed for the rewrite, for Mason to carry to `staging`:
 

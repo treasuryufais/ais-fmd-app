@@ -123,18 +123,70 @@ def test_the_site_is_on_sample_data_here():
     assert data.SOURCE == "sample"
 
 
+LIVE_URL = f"https://{settings.LIVE_SUPABASE_REF}.supabase.co"
+STAGING_URL = f"https://{settings.STAGING_SUPABASE_REF}.supabase.co"
+REFUSED = "live books are read by the production deployment only"
+
+
+@pytest.fixture
+def host(monkeypatch):
+    """Set where the site thinks it is running: the host's own word, and Mason's."""
+    def at(vercel_env=None, data_word=None, url=""):
+        monkeypatch.setenv("AIS_FMD_ENV", "production")
+        monkeypatch.setenv("SUPABASE_URL", url)
+        for name, value in (("VERCEL_ENV", vercel_env), ("AIS_FMD_DATA", data_word)):
+            if value is None:
+                monkeypatch.delenv(name, raising=False)
+            else:
+                monkeypatch.setenv(name, value)
+    return at
+
+
 @pytest.mark.parametrize("url", [
-    f"https://{settings.LIVE_SUPABASE_REF}.supabase.co",
+    LIVE_URL,
     "https://someotherproject.supabase.co",
     "",
     # A URL that mentions staging but is the live project is still refused.
-    f"https://{settings.LIVE_SUPABASE_REF}.supabase.co/?{settings.STAGING_SUPABASE_REF}",
+    f"{LIVE_URL}/?{settings.STAGING_SUPABASE_REF}",
 ])
-def test_the_guard_refuses_everything_but_staging(monkeypatch, url):
-    monkeypatch.setenv("AIS_FMD_ENV", "production")
-    monkeypatch.setenv("SUPABASE_URL", url)
-    with pytest.raises(SystemExit, match="only reads sample data or FMD Staging"):
+def test_the_guard_refuses_everything_but_staging_off_the_production_site(host, url):
+    host(url=url)
+    with pytest.raises(SystemExit, match=REFUSED):
         data._guard()
+
+
+@pytest.mark.parametrize("vercel_env, data_word", [
+    (None, "live"),            # a laptop with the word set
+    ("preview", "live"),       # the staging site with the word set by mistake
+    ("development", "live"),
+    ("production", None),      # the production site before Mason has said so
+    ("production", "staging"),
+    ("production", ""),
+])
+def test_live_needs_the_hosts_word_and_masons(host, vercel_env, data_word):
+    host(vercel_env, data_word, LIVE_URL)
+    with pytest.raises(SystemExit, match=REFUSED):
+        data._guard()
+
+
+def test_the_production_site_reads_live_when_both_say_so(host):
+    host("production", "live", LIVE_URL)
+    assert data._guard() == "live"
+    host(" Production ", " LIVE ", LIVE_URL)
+    assert data._guard() == "live"
+
+
+@pytest.mark.parametrize("url", ["https://someotherproject.supabase.co", "", f"{LIVE_URL}/?{settings.STAGING_SUPABASE_REF}"])
+def test_the_production_site_still_refuses_a_url_that_is_not_plainly_live(host, url):
+    host("production", "live", url)
+    with pytest.raises(SystemExit, match=REFUSED):
+        data._guard()
+
+
+def test_the_word_live_does_not_turn_staging_into_live(host):
+    """The answer comes from the database the site reads, never from the word alone."""
+    host("production", "live", STAGING_URL)
+    assert data._guard() == "staging"
 
 
 def test_the_guard_accepts_staging(monkeypatch):
@@ -159,3 +211,20 @@ def test_forgetting_the_data_also_empties_the_shared_loaders():
     assert repo.load_bundle().transactions.equals(held.transactions)
     data.forget()
     assert repo.data_version() != before
+
+
+@pytest.mark.parametrize("source, shown", [
+    ("sample", "SAMPLE"),
+    ("staging", "STAGING"),
+    ("live", None),
+])
+def test_only_a_practice_site_wears_the_pill(visit, monkeypatch, source, shown):
+    """The real books carry no label, so a label always means it is safe to try things."""
+    client = visit("treasurer")
+    monkeypatch.setattr(data, "SOURCE", source)
+    monkeypatch.setattr(data, "read_ahead", lambda: None)
+    page = client.get("/help").text
+    assert ('class="envpill"' in page) is bool(shown)
+    if shown:
+        assert f"<b>{shown}</b>" in page
+    assert "NEW SITE" not in page
