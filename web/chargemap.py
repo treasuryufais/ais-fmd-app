@@ -31,14 +31,18 @@ from ais_fmd.auth import Identity
 from ais_fmd.config import categories, vp_committees
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import charge_links as cl
+from ais_fmd.domain import events as events_domain
 from ais_fmd.ui import charge_map as words     # only its text: labels, tooltips and how a status reads
 
 ROUTE = "/events/charges"
-SHOWS = {"review": ("Needs review", cl.FILTER_REVIEW), "confirmed": ("Confirmed", cl.FILTER_CONFIRMED),
+# "confirmed" keeps its name in the address; it shows what is settled: confirmed, or filed as needing no event.
+SHOWS = {"review": ("Needs review", cl.FILTER_REVIEW), "confirmed": ("Done", cl.FILTER_CONFIRMED),
          "all": ("All", cl.FILTER_ALL)}
 STEPS = ("dispute", "unlink")
-UNDO = "charges_undo"            # the one reversible last change, in the session: {"tid", "event_id", "text", "by"}
+UNDO = "charges_undo"            # the one reversible last change, in the session: {"tid", "event_id", "text", "by"[, "filed"]}
+LAST = "charges_last"            # the answer just given in the panel, shown once above the next charge: {"tid", "text", "by", "next"}
 MOST_REASON = 200           # what the backend keeps of an unlink's reason
+EVENT_REACH = 21            # an event's panel looks this many days either side of it for charges
 
 
 def _dow(day: date) -> str:
@@ -151,7 +155,8 @@ class Asked:
     show: str = "review"
     charge: int | None = None        # the charge whose panel is open
     step: str = ""                   # "dispute" or "unlink": that panel's second step
-    to: int | None = None            # an event picked for the open charge by clicking its card
+    event: int | None = None         # the event whose panel is open (what it cost, and what may belong to it)
+    done: bool = False               # the review ran out of charges: the panel says so
     bulk: bool = False               # the bulk confirm, waiting for "Yes"
 
     def href(self, **changes) -> str:
@@ -167,15 +172,21 @@ class Asked:
             query.append(("charge", str(now["charge"])))
             if now["step"]:
                 query.append(("step", now["step"]))
-            if now["to"] is not None:
-                query.append(("to", str(now["to"])))
+        elif now["event"] is not None:
+            query.append(("event", str(now["event"])))
+        elif now["done"]:
+            query.append(("done", "1"))
         elif now["bulk"]:
             query.append(("bulk", "1"))
         return ROUTE + (f"?{urlencode(query)}" if query else "")
 
     def closed(self) -> str:
         """This view with no panel open and nothing waiting."""
-        return self.href(charge=None, step="", to=None, bulk=False)
+        return self.href(charge=None, step="", event=None, done=False, bulk=False)
+
+    def at(self, charge_id: int) -> str:
+        """This view with that charge's panel open."""
+        return self.href(charge=charge_id, step="", event=None, done=False, bulk=False)
 
 
 def _whole(raw: object) -> int | None:
@@ -205,8 +216,8 @@ def read(params, identity: Identity) -> Asked:
     step = str(params.get("step") or "")
     return Asked(
         month=_month(params.get("month")), committee=committee, show=show if show in SHOWS else "review",
-        charge=_whole(params.get("charge")), step=step if step in STEPS else "", to=_whole(params.get("to")),
-        bulk=params.get("bulk") == "1",
+        charge=_whole(params.get("charge")), step=step if step in STEPS else "", event=_whole(params.get("event")),
+        done=params.get("done") == "1", bulk=params.get("bulk") == "1",
     )
 
 
@@ -223,6 +234,23 @@ def may_confirm(scope: Scope, charge: cl.ChargeItem) -> bool:
             and (not scope.scoped or (charge.committee_id is not None and charge.committee_id in scope.lines)))
 
 
+def may_accept(book: Book, charge: cl.ChargeItem) -> bool:
+    """A suggestion (nothing stored yet) that this person may say yes to: their own charge, an event they may book to."""
+    scope = book.scope
+    return (scope.can_act and charge.state == cl.SUGGESTED and book.money_ok(charge.event_id)
+            and (not scope.scoped or (charge.committee_id is not None and charge.committee_id in scope.lines)))
+
+
+def may_reject(scope: Scope, charge: cl.ChargeItem) -> bool:
+    """
+    "Not this event" in one click: a suggestion, or the treasurer's no to a guess.
+    A VP's no to a stored link goes to the treasurer with a reason instead (the dispute step).
+    """
+    if not scope.can_act or charge.event_id is None:
+        return False
+    return charge.state == cl.SUGGESTED or (charge.state == cl.INFERRED and not scope.scoped)
+
+
 def link_choices(book: Book, charge: cl.ChargeItem) -> list[int]:
     """Events within a month of the charge that this person may book it to, closest first."""
     days = pd.to_datetime(book.events["event_date"], errors="coerce").dt.date
@@ -231,20 +259,20 @@ def link_choices(book: Book, charge: cl.ChargeItem) -> list[int]:
     return sorted(found, key=lambda e: (abs((book.event_day(e) - charge.day).days), e))
 
 
-def alternatives(book: Book, charge: cl.ChargeItem) -> list[tuple[int, float]]:
-    """Up to two other events nearby, best first, never a pair that was disputed, only ones this person may book to."""
+def alternatives(book: Book, charge: cl.ChargeItem, limit: int = 3) -> list[tuple[int, float]]:
+    """Up to `limit` other events nearby, best first, never a pair that was turned down, only ones this person may book to."""
     if not book.scope.can_act or not may_move(book.scope, charge):
         return []
     allowed = {int(e) for e in book.events["event_id"] if book.money_ok(int(e))}
     return cl.runner_ups(book.money, charge.id, book.events, book.committees, exclude_event=charge.event_id,
-                         rejected=book.rejections, allowed_event_ids=allowed)
+                         rejected=book.rejections, allowed_event_ids=allowed, limit=limit)
 
 
 def targets(book: Book, full: cl.ViewModel, charge: cl.ChargeItem) -> set[int]:
     """
     Every event the page offers for this charge: the cards it can be dropped on
-    (the month's events), the panel's list (within a month of the charge), the
-    "other events nearby", and the suggested event itself.
+    (the month's events), the panel's list (within a month of the charge), its
+    likely events, and the suggested event itself.
     """
     if not may_move(book.scope, charge):
         return set()
@@ -264,19 +292,22 @@ def _committees(book: Book) -> list[int]:
     return sorted(present, key=lambda c: categories.committee_name(c))
 
 
-def _charge(charge: cl.ChargeItem, event: cl.EventItem | None, asked: Asked, *, scope: Scope, note: str | None) -> dict:
+def _charge(charge: cl.ChargeItem, event: cl.EventItem | None, asked: Asked, *, book: Book, note: str | None) -> dict:
+    scope = book.scope
     return {
         "id": charge.id, "label": charge.label, "amount": _money(charge.amount), "day": _dow(charge.day),
         "category": charge.category, "state": charge.state, "tier": charge.tier, "word": words.state_text(charge),
         "event": charge.event_id if charge.event_id is not None and charge.state != cl.UNLINKED else None,
         "committee": charge.color_key, "selected": charge.id == asked.charge, "weak": charge.tier == cl.T_WEAK,
         "draggable": scope.can_act and may_move(scope, charge), "confirmable": may_confirm(scope, charge),
+        # Saying yes to a suggestion links it: the box's button does that in one click.
+        "accept": charge.event_id if may_accept(book, charge) else None,
         "note": note, "tip": words.tooltip(charge), "aria": words.aria_label(charge, event),
-        "href": asked.href(charge=charge.id, step="", to=None, bulk=False),
+        "href": asked.at(charge.id),
     }
 
 
-def _event(event: cl.EventItem, book: Book, asked: Asked, picking: cl.ChargeItem | None) -> dict:
+def _event(event: cl.EventItem, book: Book, asked: Asked) -> dict:
     facts = [_dow(event.day)] + ([f"{event.attendance} came"] if event.attendance is not None else [])
     label = f"{event.title}, {_dow(event.day)}, {event.committee or 'no committee'}."
     if event.money_visible:
@@ -285,8 +316,6 @@ def _event(event: cl.EventItem, book: Book, asked: Asked, picking: cl.ChargeItem
     else:
         label += " Money hidden."
     droppable = book.scope.can_act and book.money_ok(event.id)
-    # With a charge open that may be moved, a card picks that event for it; otherwise it leads to the calendar.
-    pick = picking is not None and droppable and event.id != picking.event_id
     return {
         "id": event.id, "title": event.title, "facts": " · ".join(facts), "committee": event.committee or "No committee",
         "color": event.color_key, "money_visible": event.money_visible,
@@ -294,8 +323,8 @@ def _event(event: cl.EventItem, book: Book, asked: Asked, picking: cl.ChargeItem
         "inferred": _money(event.inferred_total, False) if event.inferred_total else "",
         "owner": event.committee or "its committee", "droppable": droppable,
         "tip": event.title + (" · " + event.location if event.location else ""), "aria": label,
-        "href": asked.href(to=event.id, step="") if pick else book.calendar_href(event.id),
-        "picks": pick,
+        # A card opens the event's own panel: what it cost, and the open charges that may belong to it.
+        "href": asked.href(event=event.id, charge=None, step="", done=False, bulk=False),
     }
 
 
@@ -333,37 +362,49 @@ def view(book: Book, asked: Asked) -> dict:
     month_word = calendar.month_name[month[1]]
 
     done = cl.progress(full)
-    reviewable = done["need_you"] + done["unlinked"]
+    # What is left: for someone who can answer, the review queue (a charge waiting on the treasurer is not in it).
+    queue = cl.review_queue(full) if scope.can_act else []
+    left = queue if scope.can_act else [c.id for c in full.charges.values() if c.state in (cl.INFERRED, cl.SUGGESTED, cl.UNLINKED)]
+    waiting = done["total"] - done["done"] - len(left)
+    detail = f"{done['done']} of {done['total']} done in {month_word}"
+    if left:
+        detail += f". ${sum(full.charges[i].amount for i in left):,.0f} still to match"
+    if waiting:
+        detail += f". {waiting} waiting on the treasurer"
+    review = {
+        "headline": f"{cl.plural(len(left), 'charge')} to review" if left else f"{month_word} is done", "detail": detail + ".",
+        "start": asked.at(queue[0]) if queue else "",
+    }
     picture = cl.money_picture(full)
-    total = sum(amount for amount, _ in picture.values()) or 1.0
-    parts = [("confirmed", "Confirmed"), ("unconfirmed", "Not yet confirmed"), ("suggestion", "Suggestions"), ("none", "Not on an event")]
+    # A part with no charges in it is left out.
+    parts = [(key, name) for key, name in (("confirmed", "Confirmed"), ("filed", "No event needed"), ("unconfirmed", "Not yet confirmed"),
+                                           ("suggestion", "Suggestions"), ("none", "Not on an event")) if picture[key][1]]
+    total = sum(picture[key][0] for key, _ in parts) or 1.0
     strip = {
         "parts": [{"key": key, "name": name, "amount": _money(picture[key][0], False), "count": cl.plural(picture[key][1], "charge"),
                    "width": f"{picture[key][0] / total * 100:.2f}", "drawn": picture[key][0] > 0} for key, name in parts],
         "says": f"{month_word} charges by status: " + "; ".join(
             f"{name} {_money(picture[key][0], False)}, {cl.plural(picture[key][1], 'charge')}" for key, name in parts),
     }
-    tiers = {tier: sum(1 for c in full.charges.values() if c.tier == tier) for tier in cl.TIERS}
 
     table = None
     if not scope.scoped and committee is None and full.charges:
         table = [{
             "name": row["name"], "confirmed": row["confirmed"], "unconfirmed": row["unconfirmed"], "review": row["review"],
             "oldest": "" if row["oldest"] is None else cl.plural(row["oldest"], "day"),
-            "href": asked.href(committee=row["id"], charge=None, bulk=False) if row["id"] in present else "",
+            "href": asked.href(committee=row["id"], charge=None, event=None, done=False, bulk=False) if row["id"] in present else "",
         } for row in cl.committee_table(full, book.today)]
 
-    notes = {c.id: f"Not this event: {book.event_title(c.rejected_event_id)} — sent to the treasurer "
+    notes = {c.id: f"Not {book.event_title(c.rejected_event_id)}: sent to the treasurer "
                    f"{cl.age_text(c.rejected_at, book.today) or 'already'}"
              for c in model.charges.values() if c.rejected_event_id is not None}
-    open_charge = full.charges.get(asked.charge) if asked.charge is not None else None
-    picking = open_charge if open_charge is not None and scope.can_act and may_move(scope, open_charge) else None
+    notes.update({c.id: c.filed_note for c in model.charges.values() if c.filed_note})
 
     def drawn(charge_id: int) -> dict:
         charge = model.charges[charge_id]
-        return _charge(charge, model.events.get(charge.event_id), asked, scope=scope, note=notes.get(charge_id))
+        return _charge(charge, model.events.get(charge.event_id), asked, book=book, note=notes.get(charge_id))
 
-    cards = {event_id: _event(event, book, asked, picking) for event_id, event in model.events.items()}
+    cards = {event_id: _event(event, book, asked) for event_id, event in model.events.items()}
     weeks = []
     for week in model.weeks:
         if not week.charge_ids and not week.event_ids:
@@ -385,40 +426,37 @@ def view(book: Book, asked: Asked) -> dict:
     groups = [{"event": cards[event.id], "charges": by_event.get(event.id, [])}
               for event in sorted(model.events.values(), key=lambda e: (e.day, e.id))]
 
+    # Every strong and probable match in the month at once (never a weak guess). It asks first.
     bulk = None
-    if scope.can_act:
-        ids = cl.bulk_ids(model, scope.my_ids)
-        weak = cl.weak_ids(model, scope.my_ids)
-        summary = cl.bulk_summary(model, ids)
-        noun = "strong & probable match" + ("" if len(ids) == 1 else "es")
+    ids = cl.bulk_ids(full, scope.my_ids) if scope.can_act else []
+    if ids:
+        weak = cl.weak_ids(full, scope.my_ids)
+        summary = cl.bulk_summary(full, ids)
         bulk = {
-            "ids": ids,
-            "label": (f"Confirm {len(ids)} {noun} · ${summary['total']:,.0f} · {scope_label} · {month_word}"
-                      if ids else "No strong or probable matches to confirm"),
-            "asking": asked.bulk and bool(ids), "href": asked.href(bulk=True, charge=None) + "#bulk",
-            "question": (
-                f"Confirm {len(ids)} links worth ${summary['total']:,.0f} in {month_word}? By status: "
-                + ", ".join(f"{n} {name} (${amount:,.0f})" for name, (n, amount) in summary["by_tier"].items())
-                + ". By committee: "
-                + ", ".join(f"{name} {n} (${amount:,.0f})" for name, (n, amount) in summary["by_committee"].items()) + ". "
-                + (f"Weak guesses ({len(weak)}) are left for you to check one by one. " if weak else "")
-                + "A confirmed link counts as what the event cost, so only do this once you've looked."),
+            "ids": ids, "label": f"Confirm {len(ids)} likely",
+            "tip": f"Confirm every strong and probable match at once: ${summary['total']:,.0f}. It asks first.",
+            "asking": asked.bulk, "href": asked.href(bulk=True, charge=None, event=None, done=False) + "#review",
+            "question": f"Confirm {cl.plural(len(ids), 'link')} worth ${summary['total']:,.0f} in {month_word}?",
+            "rest": (", ".join(f"{name} {n} (${amount:,.0f})" for name, (n, amount) in summary["by_committee"].items()) + ". "
+                     + (f"{cl.plural(len(weak), 'weak guess', 'weak guesses')} left for you to check. " if weak else "")
+                     + "Confirmed links count as what each event cost."),
         }
 
     return {
         "state": "map", "asked": asked, "full": full, "model": model, "month_word": month_word, "scope_label": scope_label,
         "months": [{"value": f"{y}-{m:02d}", "name": f"{calendar.month_name[m]} {y}", "on": (y, m) == month} for y, m in months],
-        "earlier": asked.href(month=months[at - 1], charge=None, bulk=False) if at > 0 else "",
-        "later": asked.href(month=months[at + 1], charge=None, bulk=False) if at < len(months) - 1 else "",
+        "earlier": asked.href(month=months[at - 1], charge=None, event=None, done=False, bulk=False) if at > 0 else "",
+        "later": asked.href(month=months[at + 1], charge=None, event=None, done=False, bulk=False) if at < len(months) - 1 else "",
         "committees": [{"id": c, "name": categories.committee_name(c)} for c in present], "committee": committee,
-        "shows": [{"key": key, "label": label, "on": key == asked.show, "href": asked.href(show=key, charge=None, bulk=False)}
+        "shows": [{"key": key, "label": label, "on": key == asked.show,
+                   "href": asked.href(show=key, charge=None, event=None, done=False, bulk=False)}
                   for key, (label, _) in SHOWS.items()],
-        "confirmed": done["confirmed"], "total": cl.plural(done["total"], "charge"), "reviewable": reviewable,
-        "strip": strip if full.charges else None,
-        "tiers": " · ".join(f"{cl.TIER_WORDS[t]} {tiers[t]}" for t in cl.TIERS if tiers[t]),
+        "review": review if full.charges else None, "queue": queue, "strip": strip if full.charges else None,
         "table": table, "weeks": weeks, "groups": groups, "loose": loose, "bulk": bulk,
         "nothing": not full.charges and not full.events,
-        "legend": [{"tier": tier, "text": f"{cl.TIER_GLYPHS[tier]} {cl.TIER_WORDS[tier]}"} for tier in cl.TIERS],
+        # The key shows a sample of each line that is on screen; a charge on no event has no line.
+        "legend": [{"tier": tier, "text": f"{cl.TIER_GLYPHS[tier]} {cl.TIER_WORDS[tier]}"} for tier in cl.TIERS
+                   if tier not in (cl.T_NONE, cl.T_FILED) and any(c.tier == tier for c in model.charges.values())],
     }
 
 
@@ -452,53 +490,131 @@ def _history(charge_id: int) -> list[str]:
     return lines
 
 
+MATCH_LEAD = {cl.T_CONFIRMED: "Confirmed for", cl.T_STRONG: "Strong match", cl.T_PROBABLE: "Probable match",
+              cl.T_WEAK: "Weak guess", cl.T_SUGGESTION: "Possible match"}
+
+
 def panel(book: Book, seen: dict, asked: Asked) -> dict:
-    """The open charge: why it was matched, what has happened to it, and what this person may do about it."""
-    scope, full = book.scope, seen["full"]
+    """
+    The open charge, as one question: which event was this for? Top to bottom:
+    the charge, its best match with yes and no, the next-likeliest events, then
+    the other answers (another event, or no event at all).
+    """
+    scope, full, queue = book.scope, seen["full"], seen["queue"]
     charge = full.charges.get(asked.charge)
     if charge is None:
-        return {"missing": True, "title": "Charge"}
+        return {"missing": True}
     event = full.events.get(charge.event_id) if charge.event_id is not None else None
     score = charge.match_score
-    facts = [_dow(charge.day), charge.category]
-    if event is not None:
-        facts.append(f"{'on' if charge.state != cl.SUGGESTED else 'may belong to'} {event.title} ({_dow(event.day)})")
     committee = categories.committee_name(charge.committee_id) if charge.committee_id is not None else None
     linked = charge.state in (cl.INFERRED, cl.CONFIRMED)
     out = {
-        "missing": False, "id": charge.id, "label": charge.label, "title": f"{charge.label} · {_money(charge.amount)}",
-        "state": words.state_text(charge),
-        "score": f"match score {score:.2f}" if score is not None and charge.tier != cl.T_CONFIRMED else "",
-        "facts": " · ".join(facts), "details": charge.details or "(no bank text)", "history": _history(charge.id),
-        "rejected": (f"{book.event_title(charge.rejected_event_id)}", cl.age_text(charge.rejected_at, book.today) or "already")
-        if charge.rejected_event_id is not None else None,
-        "why": cl.plain_why(charge.reason, event.title if event else None, committee=None if scope.scoped else committee,
-                            likely=charge.likely) if charge.reason else "",
+        "missing": False, "id": charge.id, "label": charge.label, "amount": _money(charge.amount),
+        "when": f"{_dow(charge.day)}, {charge.category}", "category": charge.category,
+        "details": charge.details or "(no bank text)", "history": _history(charge.id),
+        "rejected": (f"Not {book.event_title(charge.rejected_event_id)}: sent to the treasurer "
+                     f"{cl.age_text(charge.rejected_at, book.today) or 'already'}.") if charge.rejected_event_id is not None else "",
         "event_name": book.event_name(charge.event_id) if charge.event_id is not None else "",
         "event_title": book.event_title(charge.event_id), "can_act": scope.can_act, "step": "",
-        "confirm": False, "accept": None, "dispute": False, "unlink": False, "others": [], "move": None, "locked": False,
+        "match": None, "filed": None, "likely": None, "more": None, "locked": False, "left": "", "skip": "",
     }
     if asked.step == "dispute" and scope.scoped and scope.can_act and linked:
         return out | {"step": "dispute"}
     if asked.step == "unlink" and scope.is_treasurer and linked:
         return out | {"step": "unlink"}
-    if not scope.can_act:
-        return out
-    out["confirm"] = may_confirm(scope, charge)
-    if charge.state == cl.SUGGESTED and event is not None and book.money_ok(event.id):
-        out["accept"] = event.id
-    out["dispute"] = linked and scope.scoped
-    out["unlink"] = linked and scope.is_treasurer
-    out["others"] = [{"id": event_id, "name": book.event_name(event_id), "score": f"match score {score_:.2f}"}
-                     for event_id, score_ in alternatives(book, charge)]
-    if may_move(scope, charge):
-        choices = link_choices(book, charge)
-        out["move"] = {
-            "label": "Link to event" if charge.state in (cl.UNLINKED, cl.SUGGESTED) else "Move to another event",
-            "choices": [{"id": event_id, "name": book.event_name(event_id)} for event_id in choices],
-            "picked": asked.to if asked.to in choices else None,
-            "placeholder": "Events within a month of this charge" + (" (your committee's)" if scope.scoped else ""),
+
+    if event is not None:
+        why = (cl.plain_why(charge.reason, "the event", committee=None if scope.scoped else committee, likely=charge.likely)
+               if charge.reason else "")
+        out["match"] = {
+            "lead": MATCH_LEAD[charge.tier], "title": event.title, "line": _dow(event.day) + (f". {why}" if why else ""),
+            "score": f"match score {score:.2f}" if score is not None and charge.tier != cl.T_CONFIRMED else "",
+            "confirm": may_confirm(scope, charge), "accept": event.id if may_accept(book, charge) else None,
+            "unlink": charge.state == cl.CONFIRMED and scope.is_treasurer,
+            # A VP's no to a stored link goes to the treasurer with a reason; any other no is one click.
+            "dispute": linked and scope.scoped and scope.can_act, "reject": may_reject(scope, charge),
         }
-    else:
-        out["locked"] = scope.scoped
+    elif charge.state == cl.FILED:
+        out["filed"] = {"label": charge.filed_label or "", "note": charge.filed_note, "unfile": scope.can_act}
+
+    if scope.can_act and may_move(scope, charge):
+        likely = alternatives(book, charge, 3 if charge.event_id is None else 2) if charge.state not in (cl.FILED, cl.CONFIRMED) else []
+        if likely:
+            out["likely"] = {"lead": "Or one of these" if event is not None else "Likely events",
+                             "events": [{"id": event_id, "title": book.event_title(event_id), "day": _dow(book.event_day(event_id))}
+                                        for event_id, _ in likely]}
+        # With nothing to go on, the kinds of spending are open on the likeliest one; otherwise they wait to be asked for.
+        nothing = charge.state == cl.UNLINKED and not likely
+        first = [event_id for event_id, _ in alternatives(book, charge)]
+        choices = first + [event_id for event_id in link_choices(book, charge) if event_id not in first]
+        out["more"] = {
+            "lead": "No event matched. What was it?" if nothing else "Something else?", "open": nothing,
+            "labels": list(cl.NO_EVENT_LABELS), "label": charge.filed_label or cl.likely_label(charge.details),
+            "note": charge.filed_note, "most": cl.NOTE_MAX,
+            "choices": [{"id": event_id, "name": book.event_name(event_id)} for event_id in choices],
+            "placeholder": "Events within a month" + (" (your committee's)" if scope.scoped else ""),
+        }
+    elif scope.scoped and scope.can_act:
+        out["locked"] = True
+
+    if charge.id in queue:
+        out["left"] = f"{len(queue)} left in {seen['month_word']}"
+        following = cl.next_to_review(queue, charge.id)
+        out["skip"] = asked.at(following) if following is not None else ""
     return out
+
+
+def finished(seen: dict) -> dict:
+    """The review ran out of charges: say so, and offer the way out."""
+    whose = "" if seen["scope_label"] == "All committees" else f" for {seen['scope_label']}"
+    return {"finished": True, "text": f"Every charge in {seen['month_word']} is settled{whose}."}
+
+
+# --- One event -----------------------------------------------------------------------------
+
+
+def _likely_tick(charge: cl.ChargeItem, event_id: int) -> bool:
+    """Whether a possible charge starts ticked: it already points at this event, and not weakly."""
+    return charge.event_id == event_id and (charge.tier in (cl.T_STRONG, cl.T_PROBABLE) or charge.confidence_label in ("High", "Medium"))
+
+
+def event_offer(book: Book, event_id: int) -> tuple[cl.ViewModel, list[cl.ChargeItem]]:
+    """
+    The charges an event's panel offers, as this person sees them: first the ones the
+    rules guessed onto it, then the open charges within three weeks that it could
+    explain, best first. The route that saves the ticks checks them against this.
+    """
+    day = book.event_day(event_id)
+    near = cl.build(book.money, book.events, book.links, day - timedelta(days=EVENT_REACH), day + timedelta(days=EVENT_REACH),
+                    committees=book.committees, money_ids=book.scope.my_ids, rejections=book.rejections)
+    guessed = sorted((c for c in near.charges.values() if c.event_id == event_id and c.state == cl.INFERRED), key=lambda c: (c.day, c.id))
+    possible = cl.possible_charges(book.money, event_id, book.events, near, book.committees, rejected=book.rejections)
+    taken = {c.id for c in guessed}
+    return near, guessed + [near.charges[charge_id] for charge_id, _ in possible if charge_id not in taken]
+
+
+def event_panel(book: Book, seen: dict, asked: Asked) -> dict:
+    """One event: what it has cost so far, and the open charges that could belong to it."""
+    full = seen["full"]
+    if asked.event not in full.events or book.event(asked.event) is None:
+        return {"missing": True}
+    event_id = asked.event
+    near, offered = event_offer(book, event_id)
+    event = near.events.get(event_id)
+    visible = event is not None and event.money_visible
+    settled = sorted((c for c in near.charges.values() if c.event_id == event_id and c.state == cl.CONFIRMED), key=lambda c: (c.day, c.id))
+    where = event.location if event is not None and event.location else ""
+    order = [e.id for e in sorted(full.events.values(), key=lambda e: (e.day, e.id)) if e.money_visible]
+    following = order[order.index(event_id) + 1] if event_id in order and order.index(event_id) + 1 < len(order) else None
+    return {
+        "missing": False, "id": event_id, "title": book.event_title(event_id),
+        "when": _dow(book.event_day(event_id)) + (f", {where}" if where else ""), "visible": visible,
+        "settled": [{"label": c.label, "amount": _money(c.amount)} for c in settled] if visible else [],
+        "total": _money(sum(c.amount for c in settled)),
+        "offered": [{"id": c.id, "amount": _money(c.amount), "label": c.label, "day": _dow(c.day), "ticked": _likely_tick(c, event_id)}
+                    for c in offered] if visible else [],
+        "may": book.scope.can_act and book.money_ok(event_id),
+        "next": asked.href(event=following, charge=None, step="", done=False, bulk=False) if following is not None else "",
+        "next_name": book.event_name(following) if following is not None else "",
+        "calendar": book.calendar_href(event_id),
+    }

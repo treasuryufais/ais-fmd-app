@@ -3,20 +3,31 @@ Events > Charges (`ais_fmd/views/EventCharges.py`): a month of charges drawn bes
 the events they paid for.
 
   GET  /events/charges            ?month=2026-10 &committee=<id> &show=review|confirmed|all
-                                  &charge=<id> [&step=dispute|unlink] [&to=<event>]   that charge's panel, open
-                                  &bulk=1                                              the bulk confirm, asking
+                                  &charge=<id> [&step=dispute|unlink]   that charge's panel: which event was this for?
+                                  &event=<id>                           that event's panel: what did it cost?
+                                  &done=1                               the review ran out of charges
+                                  &bulk=1                               the bulk confirm, asking
   POST /events/charges/confirm    confirm one guessed link, a week's strong matches, or the bulk set
-  POST /events/charges/link       link a charge to an event, or move it (the panel, or a drag on the map)
-  POST /events/charges/dispute    a VP's "Not this event": the link goes, the charge goes to the treasurer
+  POST /events/charges/link       link a charge to an event, or move it (the panel, a box, or a drag on the map)
+  POST /events/charges/reject     "Not this event" in one click: a suggestion, or the treasurer's no to a guess
+  POST /events/charges/dispute    a VP's "Not this event" to a stored link: it goes, the charge goes to the treasurer
+  POST /events/charges/file       "No event needed": a label and a note, nothing else about the charge changes
+  POST /events/charges/unfile     put a filed charge back in review
+  POST /events/charges/event      an event's ticked charges: confirm the guessed ones, link the rest
   POST /events/charges/unlink     the treasurer takes a charge off its event
-  POST /events/charges/undo       take back the last link or move
+  POST /events/charges/undo       take back the last link, move or filing
 
 Officers and up open the page (a Member does not, as on Streamlit). Who may change what:
 
-  Treasurer, Admin   everything but "Not this event", which is a VP's way of asking them
-  VP                 their own committee's charges: confirm a guess, say "Not this event",
-                     link one nobody has confirmed to their own committee's event
+  Treasurer, Admin   everything but a VP's "Not this event" with a reason, which is a VP's way of asking them
+  VP                 their own committee's charges: confirm a guess, turn a suggestion down, say
+                     "Not this event" to a stored link, file one as needing no event, and link one
+                     nobody has confirmed to their own committee's event
   President          nothing ("View only")
+
+An answer given in a charge's panel brings up the next charge of the review in its
+place (`cl.next_to_review`), with the answer said once above it; one given on the
+map, or to a charge outside the review, returns to the map.
 
 Every write is checked three times: the role, here; the request against the month's
 picture as this person sees it, built again from the stored rows
@@ -41,6 +52,7 @@ import render
 from ais_fmd.auth import Identity
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import charge_links as cl
+from ais_fmd.domain import events as events_domain
 from ais_fmd.domain import flags as flags_domain
 
 router = APIRouter()
@@ -68,6 +80,20 @@ def _nothing_to_change(identity: Identity) -> who.Refused:
 # --- The page ----------------------------------------------------------------------------
 
 
+def _last(request: Request, identity: Identity, asked: chargemap.Asked, seen: dict) -> dict | None:
+    """The answer just given in the panel, shown once: above the charge it led to, with a way back to its own."""
+    slot = request.session.pop(chargemap.LAST, None)
+    if not isinstance(slot, dict) or slot.get("by") != identity.email:
+        return None
+    if asked.event is not None and slot.get("event") == asked.event:
+        return {"text": str(slot.get("text") or ""), "back": ""}
+    if asked.charge is None or slot.get("next") != asked.charge:
+        return None
+    back = slot.get("tid")
+    return {"text": str(slot.get("text") or ""),
+            "back": asked.at(back) if back != asked.charge and back in seen["full"].charges else ""}
+
+
 def _undo(request: Request, identity: Identity, seen: dict) -> dict | None:
     """The last link or move, if this person made it and its charge is still in view."""
     slot = request.session.get(chargemap.UNDO)
@@ -87,9 +113,17 @@ def _page(request: Request, identity: Identity, asked: chargemap.Asked, *, typed
     if seen["state"] != "map":
         return render.page(request, "charges.html", {"state": seen["state"], "scope": scope}, status=code)
     asked = seen["asked"]
-    panel = chargemap.panel(book, seen, asked) if asked.charge is not None else None
+    panel = event = None
+    if asked.charge is not None:
+        panel = chargemap.panel(book, seen, asked)
+    elif asked.event is not None:
+        event = chargemap.event_panel(book, seen, asked)
+    elif asked.done:
+        panel = chargemap.finished(seen)
+    last = _last(request, identity, asked, seen)
     return render.page(request, "charges.html", {
-        "state": "map", "scope": scope, "v": seen, "asked": asked, "panel": panel, "typed": typed or {}, "problem": problem,
+        "state": "map", "scope": scope, "v": seen, "asked": asked, "panel": panel, "event": event, "last": last,
+        "typed": typed or {}, "problem": problem,
         "here": asked.href(), "closed": asked.closed(), "undo": _undo(request, identity, seen) if scope.can_act else None,
         "dispute_href": asked.href(step="dispute"), "unlink_href": asked.href(step="unlink"), "panel_href": asked.href(step=""),
     }, status=code)
@@ -157,6 +191,41 @@ def _back(request: Request, asked: chargemap.Asked, kind: str, message: str, cha
     return RedirectResponse(asked.closed() + (f"#charge-{charge_id}" if charge_id is not None else ""), status_code=303)
 
 
+def _answered(request: Request, identity: Identity, form: FormData, asked: chargemap.Asked, seen: dict, charge: cl.ChargeItem,
+              said: str, on_map: str | None = None):
+    """
+    A charge was answered. In the panel, during the review, the next charge comes up in
+    its place and `said` is shown once above it; with none left the panel says so.
+    Answered on the map, or outside the review (a confirmed link being changed), it
+    returns to the map with `on_map`.
+    """
+    queue = seen["queue"]
+    if form.get("from") != "panel" or charge.id not in queue:
+        return _back(request, asked, "good", on_map or said, charge.id)
+    data.forget()
+    following = cl.next_to_review(queue, charge.id)
+    if following is None:
+        request.session.pop(chargemap.LAST, None)
+        return RedirectResponse(asked.href(charge=None, step="", event=None, bulk=False, done=True), status_code=303)
+    request.session[chargemap.LAST] = {"tid": charge.id, "text": said[:200], "by": identity.email, "next": following}
+    return RedirectResponse(asked.at(following), status_code=303)
+
+
+def _stays(request: Request, identity: Identity, asked: chargemap.Asked, charge: cl.ChargeItem, said: str):
+    """The charge's panel stays open on the same charge, with what was just done said once above it."""
+    data.forget()
+    request.session[chargemap.LAST] = {"tid": charge.id, "text": said[:200], "by": identity.email, "next": charge.id}
+    return RedirectResponse(asked.at(charge.id), status_code=303)
+
+
+def _turned_down(result) -> None:
+    """Raise for a "not this event" or a filing that did not go through: the backend's refusals are in words."""
+    if not result.error:
+        return
+    refused = result.error.startswith(("That charge", "That link")) or result.error == repo.READ_ONLY_MESSAGE
+    raise who.Refused("That charge could not be changed.", f"Nothing was changed. {result.error}", status=403 if refused else 502)
+
+
 # --- Confirm -----------------------------------------------------------------------------
 
 
@@ -192,8 +261,9 @@ def confirm(request: Request, form: FormData = Depends(_form), identity: Identit
         return _back(request, asked, "warn", f"Confirmed {cl.plural(result.updated, 'link')}. "
                      f"{cl.plural(len(result.failed), 'charge')} weren't yours to confirm, so they were left alone.")
     if first is not None:
-        message = "Confirmed." if count is None else f"Confirmed. {book.event_title(first.event_id)} now has {cl.plural(count, 'confirmed cost')}."
-        return _back(request, asked, "good", message, first.id)
+        title = book.event_title(first.event_id)
+        message = "Confirmed." if count is None else f"Confirmed. {title} now has {cl.plural(count, 'confirmed cost')}."
+        return _answered(request, identity, form, asked, seen, first, f"{first.label} confirmed for {title}.", message)
     return _back(request, asked, "good", f"Confirmed {cl.plural(result.updated, 'link')} · ${amount:,.0f}.")
 
 
@@ -229,7 +299,8 @@ def link(request: Request, form: FormData = Depends(_form), identity: Identity =
                                            "text": f"moving {charge.label} to {book.event_title(event_id)}"[:200]}
     else:
         request.session.pop(chargemap.UNDO, None)
-    return _back(request, asked, "good", f"Linked {charge.label} to {book.event_name(event_id)}.", charge.id)
+    return _answered(request, identity, form, asked, seen, charge, f"{charge.label} linked to {book.event_title(event_id)}.",
+                     f"Linked {charge.label} to {book.event_name(event_id)}.")
 
 
 @router.post(ROUTE + "/undo")
@@ -242,13 +313,16 @@ def undo(request: Request, form: FormData = Depends(_form), identity: Identity =
     request.session.pop(chargemap.UNDO, None)
     if slot is None:
         raise who.Refused("There is nothing to undo.", "Nothing was changed.", status=409)
-    if slot.get("event_id") is None:
+    if slot.get("filed"):
+        result = repo.clear_event_rejection(int(slot["tid"]), events_domain.NO_EVENT, identity.email, scope.link_scope)
+    elif slot.get("event_id") is None:
         result = repo.unlink_transaction_from_event(int(slot["tid"]), identity.email)
     else:
         result = repo.link_transactions_to_events([(int(slot["tid"]), int(slot["event_id"]))], identity.email, scope.link_scope)
-    if result.error or result.failed:
+    failed = getattr(result, "failed", None)
+    if result.error or failed:
         raise who.Refused("That couldn't be undone.", result.error or "Nothing was changed.",
-                          status=403 if result.failed or result.error == repo.READ_ONLY_MESSAGE else 502)
+                          status=403 if failed or result.error == repo.READ_ONLY_MESSAGE else 502)
     return _back(request, asked, "good", "Undone.", int(slot["tid"]))
 
 
@@ -276,7 +350,127 @@ def dispute(request: Request, form: FormData = Depends(_form), identity: Identit
         refused = result.error.startswith("That charge is not linked") or result.error == repo.READ_ONLY_MESSAGE
         raise who.Refused("That could not be sent.", f"Nothing was changed. {result.error}", status=403 if refused else 502)
     request.session.pop(chargemap.UNDO, None)
-    return _back(request, asked, "good", "Sent to the treasurer with your reason.", charge.id)
+    return _answered(request, identity, form, asked, seen, charge, f"{charge.label} sent to the treasurer.",
+                     "Sent to the treasurer with your reason.")
+
+
+@router.post(ROUTE + "/reject")
+def reject(request: Request, form: FormData = Depends(_form), identity: Identity = Depends(_gate)):
+    """
+    "Not this event" in one click. The pair is remembered so the rules never offer it
+    again, a guessed link to that event goes, and the charge stays open for the next
+    best match or another answer.
+    """
+    scope = chargemap.scope_of(identity)
+    if not scope.can_act:
+        raise _nothing_to_change(identity)
+    asked, book, seen = _seen(form, identity)
+    charge = _charge(book, seen, _whole(form.get("charge")))
+    if charge.event_id is None or charge.state not in (cl.INFERRED, cl.SUGGESTED):
+        raise _CHANGED
+    if not chargemap.may_reject(scope, charge):
+        # A VP's no to a link that is stored goes to the treasurer, and needs a reason.
+        raise who.Refused("Say why this charge isn't for that event.",
+                          'Nothing was changed. Choose "Not this event" on the charge and give the treasurer a reason.')
+    title = book.event_title(charge.event_id)
+    _turned_down(repo.reject_event_match(charge.id, int(charge.event_id), identity.email, scope.link_scope))
+    request.session.pop(chargemap.UNDO, None)
+    return _stays(request, identity, asked, charge, f"Not {title}. It won't be offered for this charge again.")
+
+
+# --- "No event needed" ---------------------------------------------------------------------
+
+
+@router.post(ROUTE + "/file")
+def file(request: Request, form: FormData = Depends(_form), identity: Identity = Depends(_gate)):
+    """
+    A charge that was for no event: general spending, an impromptu social, a payback.
+    Only the label and the note are stored; its committee, purpose and amount stay as they are.
+    """
+    scope = chargemap.scope_of(identity)
+    if not scope.can_act:
+        raise _nothing_to_change(identity)
+    asked, book, seen = _seen(form, identity)
+    charge = _charge(book, seen, _whole(form.get("charge")))
+    if not chargemap.may_move(scope, charge):
+        raise _CONFIRMED
+    label, typed = str(form.get("label") or ""), str(form.get("note") or "")[:2000]
+    reason, problem = cl.no_event_reason(label, typed)
+    if not problem and len(" ".join(typed.split())) > cl.NOTE_MAX:
+        problem = f"Keep the note under {cl.NOTE_MAX} characters."
+    if problem:
+        again = chargemap.Asked(**{**asked.__dict__, "charge": charge.id, "step": ""})
+        return _page(request, identity, again, typed={"label": label, "note": typed, "form": "file"}, problem=problem, code=422)
+    _turned_down(repo.reject_event_match(charge.id, events_domain.NO_EVENT, identity.email, scope.link_scope, reason))
+    said = f"{charge.label} saved as {label.lower()}"
+    request.session[chargemap.UNDO] = {"tid": charge.id, "event_id": None, "filed": True, "by": identity.email, "text": said[:200]}
+    return _answered(request, identity, form, asked, seen, charge, said + ".")
+
+
+@router.post(ROUTE + "/unfile")
+def unfile(request: Request, form: FormData = Depends(_form), identity: Identity = Depends(_gate)):
+    scope = chargemap.scope_of(identity)
+    if not scope.can_act:
+        raise _nothing_to_change(identity)
+    asked, book, seen = _seen(form, identity)
+    charge = _charge(book, seen, _whole(form.get("charge")))
+    if charge.state != cl.FILED:
+        raise _CHANGED
+    _turned_down(repo.clear_event_rejection(charge.id, events_domain.NO_EVENT, identity.email, scope.link_scope))
+    request.session.pop(chargemap.UNDO, None)
+    return _stays(request, identity, asked, charge, f"{charge.label} is back in review.")
+
+
+# --- An event's charges --------------------------------------------------------------------
+
+
+@router.post(ROUTE + "/event")
+def event_charges(request: Request, form: FormData = Depends(_form), identity: Identity = Depends(_gate)):
+    """
+    The charges ticked on an event's panel. Each must be one the panel offers this
+    person for this event, worked out again here: a guess stored for the event is
+    confirmed, any other is linked to it.
+    """
+    scope = chargemap.scope_of(identity)
+    if not scope.can_act:
+        raise _nothing_to_change(identity)
+    event_id = _whole(form.get("event"))
+    ids = list(dict.fromkeys(_whole(value) for value in form.getlist("charge")))
+    asked, book, seen = _seen(form, identity)
+    if event_id not in seen["full"].events or book.event(event_id) is None:
+        raise _CHANGED
+    if not book.money_ok(event_id):
+        raise _OTHER_EVENT
+    again = asked.href(event=event_id, charge=None, step="", done=False, bulk=False)
+    if not ids:
+        render.flash(request, "warn", "Tick at least one charge first.")
+        return RedirectResponse(again, status_code=303)
+    _, offered = chargemap.event_offer(book, event_id)
+    by_id = {charge.id: charge for charge in offered}
+    for charge_id in ids:
+        if charge_id not in by_id:
+            raise _CHANGED if book.has_charge(charge_id) else _NOT_YOURS
+    guessed = [i for i in ids if by_id[i].state == cl.INFERRED and by_id[i].event_id == event_id]
+    fresh = [(i, event_id) for i in ids if i not in guessed]
+    results = []
+    if guessed:
+        results.append(repo.confirm_event_links(guessed, scope.link_scope, identity.email))
+    if fresh:
+        results.append(repo.link_transactions_to_events(fresh, identity.email, scope.link_scope))
+    for result in results:
+        if result.error:
+            _settle(result)
+    request.session.pop(chargemap.UNDO, None)
+    data.forget()
+    if any(result.failed for result in results):
+        if not any(result.updated for result in results):
+            raise who.Refused("Those charges weren't yours to link, so they were left alone.", "Nothing was changed.")
+        render.flash(request, "warn", "Some of those charges weren't yours to link, so they were left alone.")
+    else:
+        # Said once, inside the event's panel, which stays open for the next event.
+        request.session[chargemap.LAST] = {"by": identity.email, "event": event_id,
+                                           "text": f"{cl.plural(len(ids), 'charge')} confirmed for {book.event_title(event_id)}."[:200]}
+    return RedirectResponse(again, status_code=303)
 
 
 @router.post(ROUTE + "/unlink")
