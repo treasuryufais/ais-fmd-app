@@ -260,6 +260,27 @@ def waiting(terms: pd.DataFrame) -> list[dict]:
     return out
 
 
+def unbudgeted(terms: pd.DataFrame, semester: str) -> dict | None:
+    """
+    The budgeted committees that have no budget for this semester, or None when every one has. For Home.
+
+    Until a committee's budget is set, its VP plans the semester against what the committee had a year
+    before (Events > Plan says "Budget (assumed)"), so between terms this is the treasurer's first job.
+    `term` is None when the semester has no term yet: it has to be added before budgets can be typed.
+    """
+    term = None if terms.empty else dict(zip(terms["Semester"], terms["TermID"])).get(semester)
+    stored = repo.load_budgets()
+    have = set() if term is None or stored.empty else {
+        int(cid) for tid, cid, amount in zip(stored["termid"], stored["committeeid"], stored["budget_amount"])
+        if tid == term and _money(amount) > 0
+    }
+    without = [cid for cid in BUDGETED_COMMITTEE_IDS if cid not in have]
+    if not without:
+        return None
+    return {"semester": semester, "term": term, "count": len(without), "every": len(without) == len(BUDGETED_COMMITTEE_IDS),
+            "names": ", ".join(committee_name(cid) for cid in sorted(without))}
+
+
 def _dollars(raw: str, most: Decimal, what: str = "An amount") -> tuple[Decimal | None, str]:
     """One amount typed in a box, or what is wrong with it. "$1,250.50" is read as typed."""
     text = raw.replace("$", "").replace(",", "").strip()

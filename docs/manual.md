@@ -179,6 +179,11 @@ can check it.
 
 ### At the start of a semester
 
+Once a semester's last day has passed, your Home says so under Needs you: "Spring 2027 has no term or
+budgets yet", then "No budgets set for Spring 2027" or "2 committees without a budget for Spring 2027"
+until every committee has one. The row takes you to the right form. VPs are told at the same time, on My
+Committee, to plan their events and send their budget request.
+
 1. **Treasury > Terms.** Add the term, its dues rates and price dates, and under **Sponsorship
    expected** the full amount you expect from sponsors for the term (what has arrived plus what they
    still owe). Home adds the part that has not arrived to the projected balance and takes it off as

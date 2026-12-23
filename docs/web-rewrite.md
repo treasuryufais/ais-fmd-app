@@ -361,6 +361,16 @@ It merged without a conflict, and the shared suite passed on the result. The new
 - The greeting goes by Gainesville's clock. Streamlit goes by the server's, which on a host is UTC.
 - The committee budgets table is a real table with a Total row; on a phone each committee is a short card. An
   empty "Runs out" is blank, where Streamlit prints "None".
+- **Between terms, Needs you tells the treasurer the next semester's budgets are not set (2026-12-23; not in
+  the Streamlit page).** Once the latest term's last day has passed, a row leads the chores, after any budget
+  requests: "Spring 2027 has no term or budgets yet" (to Treasury > Terms, at Add a term) while the term is
+  missing, then "No budgets set for Spring 2027" or "2 committees without a budget for Spring 2027" (to that
+  term's budgets) until every budgeted committee has one above zero. VPs plan the next semester in the break
+  and Events > Plan shows them last year's figure as "Budget (assumed)" until then. Treasurer only: the
+  President is handed no chores, and nobody else has a Treasury page (`home._next_term`,
+  `treasury.unbudgeted`).
+- **A Needs you row wraps to two lines** where the Streamlit card cut it to one with an ellipsis, which hid the
+  semester a row was about ("1 budget request for Spr…"). On a touch screen each row is 44px tall.
 - A row in "Needs you" is a link. Where it names a tab the reader cannot open (a Member and the Review Queue),
   it goes to the tab of that page they can, which is where the Streamlit hub drops them too.
 - The charts are the same figures (`ais_fmd/ui/charts.py`), drawn once for light and once for dark and picked in

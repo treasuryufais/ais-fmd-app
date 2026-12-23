@@ -32,6 +32,7 @@ from ais_fmd.auth import Identity, Role
 from ais_fmd.config.categories import committee_name
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import alerts as alert_domain
+from ais_fmd.domain import committee_plan
 from ais_fmd.domain import dues as dues_domain
 from ais_fmd.domain import pace
 from ais_fmd.domain import sponsorship as sponsorship_domain
@@ -146,13 +147,15 @@ def _todo(identity: Identity, bundle, balances, semester: str) -> dict:
     # A read-only President sees the alerts (the state of things) but is not handed the chores.
     if identity.can(Role.TREASURER) and not identity.read_only:
         # A VP's budget request is a person waiting on an answer, so it goes ahead of everything else.
-        for ask in reversed(treasury_view.waiting(bundle.terms)):
+        asks = treasury_view.waiting(bundle.terms)
+        for ask in reversed(asks):
             items.insert(0, {
                 "title": f"{ask['count']} budget request{'' if ask['count'] == 1 else 's'} for {ask['semester']}",
                 "detail": f"{ask['names']} · set the budget on Treasury to answer",
                 "icon": "request_quote",
                 "href": nav.way_to(identity, "treasury") + (f"?term={ask['term']}" if ask["term"] else ""),
             })
+        items[len(asks):len(asks)] = _next_term(identity, bundle, semester)
         for issue in repo.run_quality_checks():
             if issue.severity in {"critical", "high", "medium"}:
                 items.append({
@@ -172,6 +175,37 @@ def _todo(identity: Identity, bundle, balances, semester: str) -> dict:
         "more": max(len(items) - TODO_ROWS, 0),
         "more_href": nav.way_to(identity, "alerts"),
     }
+
+
+def _between_terms(terms: pd.DataFrame, semester: str) -> bool:
+    """The term's last day has passed."""
+    clock = pace.term_clock(terms, semester)
+    return clock is not None and clock.finished
+
+
+def _next_term(identity: Identity, bundle, semester: str) -> list[dict]:
+    """
+    Between terms, for the treasurer: the next semester's budgets, while any is missing.
+
+    Only once the latest term's last day has passed. VPs plan the next semester in the break, and
+    until its budgets are set they plan against last year's figures.
+    """
+    if nav.way_to(identity, "treasury") is None or semester != default_semester(bundle.transactions, bundle.terms):
+        return []
+    coming = committee_plan.next_semester_name(semester) if _between_terms(bundle.terms, semester) else None
+    gap = treasury_view.unbudgeted(bundle.terms, coming) if coming else None
+    if gap is None:
+        return []
+    until = "VPs are planning against last year's figures until then"
+    if gap["term"] is None:
+        return [{"title": f"{coming} has no term or budgets yet", "detail": f"Add the term on Treasury, then set its budgets · {until}",
+                 "icon": "event_upcoming", "href": "/treasury/terms#add"}]
+    return [{
+        "title": (f"No budgets set for {coming}" if gap["every"] else
+                  f"{gap['count']} committee{'' if gap['count'] == 1 else 's'} without a budget for {coming}"),
+        "detail": until if gap["every"] else f"{gap['names']} · {until}",
+        "icon": "account_balance_wallet", "href": nav.way_to(identity, "treasury") + f"?term={gap['term']}",
+    }]
 
 
 # --- The top half: now and next ----------------------------------------------------------

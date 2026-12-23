@@ -13,7 +13,17 @@ import plotly.graph_objects as go
 import pytest
 
 import charts as draw
+from ais_fmd.config.categories import committee_name
 from routes import home
+
+
+@pytest.fixture(autouse=True)
+def _in_term(monkeypatch):
+    """
+    Once a term's last day has passed, Needs you leads with the next semester's budgets. These tests are
+    about the rest of the page, so the term is held as still running; the tests of that row say otherwise.
+    """
+    monkeypatch.setattr(home, "_between_terms", lambda terms, semester: False)
 
 
 def _todo(page: str) -> str:
@@ -320,3 +330,63 @@ def test_the_greeting_goes_by_the_campus_clock(visit, monkeypatch, hour, word):
 
     monkeypatch.setattr(home, "datetime", Clock)
     assert f"Good {word}, Treasurer" in visit("treasurer").get("/").text
+
+
+# --- Between terms: the next semester's budgets ---------------------------------------------------
+
+
+def _rows(page: str) -> list[str]:
+    return [html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", row))).strip()
+            for row in re.findall(r"<li.*?</li>", _todo(page), re.S)]
+
+
+def test_between_terms_the_treasurer_is_told_the_next_semester_has_no_budgets(visit, monkeypatch):
+    from ais_fmd.config.categories import BUDGETED_COMMITTEE_IDS
+    from ais_fmd.data import repositories as repo
+
+    asked = []
+    monkeypatch.setattr(home, "_between_terms", lambda terms, semester: asked.append(semester) or True)
+    # Spring 2027 has no term in the sample data: it has to be added before budgets can be typed.
+    page = visit("treasurer").get("/").text
+    first = _rows(page)[0]
+    assert asked == ["Fall 2026"]
+    assert first == "event_upcoming Spring 2027 has no term or budgets yet" and _links(_todo(page))[0] == "/treasury/terms#add"
+    # The rest is the row's tooltip, as on every row of the list.
+    assert ('title="Add the term on Treasury, then set its budgets · VPs are planning against last year&#39;s figures until then"'
+            in _todo(page))
+
+    # With the term there and no budgets: one row, to that term's budgets.
+    terms, budgets = repo.load_terms(), repo.load_budgets()
+    coming = terms.iloc[[0]].assign(TermID="SP27", Semester="Spring 2027")
+    with_term = pd.concat([terms, coming], ignore_index=True)
+    assert home.treasury_view.unbudgeted(with_term, "Spring 2027") == {
+        "semester": "Spring 2027", "term": "SP27", "count": len(BUDGETED_COMMITTEE_IDS), "every": True,
+        "names": home.treasury_view.unbudgeted(with_term, "Spring 2027")["names"],
+    }
+    # Some set, some not: the ones left are named. All set: nothing to say.
+    some = pd.DataFrame({"termid": "SP27", "committeeid": list(BUDGETED_COMMITTEE_IDS)[1:], "budget_amount": 500.0})
+    monkeypatch.setattr(home.treasury_view.repo, "load_budgets", lambda: pd.concat([budgets, some], ignore_index=True))
+    gap = home.treasury_view.unbudgeted(with_term, "Spring 2027")
+    assert (gap["count"], gap["every"], gap["names"]) == (1, False, committee_name(list(BUDGETED_COMMITTEE_IDS)[0]))
+    every = pd.DataFrame({"termid": "SP27", "committeeid": list(BUDGETED_COMMITTEE_IDS), "budget_amount": 500.0})
+    monkeypatch.setattr(home.treasury_view.repo, "load_budgets", lambda: pd.concat([budgets, every], ignore_index=True))
+    assert home.treasury_view.unbudgeted(with_term, "Spring 2027") is None
+    # A budget of nothing is not a budget.
+    zero = every.assign(budget_amount=0.0)
+    monkeypatch.setattr(home.treasury_view.repo, "load_budgets", lambda: pd.concat([budgets, zero], ignore_index=True))
+    assert home.treasury_view.unbudgeted(with_term, "Spring 2027")["every"] is True
+
+
+def test_the_next_semesters_budgets_are_the_treasurers_row_only_and_only_on_the_latest_term(visit, monkeypatch):
+    monkeypatch.setattr(home, "_between_terms", lambda terms, semester: True)
+    assert "has no term or budgets yet" in visit("treasurer").get("/").text
+    # An earlier term on the picker is history: nothing comes next from there.
+    assert "has no term or budgets yet" not in visit("treasurer").get("/", params={"semester": "Spring 2026"}).text
+    # The President reads the state of things and is handed no chores; a VP and a member have no Treasury page.
+    for person in ("president", "vp", "member"):
+        visit(person).cookies.clear()
+        assert "has no term or budgets yet" not in visit(person).get("/", follow_redirects=True).text, person
+
+
+def test_while_the_term_runs_nothing_is_said_about_the_next_one(visit):
+    assert "has no term or budgets yet" not in visit("treasurer").get("/").text
