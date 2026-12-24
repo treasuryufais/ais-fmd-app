@@ -11,6 +11,7 @@
 <div class="pc-chip is-{{ c.state }}{% if c.committee is not none %} cc c{{ c.committee }}{% endif %}" data-id="{{ c.id }}" data-state="{{ c.state }}" title="{{ c.tip }}"{% if c.draggable %} draggable="true"{% endif %}>
   <a class="pc-open" href="{{ c.href }}" data-opens-panel draggable="false" aria-label="{{ c.says }}"><b>{{ c.title }}</b></a>
   <span class="pc-meta">{% if c.warn %}<span class="pc-dot" aria-hidden="true"></span>{% endif %}{{ c.meta }}</span>
+  {% if c.waiting %}<span class="pc-meta pc-wait">{{ c.waiting }}</span>{% endif %}
   {% if c.more %}<span class="pc-meta pc-more">{{ c.more }}</span>{% endif %}
   {% if c.pick %}<a class="pc-pick" href="{{ c.pick }}" data-opens-panel draggable="false" title="Open it filled in, ready to add" aria-label="Open {{ c.title }} filled in, ready to add to the plan">+</a>{% endif %}
 </div>
@@ -120,7 +121,7 @@
     <div class="planbar-tick" aria-hidden="true" style="left:{{ top.bar.tick }}%"></div>
   </div>
   <p class="plansay">{{ top.say }}</p>
-  <p class="caption small">Planned counts only events still to come: once an event's day passes, its real charges count under Spent. {{ top.kept }} {{ top.source }}</p>
+  <p class="caption small">A past event stays under Planned until the treasurer uploads the statements that hold its charges. Then those count under Spent. {{ top.kept }} {{ top.source }}</p>
   {% else %}
   <p class="plansay">{{ top.empty }}</p>
   {% endif %}
@@ -226,7 +227,7 @@
           {% for r in mine.rows %}
           <tr>
             <td data-label="Event"><span><b>{{ r.title }}</b>{% if r.origin %} <span class="mute">· {{ r.origin }}</span>{% endif %}</span></td>
-            <td data-label="Date">{{ r.day }}</td>
+            <td data-label="Date"><span>{{ r.day }}{% if r.waiting %}<br><span class="mute">{{ r.waiting }}</span>{% endif %}</span></td>
             <td data-label="People" class="num">{{ r.people or "—" }}</td>
             <td data-label="Cost" class="num">{% if r.cost %}<span>{{ r.cost }}{% if r.itemized %} <span class="mute">({{ r.itemized }})</span>{% endif %}</span>{% else %}<span><span class="pc-dot" aria-hidden="true"></span>No cost yet</span>{% endif %}</td>
             <td data-label="" class="acts"><a class="btn small" href="{{ r.href }}" data-opens-panel aria-label="{{ 'Edit' if scope.can_edit else 'View' }} {{ r.title }}">{{ "Edit" if scope.can_edit else "View" }}</a></td>

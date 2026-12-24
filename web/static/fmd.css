@@ -1180,6 +1180,9 @@ table.plansheet tfoot td { border: 0; padding: 0 14px; }
 }
 .tick { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; cursor: pointer; }
 .plansheet .itemcost { display: inline-block; padding: 0 14px; white-space: nowrap; }
+.plansheet .sheetwait { display: block; padding: 0 14px 8px; margin-top: -6px; font-size: 12.5px; color: var(--ink-soft); }
+.waitline { display: flex; gap: 8px; align-items: flex-start; }
+.waitline .icon { font-size: 18px; line-height: 1.2; flex: none; }
 .plansheet td a { color: inherit; font-weight: 600; text-underline-offset: 2px; }
 .plansheet tr.going .control, .plansheet tr.going .itemcost { text-decoration: line-through; color: var(--ink-mute); }
 .plancharts { margin-top: 24px; }
@@ -1592,6 +1595,7 @@ a.pc-num:hover { text-decoration: underline; }
 .pc-chip .pc-open::after { content: ""; position: absolute; inset: 0; }
 .pc-meta { display: block; color: var(--ink-soft); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 13px; }
 .pc-chip .pc-dot { margin-right: 4px; }
+.pc-chip .pc-wait { white-space: normal; font-weight: 500; color: var(--ink); }
 .pc-chip.is-planned { background: color-mix(in srgb, var(--pc) 16%, var(--card)); }
 .pc-chip[draggable="true"] { cursor: grab; }
 .pc-chip.is-suggested, .pc-chip.is-suggested_over_budget { --pc: var(--ink-soft); background: var(--subtle); border: 1.5px dashed var(--ink-soft); border-left-width: 3px; color: var(--ink-soft); padding-right: 32px; min-height: 30px; }

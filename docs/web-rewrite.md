@@ -661,6 +661,7 @@ committee of whoever is signed in. The page passes the question on and draws wha
 
 ### My Committee: what differs from the Streamlit page
 
+- Reimbursements are not on the page (2026-12-23, Mason).
 - The committee (for those who may pick one) and the semester live in the address:
   `/committee?committee=5&semester=Fall+2026`. A VP's address never needs the committee and cannot change it.
 - "Download committee report" is a link to `/committee/report`, which builds the same file with the same
@@ -678,7 +679,6 @@ committee of whoever is signed in. The page passes the question on and draws wha
 - **The budget is one card (2026-12-23, Mason).** The three tiles, the note and the spend bar said the same
   figures twice. What a chart shows is behind a "?" (`_tip.html`), past terms are the table alone, and "You are
   seeing only your own committee" is gone.
-- Reimbursements, when there are any, get a Total row.
 - On a phone the tiles and the bar stack, and "See the numbers" becomes one card per term.
 
 ### My Transactions: what differs from the Streamlit page
@@ -1222,6 +1222,10 @@ Not done, and why:
 
 ### My Plan: what differs from the Streamlit page
 
+- **Planned turns into spent on an upload, not at midnight (2026-12-23, Mason).** A past event counts as planned,
+  marked "Waiting for transaction log", until a statement is uploaded on a later day than the event
+  (`web/statements.py`; the day is campus time). Events > Plan uses the same rule. The Streamlit pages still go
+  by the event's date alone.
 **Rebuilt 2026-12-23 at Mason's word** (his notes on the preview: costs should come from the events a VP
 enters, as a calendar and as "an excel view like what they are used to working with"). The Streamlit page's
 category sheet, "Fill in from past spending", the "compared with a typical Spring" slider and the planned vs

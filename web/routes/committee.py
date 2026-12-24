@@ -40,7 +40,6 @@ from ais_fmd.domain import committee_plan as plan_domain
 from ais_fmd.domain import committee_report, exports, spend_kinds, vp_history, vp_metrics
 from ais_fmd.domain import flags as flags_domain
 from ais_fmd.domain import pace
-from ais_fmd.domain import reimbursements as reimb
 from ais_fmd.domain.money import format_currency
 from ais_fmd.domain.terms import (
     attach_semester,
@@ -111,11 +110,6 @@ def _whole(amount: float) -> str:
 
 def _pct(value) -> str:
     return "—" if value is None or pd.isna(value) else f"{value:.0f}%"
-
-
-def _day(value) -> str:
-    stamp = pd.Timestamp(value)
-    return f"{stamp:%b} {stamp.day}, {stamp.year}"
 
 
 def _waiting(committee_id: int | None, transactions: pd.DataFrame) -> tuple[int, float]:
@@ -317,34 +311,6 @@ def _past(bundle, line_ids, semester, through, status) -> dict | None:
     }
 
 
-def _reimbursements(line_ids: tuple[int, ...]) -> dict | None:
-    """This committee's requests. None when the deployment has no reimbursement tables yet."""
-    requests = _or_none(repo.load_reimbursements)
-    if requests is None:
-        return None
-    if requests.empty:
-        return {"empty": ("No requests raised", "Ask the treasurer if someone on your committee is owed money back.")}
-    mine = requests[requests["committee_id"].isin(line_ids)]
-    if mine.empty:
-        return {"empty": ("No requests for this committee yet", "")}
-    outstanding = mine[mine["status"].isin([reimb.PENDING, reimb.APPROVED])]
-    note = (
-        f"{len(outstanding)} outstanding, totalling {format_currency(outstanding['amount'].sum())} — this is "
-        "committed but not yet reflected in the spend figure above."
-        if not outstanding.empty else ""
-    )
-    rows = [
-        {
-            "request": row["Request"], "requester": row["Requester"], "committee": row["Committee"],
-            "amount": float(row["Amount"]), "incurred": "" if pd.isna(row["Incurred"]) else str(row["Incurred"])[:10],
-            "status": row["Status"], "submitted": "" if pd.isna(row["Submitted"]) else _day(row["Submitted"]),
-            "note": row["Note"],
-        }
-        for _, row in reimb.display_frame(mine).iterrows()
-    ]
-    return {"empty": None, "note": note, "rows": rows, "total": float(mine["amount"].sum())}
-
-
 # --- The page ---------------------------------------------------------------------------
 
 
@@ -438,7 +404,6 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
             for _, row in lines.iterrows()
         ] if len(line_names) > 1 else [],
         "past": _past(bundle, line_ids, semester, freshness["through"], status),
-        "reimbursements": _reimbursements(line_ids),
     })
     return body
 

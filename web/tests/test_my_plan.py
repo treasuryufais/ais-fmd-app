@@ -22,7 +22,7 @@ from ais_fmd.domain.money import format_currency
 from ais_fmd.domain.terms import date_range_for_semester
 from routes import my_plan as page_module
 
-from .conftest import OTHER_COMMITTEE, OWN_COMMITTEE, session_cookie
+from .conftest import OTHER_COMMITTEE, OWN_COMMITTEE, session_cookie, uploaded
 
 PAGE = "/committee/plan"
 SAVE = PAGE + "/sheet"
@@ -207,7 +207,8 @@ def test_the_category_plans_addresses_are_gone(visit, old):
 # --- The budget against the plan ---------------------------------------------------------
 
 
-def test_this_semesters_card_is_budget_less_spent_less_what_is_planned(visit):
+def test_this_semesters_card_is_budget_less_spent_less_what_is_planned(visit, monkeypatch):
+    uploaded(monkeypatch, f"{date.today() - timedelta(days=1)} 17:00:00")
     position = _position(NOW)
     _planned("End of Term Dinner", str(date.today() + timedelta(days=2)), 900.0, semester=NOW)
     _planned("Tabling day", str(date.today() - timedelta(days=9)), 50.0, semester=NOW)
@@ -216,9 +217,33 @@ def test_this_semesters_card_is_budget_less_spent_less_what_is_planned(visit):
         "Left after your plan": _whole(position["budget"] - position["spent"] - 900), "Budget": _whole(position["budget"]),
         "Spent": _whole(position["spent"]), "Planned events": "$900",
     }
-    assert "1 of your events has passed." in answer.text, "a passed event is in Spent by then, so it is not counted twice"
+    assert "1 of your events has passed and is in the statements." in answer.text, "it is in Spent by then, so it is not counted twice"
+    assert "waitline" not in answer.text and "pc-wait" not in answer.text
     assert f'class="sw spent" style="width: {position["spent"] / position["budget"] * 100:.2f}%"' in answer.text
     assert "2 events</b>, about <b>$950.00</b>" in answer.text
+
+
+def test_a_past_event_stays_planned_until_the_next_statement_upload(visit, monkeypatch):
+    """Mason, 2026-12-23: he uploads at the start of each week, and the change from planned to spent waits for it."""
+    day = date.today() - timedelta(days=2)
+    _planned("Bowling Night", str(day), 320.0, semester=NOW)
+    _planned("Formal", str(date.today() + timedelta(days=1)), 900.0, semester=NOW)
+    browser, position = visit("vp"), _position(NOW)
+    for before in ([], [f"{day - timedelta(days=4)} 17:00:00"], [f"{day} 17:00:00"]):
+        uploaded(monkeypatch, *before)
+        data.forget()
+        page = browser.get(PAGE + f"?view=this&month={day:%Y-%m}").text
+        assert _money(page)["Planned events"] == "$1,220"
+        assert _money(page)["Left after your plan"] == _whole(position["budget"] - position["spent"] - 1220)
+        assert "1 past event ($320) is waiting for the treasurer&#39;s transaction log, so it still counts as planned." in page
+        assert page.count('pc-wait">Waiting for transaction log<') == 2, "on Bowling Night alone: in the grid, and in a phone's list"
+        sheet = browser.get(PAGE + "?view=this&show=sheet").text
+        assert sheet.count('id="wait-0">Waiting for transaction log<') == 1 == sheet.count("sheetwait")
+    # The upload after it: the estimate drops out, and nothing waits any more.
+    uploaded(monkeypatch, f"{day + timedelta(days=1)} 17:00:00")
+    data.forget()
+    page = browser.get(PAGE + f"?view=this&month={day:%Y-%m}").text
+    assert _money(page)["Planned events"] == "$900" and "waitline" not in page and "pc-wait" not in page
 
 
 def test_events_that_cost_more_than_the_budget_are_called_out(visit):
