@@ -55,9 +55,10 @@ from ais_fmd.domain import budgets as budget_domain
 from ais_fmd.domain import committee_plan as plan
 from ais_fmd.domain import event_ideas, vp_metrics
 from ais_fmd.domain.money import format_currency
-from ais_fmd.domain.terms import date_range_for_semester, default_semester, ordered_semesters
+from ais_fmd.domain.terms import date_range_for_semester, ordered_semesters
 from ais_fmd.ui import plan_charts
-from routes.committee import nudge, term_over
+from freshterm import is_fresh, opens_on, term_over
+from routes.committee import nudge
 
 router = APIRouter()
 ROUTE = "/committee/plan"
@@ -114,7 +115,7 @@ def _setting(identity: Identity, committee: int | None) -> Setting | str:
     data.backend()
     bundle = repo.load_bundle()
     semesters = ordered_semesters(bundle.terms)
-    current = default_semester(bundle.transactions, bundle.terms)
+    current = opens_on(identity, bundle)
     if not semesters or current is None:
         return "no-terms"
     if identity.committee_id is None:
@@ -452,7 +453,7 @@ def _page(request: Request, identity: Identity, committee: int | None, *, view: 
                   {"label": f"Next semester · {s.upcoming or '?'}", "href": _address("next", show), "current": view == "next"}],
         "shows": [{"label": "Calendar", "icon": "calendar_month", "href": _address(view, anchor="events"), "current": show == "calendar"},
                   {"label": "Spreadsheet", "icon": "table", "href": _address(view, "sheet", anchor="events"), "current": show == "sheet"}],
-        "nudge": nudge(identity, s.committee_id, s.bundle.transactions),
+        "nudge": None if is_fresh(identity, s.bundle, s.current) else nudge(identity, s.committee_id, s.bundle.transactions),
         "plotly_src": draw.PLOTLY_SRC, "b": None,
     }
     if typed is not None:

@@ -54,6 +54,9 @@ Your four pages, in the order you will use them.
 
 Read-only. Open it first.
 
+Between semesters, your pages open on the new one: nothing spent, and **Start here** takes you to plan your
+events. Last semester is still in the **Semester** box on My Committee, My Transactions and Events.
+
 - **Budget** is what the treasurer gave your committee this semester.
 - **Left now** is budget minus what the bank has reported.
 - **Left at term end** assumes you keep spending at the pace you have so far.
@@ -121,8 +124,8 @@ the open charges that belong to it.
 
 My Plan shows the events you planned next to the money you have. They are the **same events** as on
 Events > Plan: change one there and it changes here. The first line says: "Your plan is your own estimate.
-It doesn't move or reserve any money." While a semester is running it opens on **This semester**. Once the
-semester's last day has passed it opens on **Next semester**, because that is the one left to plan.
+It doesn't move or reserve any money." Once a semester's last day has passed, the
+next one becomes **This semester**, as soon as the treasurer has added it.
 
 - **The card at the top** is your budget, what is spent, what your planned events come to, and what is left
   after both.
@@ -238,7 +241,13 @@ Committee, to plan their events.
 4. **Alerts & Data Quality** (profile menu), the Board pack view. Generate it and file it.
 5. **Treasury > Export** for the books.
 6. **Treasury > Terms > lock the term**, last. After that its charges cannot be edited or imported
-   over until someone reopens it.
+   over until someone reopens it. Wait until the last charges have reached a statement: one that posts
+   late, dated inside a locked term, is refused.
+
+Locking does not change what VPs see. Their pages move to the next semester on their own once the last day has
+passed, if you have added the next term. Make its first day the day after the old one's last: a charge dated in
+a gap between terms belongs to no semester. Your own pages stay on the old semester until the first
+charge of the new one is imported.
 
 ### For the president
 

@@ -552,12 +552,12 @@ def test_while_the_term_runs_the_page_opens_on_it(visit):
 
 
 def test_the_term_is_over_the_day_after_its_last_day(monkeypatch):
-    from routes import committee
+    import freshterm
 
     terms = repo.load_bundle().terms
     start, end = date_range_for_semester(terms, NOW)
-    real = committee.pace.term_clock
+    real = freshterm.pace.term_clock
     for day, over in ((pd.Timestamp(end) - pd.Timedelta(days=3), False), (pd.Timestamp(end) + pd.Timedelta(days=1), True)):
-        monkeypatch.setattr(committee.pace, "term_clock", lambda t, s, day=day: real(t, s, as_of=day))
-        assert committee.term_over(terms, NOW) is over, day
-    assert committee.term_over(terms, None) is False and committee.term_over(terms, "Spring 2099") is False
+        monkeypatch.setattr(freshterm.pace, "term_clock", lambda t, s, day=day: real(t, s, as_of=day))
+        assert freshterm.term_over(terms, NOW) is over, day
+    assert freshterm.term_over(terms, None) is False and freshterm.term_over(terms, "Spring 2099") is False

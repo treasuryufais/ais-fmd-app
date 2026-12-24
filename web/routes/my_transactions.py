@@ -40,7 +40,8 @@ from ais_fmd.domain import exports, vp_metrics
 from ais_fmd.domain import flags as flags_domain
 from ais_fmd.domain.details import tidy
 from ais_fmd.domain.money import format_currency
-from ais_fmd.domain.terms import attach_semester, default_semester_index, ordered_semesters
+from ais_fmd.domain.terms import attach_semester, ordered_semesters
+from freshterm import is_fresh, opens_on
 
 router = APIRouter()
 ROUTE = "/committee/transactions"
@@ -85,10 +86,10 @@ def _mine(request: Request, identity: Identity, committee: int | None):
     return bundle, lines, tagged[tagged["budget_category"].isin(lines)]
 
 
-def _asked(p: QueryParams, bundle, lines: tuple[int, ...]) -> dict:
+def _asked(p: QueryParams, identity: Identity, bundle, lines: tuple[int, ...]) -> dict:
     """The filters in the address, each one of the choices the page offers or its default."""
     semesters = ordered_semesters(bundle.terms)
-    usual = semesters[default_semester_index(bundle.transactions, bundle.terms)] if semesters else "All"
+    usual = opens_on(identity, bundle) if semesters else "All"
     line = p.get("line", "")
     page = p.get("page", "1")
     return {
@@ -180,7 +181,8 @@ def _page(request: Request, identity: Identity, committee: int | None = None, *,
     if bundle.transactions.empty:
         return render.page(request, "my_transactions.html", {"state": "empty", "title": title}, status=code)
 
-    asked = _asked(params, bundle, lines)
+    asked = _asked(params, identity, bundle, lines)
+    fresh = is_fresh(identity, bundle, asked["semester"])
     view = _filtered(mine, asked)
     flags = _or_none(repo.load_flags, lines)
     status = flags_domain.status_by_transaction(flags) if flags is not None else {}
@@ -222,7 +224,9 @@ def _page(request: Request, identity: Identity, committee: int | None = None, *,
                     for row in choices],
         "picked": picked, "note": (typed or {}).get("note", ""), "failure": failure,
         "note_most": flags_domain.MAX_NOTE_LENGTH, "note_least": flags_domain.MIN_NOTE_LENGTH,
-        "your_flags": _flagged(flags, bundle.transactions) if flags is not None else [],
+        # A fresh semester starts clean: what was flagged before it is on "All" and on its own semester.
+        "your_flags": _flagged(flags, bundle.transactions) if flags is not None and not fresh else [],
+        "fresh": fresh,
         "flag_link": lambda tid: link(flag=tid) + "#flag",
     }, status=code)
 
@@ -237,7 +241,7 @@ def download(request: Request, committee: int | None = Query(None), identity: Id
     if identity.committee_id is None:
         raise who.Refused("No committee assigned to your account.", "Ask the treasurer to add your email under Officer Access.", status=404)
     bundle, lines, mine = _mine(request, identity, committee)
-    asked = _asked(request.query_params, bundle, lines)
+    asked = _asked(request.query_params, identity, bundle, lines)
     flags = _or_none(repo.load_flags, lines)
     status = flags_domain.status_by_transaction(flags) if flags is not None else {}
     columns = _columns(lines, bool(status))

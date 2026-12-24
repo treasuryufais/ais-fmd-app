@@ -360,6 +360,7 @@ select.control {
 .empty { border-radius: 22px; box-shadow: inset 0 0 0 1px var(--grid); background: var(--card); padding: 48px 24px; text-align: center; }
 .empty p { margin: 0; }
 .empty p + p { margin-top: 4px; color: var(--ink-soft); font-size: 14px; }
+.kpis + .empty { margin-top: 16px; }
 
 /* --- Save row ------------------------------------------------------------------------ */
 
