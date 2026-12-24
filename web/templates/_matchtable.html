@@ -1,0 +1,42 @@
+{#
+  Purchases beside the event each one most likely paid for, a row each: tick to accept, or pick another event.
+  Events > Calendar (a semester) and Events > Charges (a month, as a table) both draw it. The routes they post to
+  read the same names: `row`, `link` and `event-<purchase>`. A row may bring its own `choices`, and one with no
+  guess has no event picked and nothing to tick until one is.
+#}
+{% macro match_table(action, back, rows, can_add, choices=none) %}
+<form method="post" action="{{ action }}" id="matchform">
+  <input type="hidden" name="back" value="{{ back }}">
+  <div class="grid plain">
+    <table class="matchtable">
+      <thead><tr>
+        {% if can_add %}<th scope="col">Link</th>{% endif %}
+        <th scope="col">Date</th><th scope="col">Purchase</th><th scope="col" class="num">Amount</th><th scope="col">Event</th><th scope="col">Confidence</th><th scope="col">Why</th>
+      </tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          {% if can_add %}
+          <td data-label="Link"><input type="hidden" name="row" value="{{ r.charge }}"><label class="tick"><input type="checkbox" name="link" value="{{ r.charge }}" {% if r.ticked %}checked{% endif %} {% if r.event is none %}disabled{% endif %} aria-label="Link {{ r.purchase }} to its event"></label></td>
+          {% endif %}
+          <td data-label="Date">{{ r.date }}</td>
+          <td class="wrap" data-label="Purchase">{% if r.href %}<a href="{{ r.href }}" data-opens-panel>{{ r.purchase }}</a>{% else %}{{ r.purchase }}{% endif %}</td>
+          <td class="num" data-label="Amount">{{ r.amount | dollar }}</td>
+          <td data-label="Event">
+            {% if can_add %}
+            <select class="control" name="event-{{ r.charge }}" data-was="{{ r.event if r.event is not none else '' }}" aria-label="Event for {{ r.purchase }}" title="{{ "The likeliest event. Pick another if it's wrong." if r.event is not none else "No likely event was found. Pick one if you know it." }}">
+              {% if r.event is none %}<option value="" selected>Pick an event…</option>{% endif %}
+              {% for c in (choices if r.choices is not defined else r.choices) %}<option value="{{ c.id }}" {% if c.id == r.event %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+            </select>
+            {% else %}{{ r.event_name }}{% endif %}
+          </td>
+          <td data-label="Confidence">{{ r.confidence }}</td>
+          <td class="wrap" data-label="Why">{{ r.why }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if can_add %}<p class="formend"><button class="btn primary" type="submit" data-count>Link the ticked purchases</button></p>{% endif %}
+</form>
+{% endmacro %}

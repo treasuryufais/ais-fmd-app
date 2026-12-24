@@ -48,6 +48,13 @@ PEOPLE = {
 OWN_COMMITTEE, OTHER_COMMITTEE = 5, 7
 
 
+def uploaded(monkeypatch, *when: str) -> None:
+    """The statement uploads on record, as the database stamps them (UTC). None: nothing uploaded yet."""
+    import pandas as pd
+    import statements
+    monkeypatch.setattr(statements.repo, "load_uploaded_files", lambda: pd.DataFrame({"uploaded_at": list(when)}))
+
+
 def session_cookie(contents: dict) -> str:
     """A session cookie signed the way the site signs its own (Starlette's format)."""
     import itsdangerous

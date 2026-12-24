@@ -1,0 +1,51 @@
+"""
+What changed in the site, newest first: the note at the bottom of every signed-in page.
+
+Add an entry with each pull request that changes something a person can see, numbered with that pull request,
+and written for the officers who use the site. The hosted site has neither `docs/` nor the Git history, so the
+list is kept here.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+
+REPO = "https://github.com/treasuryufais/ais-fmd-app"
+SHOWN = 4           # how many updates the note lists
+
+
+@dataclass(frozen=True)
+class Update:
+    pr: int
+    on: date
+    title: str
+    changes: tuple[str, ...]
+
+    @property
+    def href(self) -> str:
+        return f"{REPO}/pull/{self.pr}"
+
+    @property
+    def day(self) -> str:
+        return f"{self.on:%B} {self.on.day}, {self.on.year}"
+
+
+UPDATES = (
+    Update(99, date(2026, 12, 23), "Planned until the statement is in", (
+        "My Plan and Events > Plan: an event that has passed still counts as planned, marked \"Waiting for transaction log\", "
+        "until the treasurer uploads statements after it. That happens at the start of each week.",
+        "My Committee: the reimbursements section is gone.",
+    )),
+    Update(98, date(2026, 12, 23), "Simpler pages for VPs", (
+        "My Committee: one budget card, explanations behind a ?, and past terms as a table.",
+        "My Plan: your plan is now your events, on a calendar or as a spreadsheet you can type in.",
+        "Events: the calendar sources fold away, and matching purchases to events is the treasurer's job.",
+        "Charges: the treasurer can link a month of charges from a table.",
+        "Every page: this note, so you can see what changed.",
+    )),
+    Update(96, date(2026, 12, 23), "Before a budget is set", (
+        "Until the treasurer sets a semester's budget, pages show what the same semester had last year, and say so.",)),
+    Update(83, date(2026, 12, 23), "Between semesters", (
+        "Over a break, My Plan opens on next semester and My Committee says what comes next.",)),
+)

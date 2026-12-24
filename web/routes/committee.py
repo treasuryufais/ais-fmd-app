@@ -40,7 +40,6 @@ from ais_fmd.domain import committee_plan as plan_domain
 from ais_fmd.domain import committee_report, exports, spend_kinds, vp_history, vp_metrics
 from ais_fmd.domain import flags as flags_domain
 from ais_fmd.domain import pace
-from ais_fmd.domain import reimbursements as reimb
 from ais_fmd.domain.money import format_currency
 from ais_fmd.domain.terms import (
     attach_semester,
@@ -111,11 +110,6 @@ def _whole(amount: float) -> str:
 
 def _pct(value) -> str:
     return "—" if value is None or pd.isna(value) else f"{value:.0f}%"
-
-
-def _day(value) -> str:
-    stamp = pd.Timestamp(value)
-    return f"{stamp:%b} {stamp.day}, {stamp.year}"
 
 
 def _waiting(committee_id: int | None, transactions: pd.DataFrame) -> tuple[int, float]:
@@ -231,25 +225,39 @@ def _updates(transactions: pd.DataFrame, line_ids: tuple[int, ...]) -> dict | No
     return {"rows": rows, "more": more, "count": len(updates)}
 
 
-def _bar(position: dict, status: str, elapsed: float | None) -> dict:
-    """The tall bar: filled to the share of the budget spent, the term's progress marked."""
-    percent = position["percent"]
+def _budget_card(position: dict, status: str, elapsed: float | None, left_at_end: float | None, guess) -> dict:
+    """
+    The whole budget in one card, each figure on it once (Mason, 2026-12-23: the tiles and the tall bar beside
+    them said the same things twice). What is left leads; a bar is filled to the share spent, with a mark
+    at how much of the term has passed.
+    """
+    percent, tone = position["percent"], TONES.get(status, "muted")
+    figures = [
+        {"label": "Rough budget" if guess else "Budget", "value": _whole(position["budget"]), "tone": "", "tip": ""},
+        {"label": "Spent", "value": _whole(position["spent"]), "tone": "", "tip": ""},
+    ]
+    if left_at_end is not None:
+        figures.append({
+            "label": "Left at term end" if left_at_end >= 0 else "Over at term end", "value": _whole(abs(left_at_end)),
+            "tone": "over" if left_at_end < 0 else "",
+            "tip": "An estimate. It assumes you keep spending at the pace you have so far.",
+        })
     return {
-        "tone": TONES.get(status, "muted"),
+        "tone": tone,
         "pill": {"label": status, "kind": PILLS.get(status, "muted")},
+        "left": _whole(position["remaining"]), "left_tone": "over" if position["remaining"] < 0 else tone,
+        "figures": figures,
         "percent": _pct(percent),
         "fill": 0.0 if percent is None else max(0.0, min(percent, 100.0)),
         "pace": None if elapsed is None else min(max(elapsed, 0.0), 100.0),
         "elapsed": None if elapsed is None else f"{elapsed:.0f}%",
-        "spent": format_currency(position["spent"]),
-        "budget": format_currency(position["budget"]),
     }
 
 
 def _comparison(past: vp_history.PastComparison, status: str) -> list[dict]:
     """
-    "See the numbers": this term, then past terms. Each past row's bar carries a
-    mark at where this term is now, so ahead or behind reads down the column.
+    The table's rows: this term, then past terms. Each past row's bar carries a mark
+    at where this term is now, so ahead or behind reads down the column.
     """
     current = past.current_percent
     values = [current, *past.table["Of its budget"].tolist()]
@@ -261,7 +269,7 @@ def _comparison(past: vp_history.PastComparison, status: str) -> list[dict]:
     rows = [{
         "term": past.semester, "now": True, "same_season": False, "tone": TONES.get(status, ""),
         "spent": format_currency(past.current_spent), "percent": _pct(current), "width": width(current),
-        "mark": None, "ended": "in progress",
+        "mark": None, "ended": "Still going",
     }]
     for _, row in past.table.iterrows():
         rows.append({
@@ -285,47 +293,22 @@ def _past(bundle, line_ids, semester, through, status) -> dict | None:
     usual = vp_history.compare_to_usual(past)
     tag = vp_history.VERDICT_TAGS.get(usual["verdict"]) if usual else None
     kind = {"more": "approaching", "same": "ontrack", "less": "ontrack"}.get(usual["verdict"] if usual else "", "muted")
-    label = usual["label"].replace("past ", "usual for ").replace(" terms", "") if usual else "usual"
-    frame = vp_history.chart_frame(past)
+    # A bare column of percentages says nothing about what they are of.
+    # Once the term is over, "by now" and "by its last day" are the same figures: one column says it.
+    over = past.elapsed_percent >= 100
+    plain = "Every percentage is a share of that term's own budget: 50% means half of it was spent. " + (
+        f"{past.semester} is over, so these are whole terms side by side." if over
+        else f"“By this point” is {past.elapsed_percent:.0f}% of the way through the term, where {past.semester} is now.")
     return {
         "tag": {"label": tag, "kind": kind} if tag else None,
         "sentence": vp_history.short_sentence(past),
-        "chart": draw.draw(lambda t: committee_charts.same_point_bars(frame, usual["typical"] if usual else None, label)),
-        "caption": "Each bar is how much of that term's budget was spent by the same point: "
-                   f"{past.elapsed_percent:.0f}% of the way through the term.",
+        "plain": plain,
+        "over": over,
         "rows": _comparison(past, status),
         "measured": f"Measured as of {past.as_of:%b} {past.as_of.day} (the earlier of today and the latest charge "
-                    "on record). Each term is measured against its own budget. The black mark on each bar is "
-                    "where this term is now.",
+                    "on record). The line on each past bar is where this term is now: a bar that stops short "
+                    "of it spent more slowly.",
     }
-
-
-def _reimbursements(line_ids: tuple[int, ...]) -> dict | None:
-    """This committee's requests. None when the deployment has no reimbursement tables yet."""
-    requests = _or_none(repo.load_reimbursements)
-    if requests is None:
-        return None
-    if requests.empty:
-        return {"empty": ("No requests raised", "Ask the treasurer if someone on your committee is owed money back.")}
-    mine = requests[requests["committee_id"].isin(line_ids)]
-    if mine.empty:
-        return {"empty": ("No requests for this committee yet", "")}
-    outstanding = mine[mine["status"].isin([reimb.PENDING, reimb.APPROVED])]
-    note = (
-        f"{len(outstanding)} outstanding, totalling {format_currency(outstanding['amount'].sum())} — this is "
-        "committed but not yet reflected in the spend figure above."
-        if not outstanding.empty else ""
-    )
-    rows = [
-        {
-            "request": row["Request"], "requester": row["Requester"], "committee": row["Committee"],
-            "amount": float(row["Amount"]), "incurred": "" if pd.isna(row["Incurred"]) else str(row["Incurred"])[:10],
-            "status": row["Status"], "submitted": "" if pd.isna(row["Submitted"]) else _day(row["Submitted"]),
-            "note": row["Note"],
-        }
-        for _, row in reimb.display_frame(mine).iterrows()
-    ]
-    return {"empty": None, "note": note, "rows": rows, "total": float(mine["amount"].sum())}
 
 
 # --- The page ---------------------------------------------------------------------------
@@ -370,19 +353,8 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
     status = vp_metrics.status_for(position["percent"], position["spent"])
     # Pace: money used against the share of the term that has passed.
     elapsed = vp_metrics.term_elapsed_percent(bundle.terms, semester)
-    tone = TONES.get(status, "muted")
     projected = vp_metrics.projected_spend(position["spent"], elapsed) if elapsed else None
     left_at_end = None if projected is None else position["budget"] - projected
-
-    tiles = [
-        {"label": "Rough budget" if guess else "Budget", "value": _whole(position["budget"]), "tone": ""},
-        {"label": "Left now", "value": _whole(position["remaining"]), "tone": "over" if position["remaining"] < 0 else tone},
-    ]
-    if left_at_end is not None:
-        tiles.append({
-            "label": "Left at term end" if left_at_end >= 0 else "Over at term end",
-            "value": _whole(abs(left_at_end)), "tone": "over" if left_at_end < 0 else tone,
-        })
 
     # --- Where the money went, and the pace
     spending = scoped if scoped.empty else scoped[~budget_domain.is_transfer(scoped)]
@@ -402,9 +374,7 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
     body.update({
         "semester": semester,
         "rough": rough.says(guess, chosen_name) if guess else "",
-        "tiles": tiles,
-        "projection_note": left_at_end is not None,
-        "bar": _bar(position, status, elapsed),
+        "budget": _budget_card(position, status, elapsed, left_at_end, guess),
         "over": (
             f"{chosen_name} is over its {'rough budget' if guess else 'allocation'} by {format_currency(abs(position['remaining']))}. "
             "Speak to the treasurer before committing anything further."
@@ -434,7 +404,6 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
             for _, row in lines.iterrows()
         ] if len(line_names) > 1 else [],
         "past": _past(bundle, line_ids, semester, freshness["through"], status),
-        "reimbursements": _reimbursements(line_ids),
     })
     return body
 

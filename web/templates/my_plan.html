@@ -1,134 +1,70 @@
 {% extends "base.html" %}
 {% from "_chart.html" import chart %}
+{% from "_tip.html" import tip %}
 {% block title %}My Plan{% endblock %}
 {% block heading %}
 <h1>My Plan</h1>
-<p class="lede">A simple budget for your committee: plan each kind of spending, then track it.</p>
+<p class="lede">The events your committee is planning, and whether the budget covers them.</p>
 {% endblock %}
 
-{# A refused save, shown at the form it came from. #}
-{% macro oops(form) %}
-{% if failed.form == form %}
-<div class="notice error" role="alert"><p><b>Not saved</b></p>{% for problem in failed.problems %}<p>{{ problem }}</p>{% endfor %}</div>
-{% endif %}
+{# One planned event on the calendar: its name, what it should cost and who is coming. It opens in the planner. #}
+{% macro chip(e) %}
+<div class="pc-chip is-planned">{% if e.href %}<a class="pc-open" href="{{ e.href }}">{% endif %}<b>{{ e.title }}</b><span class="pc-meta">{% if not e.costed %}<span class="pc-dot" aria-hidden="true"></span>{% endif %}{{ e.meta }}</span>{% if e.waiting %}<span class="pc-meta pc-wait">{{ e.waiting }}</span>{% endif %}{% if e.href %}</a>{% endif %}</div>
 {% endmacro %}
 
-{# The events planned on Events > Plan, read-only here. #}
-{% macro events_card(e) %}
-<section class="card planevents" aria-labelledby="events-title">
-  <div class="cardhead plain"><h2 id="events-title">Events</h2></div>
-  {% if not e.stored %}
-  <p class="caption">Event plans can't be saved on this site yet. The treasurer has to switch the feature on first.</p>
-  {% else %}
-    {% if e.none %}<p class="caption">{{ e.none }}</p>{% else %}<p><b>{{ e.lead }}</b>{{ e.tail }}</p>{% endif %}
-    {% if e.rows %}
-    <div class="grid plain"><table>
-      <thead><tr><th scope="col">Date</th><th scope="col">Event</th><th scope="col" class="num">People</th><th scope="col" class="num">Est. cost</th></tr></thead>
-      <tbody>
-        {% for r in e.rows %}
-        <tr><td class="date" data-label="Date">{{ r.date }}</td><td class="wrap" data-label="Event">{{ r.event }}</td><td class="num" data-label="People">{{ r.people }}</td><td class="num" data-label="Est. cost">{% if r.cost is not none %}{{ r.cost | dollar }}{% endif %}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table></div>
-    {% endif %}
-    {% if e.planner %}<p class="formend"><a class="btn" href="{{ e.planner }}"><span class="icon" aria-hidden="true">event_available</span>Open the planner</a></p>
-    {% else %}<p class="caption">Open Events, then Plan, from the menu to plan these events.</p>{% endif %}
-  {% endif %}
-</section>
-{% if e.stored %}
-<h2 class="sectionhead small">Other spending, by category</h2>
-<p class="caption">Spending that isn't tied to one event: supplies, software, merch.</p>
-{% endif %}
+{% macro calendar(c) %}
+<div class="monthnav">
+  {% if c.earlier %}<a class="btn step" href="{{ c.earlier }}" aria-label="Earlier month"><span class="icon" aria-hidden="true">chevron_left</span></a>{% else %}<span></span>{% endif %}
+  <h3 class="monthname">{{ c.name }}</h3><span></span>
+  {% if c.later %}<a class="btn step" href="{{ c.later }}" aria-label="Later month"><span class="icon" aria-hidden="true">chevron_right</span></a>{% else %}<span></span>{% endif %}
+</div>
+<div class="pc-wrap plancal" role="group" aria-label="{{ c.name }}">
+  <div class="pc-grid">
+    {% for d in ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat") %}<div class="pc-dow" aria-hidden="true">{{ d }}</div>{% endfor %}
+    {% for week in c.weeks %}{% for d in week %}
+    <div class="pc-day{% if not d.inside %} out{% endif %}{% if d.today %} today{% endif %}{% if d.weekend %} we{% endif %}{% if d.inside and not d.events %} empty{% endif %}"{% if d.inside %} role="group" aria-label="{{ d.name }}"{% else %} aria-hidden="true"{% endif %}>
+      {% if d.inside %}{% if d.add %}<a class="pc-num" href="{{ d.add }}" title="Add an event on this day" aria-label="{{ d.number }}. Add an event on {{ d.name }}">{{ d.number }}</a>{% else %}<span class="pc-num">{{ d.number }}</span>{% endif %}
+      {% for e in d.events %}{{ chip(e) }}{% endfor %}{% endif %}
+    </div>
+    {% endfor %}{% endfor %}
+  </div>
+  <div class="pc-agenda">
+    {% for d in c.agenda %}
+    <div class="pc-agenda-day{% if d.today %} today{% endif %}" role="group" aria-label="{{ d.name }}">
+      <div class="pc-agenda-date" aria-hidden="true"><span>{{ d.dow }}</span><b>{{ d.number }}</b></div>
+      <div class="pc-agenda-items">{% for e in d.events %}{{ chip(e) }}{% endfor %}</div>
+    </div>
+    {% else %}<p class="pc-agenda-empty">Nothing planned in {{ c.name }}.</p>{% endfor %}
+  </div>
+</div>
+{% if c.undated %}<p class="caption">No date yet: {% for e in c.undated %}{% if e.href %}<a href="{{ e.href }}">{{ e.title }}</a>{% else %}{{ e.title }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
 {% endmacro %}
 
-{# The budget sheet. Category and Planned are typed; the comparison and Left fill in. #}
-{% macro editor(e) %}
-<form method="post" action="/committee/plan/lines" class="planform" id="plan">
+{# The same events as cells to type in. The script below adds rows and keeps the total; without it the form still saves. #}
+{% macro sheet(t) %}
+<form method="post" action="/committee/plan/sheet" class="planform" id="sheet">
   <input type="hidden" name="view" value="{{ view }}">
-  <input type="hidden" name="scale" value="{{ scale }}">
-  {{ oops("lines") }}
-  <datalist id="plan-categories">{% for option in e.options %}<option value="{{ option }}"></option>{% endfor %}</datalist>
-  <div class="grid plain"><table class="plansheet" data-most="{{ e.most_rows }}">
-    <thead><tr>
-      <th scope="col">Category</th><th scope="col" class="num">Planned</th><th scope="col" class="num">{{ e.compare }}</th>
-      {% if e.with_left %}<th scope="col" class="num">Left</th>{% endif %}<th scope="col">Note</th><th scope="col">Remove</th>
-    </tr></thead>
+  <input type="hidden" name="seen" value="{{ t.seen }}">
+  {% if problems %}<div class="notice error" role="alert"><p><b>Not saved</b></p>{% for problem in problems %}<p>{{ problem }}</p>{% endfor %}</div>{% endif %}
+  <div class="grid plain"><table class="plansheet" data-most="{{ t.most_rows }}">
+    <thead><tr><th scope="col">Event</th><th scope="col">Date</th><th scope="col" class="num">People</th><th scope="col" class="num">Cost</th><th scope="col">Note</th><th scope="col">Remove</th></tr></thead>
     <tbody>
-      {% for r in e.rows %}
+      {% for r in t.rows %}{% set n = loop.index0 %}
       <tr>
-        <td data-label="Category"><input class="control" name="purpose-{{ loop.index0 }}" value="{{ r.purpose }}" list="plan-categories" maxlength="{{ e.most_name }}" placeholder="Pick or type" autocomplete="off" aria-label="Category, row {{ loop.index }}"></td>
-        <td class="num" data-label="Planned"><input class="control num" name="amount-{{ loop.index0 }}" value="{{ r.amount }}" inputmode="decimal" placeholder="0.00" autocomplete="off" aria-label="Planned, row {{ loop.index }}"></td>
-        <td class="num" data-label="{{ e.compare }}">{% if r.compare is not none %}{{ r.compare | dollar }}{% endif %}</td>
-        {% if e.with_left %}<td class="num{% if r.left is not none and r.left < 0 %} neg{% endif %}" data-label="Left">{% if r.left is not none %}{{ r.left | dollar }}{% endif %}</td>{% endif %}
-        <td data-label="Note"><input class="control" name="note-{{ loop.index0 }}" value="{{ r.note }}" maxlength="{{ e.most_note }}" autocomplete="off" aria-label="Note, row {{ loop.index }}"></td>
-        <td class="act" data-label="Remove"><input type="checkbox" name="remove-{{ loop.index0 }}" value="1" {% if r.remove %}checked{% endif %} aria-label="Remove row {{ loop.index }}"></td>
+        <td data-label="Event"><input type="hidden" name="id-{{ n }}" value="{{ r.id }}"><input class="control" name="title-{{ n }}" value="{{ r.title }}" maxlength="{{ t.most_title }}" autocomplete="off" aria-label="Event, row {{ loop.index }}"{% if r.waiting %} aria-describedby="wait-{{ n }}"{% endif %}>{% if r.waiting %}<span class="sheetwait" id="wait-{{ n }}">{{ r.waiting }}</span>{% endif %}</td>
+        <td data-label="Date"><input class="control" type="date" name="day-{{ n }}" value="{{ r.day }}" min="{{ t.low }}" max="{{ t.high }}" aria-label="Date, row {{ loop.index }}"></td>
+        <td class="num" data-label="People"><input class="control num" name="people-{{ n }}" value="{{ r.people }}" inputmode="numeric" autocomplete="off" aria-label="People, row {{ loop.index }}"></td>
+        <td class="num" data-label="Cost">{% if r["items"] %}<span class="itemcost" data-cost="{{ r.cost }}">{{ (r.cost or 0) | float | dollar }} {% if r.href %}<a href="{{ r.href }}" aria-label="{{ r["items"] }} make up the cost of {{ r.title }}. Change them in the planner">{{ r["items"] }}</a>{% else %}({{ r["items"] }}){% endif %}</span>{% else %}<input class="control num" name="cost-{{ n }}" value="{{ r.cost }}" inputmode="decimal" autocomplete="off" aria-label="Cost, row {{ loop.index }}">{% endif %}</td>
+        <td data-label="Note"><input class="control" name="note-{{ n }}" value="{{ r.note }}" maxlength="{{ t.most_note }}" autocomplete="off" aria-label="Note, row {{ loop.index }}"></td>
+        <td class="act" data-label="Remove"><label class="tick"><input type="checkbox" name="remove-{{ n }}" value="1" {% if r.remove %}checked{% endif %} aria-label="Remove row {{ loop.index }}"></label></td>
       </tr>
       {% endfor %}
     </tbody>
-    {% if e.total %}
-    <tfoot><tr>
-      <th scope="row">Total</th><td class="num" data-label="Planned">{{ e.total.planned | dollar }}</td><td class="num" data-label="{{ e.compare }}">{{ e.total.compare | dollar }}</td>
-      {% if e.with_left %}<td class="num" data-label="Left">{{ e.total.left | dollar }}</td>{% endif %}<td></td><td></td>
-    </tr></tfoot>
-    {% endif %}
+    <tfoot><tr><th scope="row">Total</th><td></td><td></td><td class="num" data-label="Cost" data-total>{{ t.total }}</td><td></td><td></td></tr></tfoot>
   </table></div>
-  <p class="caption">Add a category in an empty row at the bottom: pick one from the list, or type your own. Tick Remove (or clear Planned) to drop one. Then Save plan.</p>
-  {% if e.customs %}<p class="caption">Bank charges are only ever tagged with the listed categories, so your own ones show $0 spent.</p>{% endif %}
-  <p class="formend"><button class="btn primary">Save plan</button> <button class="btn" type="button" data-add-row hidden>Add another row</button></p>
+  <p class="formend"><button class="btn primary">Save plan</button> <button class="btn" type="button" data-add-row hidden><span class="icon" aria-hidden="true">add</span>Add a row</button></p>
+  {% if t.itemized %}<p class="caption small">A cost made of items is changed in the planner. Open it from the number of items.</p>{% endif %}
 </form>
-{% endmacro %}
-
-{% macro charts(c) %}
-{% if c %}
-<div class="pair uneven plancharts">
-  <section class="card" aria-labelledby="bars-title">
-    <div class="cardhead plain"><h2 id="bars-title">{{ c.bars_title }}</h2></div>
-    {{ chart(c.bars, "The planned amount for each category beside the other figure in the table above, which has the same numbers.") }}
-  </section>
-  <section class="card" aria-labelledby="donut-title">
-    <div class="cardhead plain"><h2 id="donut-title">Where the plan goes</h2></div>
-    {{ chart(c.donut, "Each category's share of the planned total. The table above has the amounts.") }}
-  </section>
-</div>
-{% endif %}
-{% endmacro %}
-
-{# Past spending, ready to become planned amounts. Every category is ticked to begin with. #}
-{% macro fill(f) %}
-{% if f %}
-<details class="payfold fillbox" id="fill" {% if b.fill_open %}open{% endif %}>
-  <summary>Fill in from past spending</summary>
-  {{ oops("fill") }}
-  <p class="basis"><span>Based on</span>
-    {% for x in f.bases %}<a class="btn small" href="{{ x.href }}" {% if x.current %}aria-current="true"{% endif %}>{{ x.label }}</a>{% endfor %}
-  </p>
-  {% if f.none %}
-  <p class="caption">{{ f.none }}</p>
-  {% else %}
-  <p class="caption">{{ f.says }}</p>
-  <form method="post" action="/committee/plan/fill">
-    <input type="hidden" name="view" value="{{ view }}">
-    <input type="hidden" name="scale" value="{{ scale }}">
-    <input type="hidden" name="basis" value="{{ f.past }}">
-    <div class="grid plain"><table class="fillsheet">
-      <thead><tr><th scope="col">Use</th><th scope="col">Category</th><th scope="col" class="num">Spent then</th><th scope="col" class="num">Plan</th></tr></thead>
-      <tbody>
-        {% for r in f.rows %}
-        <tr>
-          <td class="act" data-label="Use"><input type="checkbox" name="use" value="{{ r.category }}" {% if r.ticked %}checked{% endif %} aria-label="Use {{ r.category }}"></td>
-          <td data-label="Category">{{ r.category }}</td>
-          <td class="num" data-label="Spent then">{{ r.spent | dollar }}</td>
-          <td class="num" data-label="Plan">{{ r.plan | dollar }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-      <tfoot><tr><th scope="row" colspan="3">Every category</th><td class="num" data-label="Plan">{{ f.total | dollar }}</td></tr></tfoot>
-    </table></div>
-    <p class="formend"><button class="btn">Use the ticked amounts</button></p>
-  </form>
-  {% endif %}
-</details>
-{% endif %}
 {% endmacro %}
 
 {% block body %}
@@ -144,88 +80,80 @@
 </div>
 {% endif %}
 <p class="planfor"><b>Committee</b><br>{{ title }}</p>
-<p class="caption">Your plan is your own estimate. It doesn't move or reserve any money.</p>
 
-<nav class="tabs" aria-label="Plan for">
+<nav class="tabs wraps" aria-label="Plan for">
   {% for v in views %}<a href="{{ v.href }}" {% if v.current %}aria-current="page"{% endif %}>{{ v.label }}</a>{% endfor %}
 </nav>
 
-{% if view == "this" %}
-  {% if b.unstored %}
-  <p class="notice info">{{ b.unstored }}</p>
-  {% else %}
-  {% set p = b.projection %}
-  {% if b.rough %}<p class="notice"><b>Rough budget.</b> {{ b.rough }}</p>{% endif %}
-  <div class="kpis plantiles">
-    {% for t in p.tiles %}
-    <div class="card tile{% if t.tone %} tone-{{ t.tone }}{% endif %}"><div class="metric"><span class="metric-label">{{ t.label }}</span><span class="metric-value">{{ t.value }}</span></div></div>
-    {% endfor %}
-  </div>
-  {% if p.none %}
-  <p class="caption">{{ p.none }}</p>
-  {% else %}
-  <div class="pbar c{{ p.bar.committee }}">
-    <div class="pbar-track" role="img" aria-label="Of the budget: {{ p.bar.key[0][2] }} spent, {{ p.bar.key[1][2] }} in planned events still ahead, {{ p.bar.key[2][2] }} room for extras.">
-      <div class="pbar-spent" style="width: {{ '%.2f' | format(p.bar.spent) }}%" title="Spent (reported by the bank)"></div>
-      <div class="pbar-ahead" style="width: {{ '%.2f' | format(p.bar.ahead) }}%" title="Planned events still to come (estimated)"></div>
-      {% if p.bar.mark is not none %}<div class="pbar-mark" style="left: {{ '%.2f' | format(p.bar.mark) }}%" title="Where the budget ends"></div>{% endif %}
-    </div>
-    <div class="pbar-key">
-      {% for kind, label, amount in p.bar.key %}<span><i class="{{ kind }}" aria-hidden="true"></i>{{ label }} <b>{{ amount }}</b></span>{% endfor %}
-    </div>
-  </div>
-  {% if p.over %}<p class="notice warn">{{ p.over }}</p>{% else %}<p class="plansays">{{ p.line.lead }}<b>{{ p.line.bold }}</b>{{ p.line.tail }}</p>{% endif %}
-  <p class="caption">{{ p.notes }}</p>
-  {% endif %}
-
-  {{ events_card(b.events) }}
-  {% if b.fit %}<p class="{{ 'notice warn' if b.fit[0] == 'warn' else 'caption' }}">{{ b.fit[1] }}</p>{% endif %}
-  {{ editor(b.editor) }}
-  {{ charts(b.charts) }}
-  {{ fill(b.fill) }}
-  {% endif %}
-
+{% if b.unnamed %}
+<div class="empty"><p><b>Can't tell which semester comes next</b></p><p>{{ b.unnamed }}</p></div>
 {% else %}
-  {% if b.unnamed %}
-  <div class="empty"><p><b>Can't tell which semester comes next</b></p><p>{{ b.unnamed }}</p></div>
-  {% else %}
-  <section id="past" aria-labelledby="past-title">
-    <h2 class="sectionhead small" id="past-title">What past {{ b.season }} terms cost</h2>
-    {% if not b.guess %}
-    <p class="caption">No earlier {{ b.season }} term to go on, so there's no suggestion.</p>
-    {% else %}
-    <div class="grid plain"><table>
-      <thead><tr><th scope="col">Term</th><th scope="col" class="num">Budget</th><th scope="col" class="num">Spent</th></tr></thead>
-      <tbody>{% for r in b.history %}<tr><td data-label="Term">{{ r.term }}</td><td class="num" data-label="Budget">{{ r.budget | dollar }}</td><td class="num" data-label="Spent">{{ r.spent | dollar }}</td></tr>{% endfor %}</tbody>
-    </table></div>
-    <p class="caption">{{ b.guess.says }}</p>
-    <form class="scaleform" method="get" action="/committee/plan#past">
-      <input type="hidden" name="view" value="next">
-      <label class="field"><span>{{ b.semester }} compared with a typical {{ b.season }}</span>
-        <span class="scalerow">
-          <input type="range" name="scale" min="{{ b.guess.low }}" max="{{ b.guess.high }}" step="{{ b.guess.step }}" value="{{ scale }}"
-                 oninput="this.nextElementSibling.value = this.value + '%'" onchange="this.form.submit()">
-          <output>{{ scale }}%</output>
-        </span>
-      </label>
-      <p class="caption small">100% means about the same as usual. Move it if you expect a bigger or smaller term.</p>
-      <noscript><button class="btn" type="submit">Show</button></noscript>
-    </form>
-    <p class="caption">{{ b.guess.estimate }}</p>
-    {% endif %}
-  </section>
+{% set m = b.money %}
+{% if m.rough %}<p class="notice"><b>Rough budget.</b> {{ m.rough }}</p>{% endif %}
+<section class="card budgetcard plan-money{% if m.tone %} tone-{{ m.tone }}{% endif %}" aria-label="{{ b.semester }} {{ m.word }}">
+  <div class="budgettop">
+    <div class="budgetleft"><span class="metric-label">{{ m.label }}</span><span class="budgetleft-value{% if m.tone %} tone-{{ m.tone }}{% endif %}">{{ m.left }}</span></div>
+    <dl class="budgetfigs">
+      <div><dt>{{ m.word | capitalize }}</dt><dd>{{ m.budget }}</dd></div>
+      <div><dt><i class="sw spent" aria-hidden="true"></i>Spent</dt><dd>{{ m.spent }}</dd></div>
+      <div class="tiphost"><dt><i class="sw ahead" aria-hidden="true"></i>Planned events {{ tip("planned events", m.tip) }}</dt><dd>{{ m.ahead }}</dd></div>
+    </dl>
+  </div>
+  {% if m.bar %}
+  <div class="budgetbar" role="img" aria-label="{{ m.bar.says }}">
+    <span class="segs-in"><span class="sw spent" style="width: {{ '%.2f' | format(m.bar.spent) }}%"></span><span class="sw ahead" style="width: {{ '%.2f' | format(m.bar.ahead) }}%"></span></span>
+    {% if m.bar.mark is not none %}<span class="mark" style="left: {{ '%.2f' | format(m.bar.mark) }}%" title="Where the budget ends"></span>{% endif %}
+  </div>
+  {% endif %}
+  {% if m.none %}<p class="caption">{{ m.none }}</p>{% elif m.say %}<p class="caption">{{ m.say }}</p>{% endif %}
+  {% if m.waiting %}<p class="caption waitline"><span class="icon" aria-hidden="true">schedule</span>{{ m.waiting }}</p>{% endif %}
+</section>
+{% if m.over %}<p class="notice warn">{{ m.over }}</p>{% endif %}
 
+<section class="planevents" id="events" aria-labelledby="events-title">
+  <div class="planhead">
+    <h2 class="sectionhead" id="events-title">Events for {{ b.semester }}</h2>
+    {% if not b.unstored %}
+    <nav class="segs" aria-label="Show the events as">{% for x in shows %}<a href="{{ x.href }}" {% if x.current %}aria-current="page"{% endif %}><span class="icon" aria-hidden="true">{{ x.icon }}</span>{{ x.label }}</a>{% endfor %}</nav>
+    {% endif %}
+  </div>
   {% if b.unstored %}
   <p class="notice info">{{ b.unstored }}</p>
   {% else %}
-  {{ events_card(b.events) }}
-  <h2 class="sectionhead small">Plan for {{ b.semester }}</h2>
-  {% if b.so_far %}<p class="caption">{{ b.so_far }}</p>{% endif %}
-  {{ editor(b.editor) }}
-  {{ charts(b.charts) }}
-  {{ fill(b.fill) }}
+  <div class="planbarline">
+    <p class="caption">{% if b.any %}<b>{{ b.count }}</b>, about <b>{{ b.total }}</b>.{% if b.uncosted %} {{ b.uncosted }} {{ "has" if b.uncosted == 1 else "have" }} no cost yet.{% endif %}{% else %}Nothing planned yet. {{ "Pick a day to add an event." if show == "calendar" else "Type your events into the rows, then save." }}{% endif %}</p>
+    {% if b.planner %}<span class="planacts"><a class="btn small" href="{{ b.planner }}">Open the planner</a>{% if show == "calendar" %} <a class="btn small primary" href="{{ b.new }}"><span class="icon" aria-hidden="true">add</span>Add an event</a>{% endif %}</span>{% endif %}
+  </div>
+  {% if b.calendar %}{{ calendar(b.calendar) }}{% endif %}
+  {% if b.sheet %}{{ sheet(b.sheet) }}{% endif %}
   {% endif %}
-  {% endif %}
+</section>
+
+{% if b.charts %}
+<div class="pair uneven plancharts">
+  <section class="card" aria-labelledby="bars-title">
+    <div class="cardhead plain"><h2 id="bars-title">{{ b.charts.bars_title }}</h2>{{ tip("this chart", "Planned is the cost on each of your events, in the month it is on. Spent is what the bank has reported for " ~ title ~ " that month, events or not.") }}</div>
+    {{ chart(b.charts.bars, "For each month of " ~ b.semester ~ ", what the planned events cost and what was spent.") }}
+  </section>
+  <section class="card" aria-labelledby="donut-title">
+    <div class="cardhead plain"><h2 id="donut-title">Where the plan goes</h2>{{ tip("where the plan goes", "The cost of your planned events, added up by kind of event.") }}</div>
+    {% if b.charts.donut %}{{ chart(b.charts.donut, "Each kind of event's share of what the planned events cost.") }}
+    {% else %}<div class="empty"><p><b>No costs yet</b></p><p>Put a cost on an event and it shows here.</p></div>{% endif %}
+  </section>
+</div>
+{% endif %}
+
+{% if b.past %}
+<details class="payfold after-cards" id="past">
+  <summary>What past {{ b.past.season }} terms cost</summary>
+  <p class="caption">{{ b.past.says }}</p>
+  <div class="grid plain"><table>
+    <thead><tr><th scope="col">Term</th><th scope="col" class="num">Budget</th><th scope="col" class="num">Spent</th></tr></thead>
+    <tbody>{% for r in b.past.rows %}<tr><td data-label="Term">{{ r.term }}</td><td class="num" data-label="Budget">{{ r.budget | dollar }}</td><td class="num" data-label="Spent">{{ r.spent | dollar }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</details>
+{% endif %}
+<p class="caption small planfoot">Your plan is your own estimate. It doesn't move or reserve any money.</p>
 {% endif %}
 {% endif %}
 {% endblock %}
@@ -235,27 +163,5 @@
 <script src="{{ plotly_src }}" crossorigin="anonymous"></script>
 <script src="{{ static('charts.js') }}"></script>
 {% endif %}
-<script>
-  // A refused save is shown where its form is, which can be far down the page.
-  document.querySelector(".notice.error[role=alert]")?.scrollIntoView({block: "center"});
-  // "Add another row": a copy of the last row, emptied, with the next row's field names.
-  (() => {
-    const table = document.querySelector(".plansheet"), add = document.querySelector("[data-add-row]");
-    if (!table || !add) return;
-    const body = table.tBodies[0], most = Number(table.dataset.most);
-    add.hidden = body.rows.length >= most;
-    add.addEventListener("click", () => {
-      const at = body.rows.length, row = body.rows[at - 1].cloneNode(true);
-      row.querySelectorAll("input").forEach((box) => {
-        box.name = box.name.replace(/-\d+$/, "-" + at);
-        box.setAttribute("aria-label", box.getAttribute("aria-label").replace(/\d+$/, at + 1));
-        if (box.type === "checkbox") box.checked = false; else box.value = "";
-      });
-      row.querySelectorAll("td:not(:has(input))").forEach((cell) => { cell.textContent = ""; });
-      body.append(row);
-      row.querySelector("input").focus();
-      add.hidden = body.rows.length >= most;
-    });
-  })();
-</script>
+{% if b and b.sheet %}<script src="{{ static('plansheet.js') }}"></script>{% endif %}
 {% endblock %}

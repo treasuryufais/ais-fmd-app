@@ -25,8 +25,8 @@
 {% if section == "monthly" %}
   <h2>The monthly routine</h2>
   <p>Roughly 20 minutes if nothing is unusual.</p>
-  <p><b>1. Export the statements.</b> Wells Fargo checking as CSV; Venmo as CSV. Export the full statement period, not a filtered view — the importer rejects duplicates, so overlapping ranges are safe and gaps are not.</p>
-  <p><b>2. Import them.</b> {{ to("import", "Transactions → Import") }}. The parser validates the file's shape before reading it and will refuse a file whose layout it does not recognise, rather than importing nonsense. Read any warning it shows.</p>
+  <p><b>1. Export the statement.</b> Wells Fargo checking as CSV. Export the full statement period, not a filtered view — the importer rejects duplicates, so overlapping ranges are safe and gaps are not.</p>
+  <p><b>2. Import it.</b> {{ to("import", "Transactions → Import") }}. The parser validates the file's shape before reading it and will refuse a file whose layout it does not recognise, rather than importing nonsense. Read any warning it shows.</p>
   <p><b>3. Record the statement balances.</b> {{ to("reconciliation", "Reconciliation") }} → Record a statement period. Take the opening and closing balance straight off the statement header. This is the step that catches a missing import, and it is the one most often skipped.</p>
   <p><b>4. Work the review queue.</b> {{ to("review", "Review Queue") }}, largest amounts first. Leave "Remember this merchant" ticked — each correction teaches the merchant table, so the queue shrinks every month instead of regenerating at the same size.</p>
   <p><b>5. Check alerts.</b> {{ to("alerts", "Alerts & Reports → Alerts") }}. Anything critical should be resolved or explained before you stop.</p>

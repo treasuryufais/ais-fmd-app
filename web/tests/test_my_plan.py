@@ -1,4 +1,4 @@
-"""My Plan: a VP's budget for their own committee, its two saves, and who may reach any of it."""
+"""My Plan: a VP's planned events against their budget, as a calendar and as a spreadsheet, and who may reach any of it."""
 
 from __future__ import annotations
 
@@ -13,34 +13,42 @@ import app as site
 import data
 import identity as who
 from ais_fmd.auth import Identity, Role
-from ais_fmd.config.categories import PURPOSES
 from ais_fmd.data import repositories as repo
 from ais_fmd.data.backend import UpdateResult
 from ais_fmd.domain import budgets as budget_domain
 from ais_fmd.domain import committee_plan as plan
-from ais_fmd.domain import vp_metrics
+from ais_fmd.domain import event_ideas, plan_costs, vp_metrics
 from ais_fmd.domain.money import format_currency
 from ais_fmd.domain.terms import date_range_for_semester
 from routes import my_plan as page_module
 
-from .conftest import OTHER_COMMITTEE, OWN_COMMITTEE, session_cookie
+from .conftest import OTHER_COMMITTEE, OWN_COMMITTEE, session_cookie, uploaded
 
 PAGE = "/committee/plan"
-LINES, FILL = PAGE + "/lines", PAGE + "/fill"
+SAVE = PAGE + "/sheet"
 VP = "membership@example.test"
 NOW, NEXT, LAST_SPRING = "Fall 2026", "Spring 2027", "Spring 2026"
 EVERYONE_ELSE = ["member", "president", "treasurer", "admin"]
 SHEET = '<table class="plansheet"'
-POSTS = {
-    LINES: {"view": "this", "purpose-0": "Merch", "amount-0": "120"},
-    FILL: {"view": "this", "basis": LAST_SPRING, "use": "Meeting Food"},
-}
+NEXT_SHEET = PAGE + "?view=next&show=sheet"
+CELLS = ("title", "day", "people", "cost", "note")
+ONE = {"view": "next", "title-0": "Bowling Night", "day-0": "2027-02-12", "cost-0": "320"}
+
+
+def _wipe() -> None:
+    """A reseed leaves the planned events alone, so the tests empty the table themselves."""
+    with data.backend()._connect() as connection:  # noqa: SLF001 - there is no shared call that empties it
+        connection.execute("DELETE FROM planned_events")
+        connection.commit()
+    data.forget()
 
 
 @pytest.fixture(autouse=True)
 def _sample_data():
     data.backend()
-    data.forget()
+    _wipe()
+    yield
+    _wipe()
 
 
 @pytest.fixture(autouse=True)
@@ -53,30 +61,23 @@ def _in_term(monkeypatch):
     monkeypatch.setattr(page_module, "term_over", lambda terms, semester: False)
 
 
-@pytest.fixture
-def fresh_sample():
-    """For a test that really writes: the sample data is put back afterwards."""
-    yield
-    data.reseed()
-
-
-def _lines(semester: str = NOW, committee: int = OWN_COMMITTEE) -> dict[str, tuple[float, str | None]]:
+def _plan(semester: str = NEXT, committee: int = OWN_COMMITTEE) -> list[dict]:
     data.forget()
-    saved = repo.load_plan_lines((committee,), semester)
-    return {r["purpose"]: (float(r["amount"]), None if pd.isna(r["note"]) else r["note"]) for r in saved.to_dict("records")}
+    frame = repo.load_planned_events((committee,), semester)
+    return [] if frame.empty else frame.sort_values(["event_date", "planned_event_id"]).to_dict("records")
 
 
 def _nothing_stored() -> bool:
     data.forget()
-    return repo.load_plan_lines(None, None).empty
+    return all(not _plan(semester, committee) for semester in (NOW, NEXT) for committee in (OWN_COMMITTEE, OTHER_COMMITTEE))
 
 
-def _spent(semester: str) -> dict[str, float]:
-    bundle = repo.load_bundle()
-    charges = bundle.transactions[bundle.transactions["budget_category"] == OWN_COMMITTEE]
-    start, end = date_range_for_semester(bundle.terms, semester)
-    by = plan.spending_by_purpose(charges, start, end)
-    return dict(zip(by["Purpose"], by["Amount"].astype(float)))
+def _planned(title: str, day: str | None, cost: float, committee: int = OWN_COMMITTEE, semester: str = NEXT, **more) -> int:
+    result, planned_id = repo.save_planned_event(
+        committee, semester, {"title": title, "event_date": day, "estimated_cost": cost, "source": "manual"} | more, (committee,), "tests")
+    assert not result.error
+    data.forget()
+    return int(planned_id)
 
 
 def _position(semester: str) -> dict:
@@ -84,68 +85,95 @@ def _position(semester: str) -> dict:
     return vp_metrics.rollup(budget_domain.budget_vs_actual(bundle.transactions, bundle.budgets, bundle.terms, semester), ["Membership"])
 
 
-def _tiles(text: str) -> dict[str, str]:
-    return dict(re.findall(r'class="metric-label">([^<]*)</span><span class="metric-value">([^<]*)<', text))
-
-
-def _sheet(text: str) -> list[dict]:
-    """The plan form's rows as the page drew them: what is in each box, and the two filled-in figures."""
-    body = re.search(r'<table class="plansheet".*?<tbody>(.*?)</tbody>', text, re.S).group(1)
-    rows = []
-    for row in re.findall(r"<tr>(.*?)</tr>", body, re.S):
-        box = dict(re.findall(r'name="(purpose|amount|note)-\d+" value="([^"]*)"', row))
-        figures = re.findall(r'<td class="num[^"]*" data-label="[^"]*">([^<]*)</td>', row)
-        rows.append({"purpose": html.unescape(box["purpose"]), "amount": box["amount"], "note": html.unescape(box["note"]),
-                     "figures": figures, "remove": 'checked' in row})
-    return rows
-
-
 def _whole(amount: float) -> str:
     return f"${amount:,.0f}"
+
+
+def _money(text: str) -> dict[str, str]:
+    """The card's figures by name."""
+    card = text.split("plan-money", 1)[1].split("</section>")[0]
+    left = re.search(r'metric-label">([^<]*)</span><span class="budgetleft-value[^"]*">([^<]*)<', card)
+    figures = re.findall(r"<dt>(?:<i[^>]*></i>)?([^<]*?)\s*(?:<details.*?</details>)?</dt><dd>([^<]*)</dd>", card, re.S)
+    return {left.group(1): left.group(2)} | dict(figures)
+
+
+def _sheet(text: str) -> tuple[str, list[dict]]:
+    """The spreadsheet as it was drawn: its fingerprint, and what is in each row's cells."""
+    form = text[text.index('id="sheet"'):].split("</form>")[0]
+    rows = []
+    for row in re.findall(r"<tr>\s*(<td.*?)</tr>", form.split("<tbody>")[1].split("</tbody>")[0], re.S):
+        cells = {}
+        for box in re.findall(r"<input[^>]*>", row):
+            name = re.search(r'name="(\w+)-\d+"', box).group(1)
+            value = re.search(r' value="([^"]*)"', box).group(1)
+            cells[name] = "checked" in box if name == "remove" else html.unescape(value)
+        rows.append(cells)
+    return re.search(r'name="seen" value="(\w+)"', form).group(1), rows
+
+
+def _save(browser, change=lambda rows: None, address: str = NEXT_SHEET, view: str = "next", **more):
+    """Open the spreadsheet, let `change` type into its rows, and send it as the page would."""
+    seen, rows = _sheet(browser.get(address).text)
+    change(rows)
+    fields = {"view": view, "seen": seen}
+    for at, row in enumerate(rows):
+        fields |= {f"{name}-{at}": value for name, value in row.items() if name != "remove"}
+        if row.get("remove"):
+            fields[f"remove-{at}"] = "1"
+    return browser.post(SAVE, data=fields | more)
+
+
+def _type(*new: dict):
+    """Type these into the rows that are empty."""
+    def change(rows: list[dict]) -> None:
+        empty = [r for r in rows if not r["id"] and not r["title"]]
+        for row, cells in zip(empty, new, strict=False):
+            row.update(cells)
+    return change
 
 
 # --- Who gets the page -------------------------------------------------------------------
 
 
-def test_a_vp_opens_their_own_committees_plan(visit):
-    answer = visit("vp").get(PAGE)
+@pytest.mark.parametrize("show", ["calendar", "sheet"])
+def test_a_vp_opens_their_own_committees_plan(visit, show):
+    answer = visit("vp").get(PAGE, params={"show": show})
     assert answer.status_code == 200
     assert "<b>Committee</b><br>Membership" in answer.text
     assert "Your plan is your own estimate. It doesn't move or reserve any money." in answer.text
-    assert f'<a href="/committee/plan?view=this" aria-current="page">This semester · {NOW}</a>' in answer.text
-    assert f'<a href="/committee/plan?view=next" >Next semester · {NEXT}</a>' in answer.text
+    keep = "&amp;show=sheet" if show == "sheet" else ""
+    assert f'<a href="/committee/plan?view=this{keep}" aria-current="page">This semester · {NOW}</a>' in answer.text
+    assert f'<a href="/committee/plan?view=next{keep}" >Next semester · {NEXT}</a>' in answer.text
+    assert (SHEET in answer.text) == (show == "sheet") and ('class="pc-grid"' in answer.text) == (show == "calendar")
 
 
 @pytest.mark.parametrize("person", EVERYONE_ELSE)
-@pytest.mark.parametrize("address", [PAGE, PAGE + "?view=next"])
+@pytest.mark.parametrize("address", [PAGE, PAGE + "?view=next", NEXT_SHEET])
 def test_nobody_but_a_vp_reads_it(visit, person, address):
     answer = visit(person).get(address)
     assert answer.status_code == 403
-    assert SHEET not in answer.text and "metric-value" not in answer.text
+    assert SHEET not in answer.text and "plan-money" not in answer.text
 
 
 @pytest.mark.parametrize("person", EVERYONE_ELSE)
-@pytest.mark.parametrize("route", sorted(POSTS))
-def test_nobody_but_a_vp_saves_through_it(visit, person, route):
-    assert visit(person).post(route, data=POSTS[route]).status_code == 403
+def test_nobody_but_a_vp_saves_through_it(visit, person):
+    assert visit(person).post(SAVE, data=ONE).status_code == 403
     assert _nothing_stored()
 
 
-@pytest.mark.parametrize("route", sorted(POSTS))
 @pytest.mark.parametrize("headers", [{"Origin": "https://elsewhere.example"}, {"Sec-Fetch-Site": "cross-site"}])
-def test_a_save_sent_from_another_site_is_refused(visit, route, headers):
-    assert visit("vp").post(route, data=POSTS[route], headers=headers).status_code == 403
+def test_a_save_sent_from_another_site_is_refused(visit, headers):
+    assert visit("vp").post(SAVE, data=ONE, headers=headers).status_code == 403
     assert _nothing_stored()
 
 
 def test_a_vp_naming_another_committee_is_refused_everywhere(visit):
     browser = visit("vp")
-    for address in (PAGE, PAGE + "?view=next"):
-        refused = browser.get(address, params={"committee": OTHER_COMMITTEE})
+    for address in (PAGE, NEXT_SHEET):
+        refused = browser.get(address + ("&" if "?" in address else "?") + f"committee={OTHER_COMMITTEE}")
         assert refused.status_code == 403 and "another committee" in refused.text
-    for route, fields in POSTS.items():
-        refused = browser.post(route, params={"committee": OTHER_COMMITTEE}, data=fields)
-        assert refused.status_code == 403 and "another committee" in refused.text
+    refused = browser.post(SAVE, params={"committee": OTHER_COMMITTEE}, data=ONE)
+    assert refused.status_code == 403 and "another committee" in refused.text
     assert _nothing_stored()
 
 
@@ -155,8 +183,7 @@ def test_a_vp_with_no_committee_is_told_to_ask_the_treasurer(client):
     answer = client.get(PAGE)
     assert answer.status_code == 200
     assert "No committee assigned to your account" in answer.text and SHEET not in answer.text
-    for route, fields in POSTS.items():
-        assert client.post(route, data=fields).status_code == 409
+    assert client.post(SAVE, data=ONE).status_code == 409
     assert _nothing_stored()
 
 
@@ -168,371 +195,295 @@ def test_with_no_terms_it_says_the_treasurer_sets_them_up(visit, monkeypatch):
     assert "The treasurer sets terms up on the Treasury page." in answer.text
 
 
-# --- This semester -----------------------------------------------------------------------
+@pytest.mark.parametrize("old", ["/lines", "/fill"])
+def test_the_category_plans_addresses_are_gone(visit, old):
+    """The plan is the events now. What was saved by category stays stored, and nothing on this page reads or writes it."""
+    assert visit("vp").post(PAGE + old, data={"view": "this", "purpose-0": "Merch", "amount-0": "120"}).status_code in (404, 405)
+    page = visit("vp").get(PAGE + "?view=next").text
+    for gone in ("by category", 'type="range"', "Fill in from past spending", "Last Spring</th>"):
+        assert gone not in page
 
 
-def test_this_semester_projects_the_budget_from_what_is_spent(visit):
+# --- The budget against the plan ---------------------------------------------------------
+
+
+def test_this_semesters_card_is_budget_less_spent_less_what_is_planned(visit, monkeypatch):
+    uploaded(monkeypatch, f"{date.today() - timedelta(days=1)} 17:00:00")
     position = _position(NOW)
-    room = position["budget"] - position["spent"]
+    _planned("End of Term Dinner", str(date.today() + timedelta(days=2)), 900.0, semester=NOW)
+    _planned("Tabling day", str(date.today() - timedelta(days=9)), 50.0, semester=NOW)
     answer = visit("vp").get(PAGE)
-    assert _tiles(answer.text) == {
-        "Budget": _whole(position["budget"]), "Spent so far": _whole(position["spent"]),
-        "Planned events ahead": "$0", "Room for extras": _whole(room),
+    assert _money(answer.text) == {
+        "Left after your plan": _whole(position["budget"] - position["spent"] - 900), "Budget": _whole(position["budget"]),
+        "Spent": _whole(position["spent"]), "Planned events": "$900",
     }
-    assert 'class="card tile tone-ok"' in answer.text
-    assert f"If your 0 planned events cost what you estimated, Membership ends {NOW} having spent about {_whole(position['spent'])}, leaving <b>{_whole(room)} for extras</b>" in answer.text
-    assert f'class="pbar c{OWN_COMMITTEE}"' in answer.text
-    assert f'class="pbar-spent" style="width: {position["spent"] / position["budget"] * 100:.2f}%"' in answer.text
-    assert "pbar-mark" not in answer.text
-    assert "Spent is what the bank has reported." in answer.text
-    assert f"No events planned for {NOW} yet. The planner suggests them from what Membership did before." in answer.text
-    assert '<a class="btn" href="/events/plan">' in answer.text
-    assert "Other spending, by category" in answer.text
+    assert "1 of your events has passed and is in the statements." in answer.text, "it is in Spent by then, so it is not counted twice"
+    assert "waitline" not in answer.text and "pc-wait" not in answer.text
+    assert f'class="sw spent" style="width: {position["spent"] / position["budget"] * 100:.2f}%"' in answer.text
+    assert "2 events</b>, about <b>$950.00</b>" in answer.text
 
 
-def test_planned_events_ahead_count_against_the_budget_and_passed_ones_do_not(visit, monkeypatch):
+def test_a_past_event_stays_planned_until_the_next_statement_upload(visit, monkeypatch):
+    """Mason, 2026-12-23: he uploads at the start of each week, and the change from planned to spent waits for it."""
+    day = date.today() - timedelta(days=2)
+    _planned("Bowling Night", str(day), 320.0, semester=NOW)
+    _planned("Formal", str(date.today() + timedelta(days=1)), 900.0, semester=NOW)
+    browser, position = visit("vp"), _position(NOW)
+    for before in ([], [f"{day - timedelta(days=4)} 17:00:00"], [f"{day} 17:00:00"]):
+        uploaded(monkeypatch, *before)
+        data.forget()
+        page = browser.get(PAGE + f"?view=this&month={day:%Y-%m}").text
+        assert _money(page)["Planned events"] == "$1,220"
+        assert _money(page)["Left after your plan"] == _whole(position["budget"] - position["spent"] - 1220)
+        assert "1 past event ($320) is waiting for the treasurer&#39;s transaction log, so it still counts as planned." in page
+        assert page.count('pc-wait">Waiting for transaction log<') == 2, "on Bowling Night alone: in the grid, and in a phone's list"
+        sheet = browser.get(PAGE + "?view=this&show=sheet").text
+        assert sheet.count('id="wait-0">Waiting for transaction log<') == 1 == sheet.count("sheetwait")
+    # The upload after it: the estimate drops out, and nothing waits any more.
+    uploaded(monkeypatch, f"{day + timedelta(days=1)} 17:00:00")
+    data.forget()
+    page = browser.get(PAGE + f"?view=this&month={day:%Y-%m}").text
+    assert _money(page)["Planned events"] == "$900" and "waitline" not in page and "pc-wait" not in page
+
+
+def test_events_that_cost_more_than_the_budget_are_called_out(visit):
     position = _position(NOW)
-    ahead, passed = date.today() + timedelta(days=9), date.today() - timedelta(days=9)
-    events = pd.DataFrame({
-        "event_date": [str(ahead), str(passed), None], "title": ["End of Term Dinner", "Tabling day", "Something undated"],
-        "estimated_cost": [900.0, 50.0, 100.0], "expected_attendance": [40, None, 12],
-    })
-    monkeypatch.setattr(repo, "load_planned_events", lambda own, semester: events if semester == NOW else events.iloc[0:0])
-    answer = visit("vp").get(PAGE)
-    tiles = _tiles(answer.text)
-    assert tiles["Planned events ahead"] == "$1,000"
-    assert tiles["Room for extras"] == _whole(position["budget"] - position["spent"] - 1000)
-    assert "If your 2 planned events cost what you estimated" in answer.text
-    assert "1 planned event(s) have passed and no longer count." in answer.text
-    assert "<b>3 events planned</b>, about $1,050.00." in answer.text
-    assert f'data-label="Date">{ahead:%a} {ahead:%b} {ahead.day}</td><td class="wrap" data-label="Event">End of Term Dinner</td><td class="num" data-label="People">40</td><td class="num" data-label="Est. cost">$900.00</td>' in answer.text
-    # The undated one is listed last, with no date and no head count shown as a number it isn't.
-    assert answer.text.index("Something undated") > answer.text.index("End of Term Dinner") > answer.text.index("Tabling day")
-
-
-def test_events_that_cost_more_than_the_budget_are_called_out(visit, monkeypatch):
-    position = _position(NOW)
-    events = pd.DataFrame({"event_date": [str(date.today() + timedelta(days=3))], "title": ["Formal"],
-                           "estimated_cost": [9000.0], "expected_attendance": [80]})
-    monkeypatch.setattr(repo, "load_planned_events", lambda own, semester: events)
+    _planned("Formal", str(date.today() + timedelta(days=1)), 9000.0, semester=NOW)
     answer = visit("vp").get(PAGE)
     over = position["spent"] + 9000 - position["budget"]
-    assert _tiles(answer.text)["Over the budget"] == _whole(over)
-    assert 'class="card tile tone-over"' in answer.text and 'class="pbar-mark"' in answer.text
-    assert f"What&#39;s been spent plus your 1 planned event comes to {_whole(position['spent'] + 9000)}, {_whole(over)} over Membership&#39;s budget." in answer.text
-    assert "for extras</b>" not in answer.text
+    assert _money(answer.text)["Over the budget"] == _whole(over)
+    assert "budgetcard plan-money tone-over" in answer.text and 'class="mark"' in answer.text
+    assert (f"Your spending and planned events come to {_whole(position['spent'] + 9000)}, {_whole(over)} over Membership's budget. "
+            "Trim an event or its cost, or talk to the treasurer.") in html.unescape(answer.text)
 
 
-def test_with_no_budget_there_is_nothing_to_project_against(visit, monkeypatch):
-    monkeypatch.setattr(page_module, "_position", lambda s, semester: {"budget": 0.0, "spent": 310.0})
+def test_with_no_budget_there_is_nothing_to_set_the_plan_against(visit, monkeypatch):
+    monkeypatch.setattr(page_module, "_budget", lambda s, semester: (0.0, 310.0, None))
     answer = visit("vp").get(PAGE)
-    assert _tiles(answer.text)["Budget"] == "$0" and _tiles(answer.text)["Room for extras"] == "—"
-    assert f"Membership has no budget for {NOW}, so there&#39;s nothing to project against." in answer.text
-    assert "pbar-track" not in answer.text
+    assert _money(answer.text)["Budget"] == "$0" and _money(answer.text)["Left after your plan"] == "—"
+    assert f"Membership has no budget for {NOW} yet, so there is nothing to set the plan against." in answer.text
+    assert 'class="budgetbar"' not in answer.text
 
 
-def test_the_sheet_lists_every_category_with_spending_and_three_empty_rows(visit):
-    spent = _spent(NOW)
-    answer = visit("vp").get(PAGE)
-    rows = _sheet(answer.text)
-    assert [r["purpose"] for r in rows] == [*spent, "", "", ""]
-    for row in rows[: len(spent)]:
-        assert row["amount"] == "0.00"
-        assert row["figures"] == [format_currency(spent[row["purpose"]]), format_currency(-spent[row["purpose"]])]
-    assert [r["amount"] for r in rows[len(spent):]] == ["", "", ""]
-    assert f'<th scope="row">Total</th><td class="num" data-label="Planned">$0.00</td><td class="num" data-label="Spent">{format_currency(sum(spent.values()))}</td>' in answer.text
-    for purpose in PURPOSES:
-        assert f'<option value="{html.escape(purpose)}"></option>' in answer.text
-    assert "Nothing planned yet." in answer.text         # the donut, drawn empty
-    assert "category plan" not in answer.text
-
-
-def test_a_site_that_cannot_store_plans_or_events_says_so(visit, monkeypatch):
+@pytest.mark.parametrize("address", [PAGE, NEXT_SHEET])
+def test_a_site_that_cannot_store_events_says_so(visit, monkeypatch, address):
     def missing(*_a, **_k):
         raise RuntimeError("no such table")
 
     browser = visit("vp")
     monkeypatch.setattr(repo, "load_planned_events", missing)
-    no_events = browser.get(PAGE)
-    assert "Event plans can't be saved on this site yet." in no_events.text
-    assert "Other spending, by category" not in no_events.text and SHEET in no_events.text
-    monkeypatch.setattr(repo, "load_plan_lines", missing)
-    for address in (PAGE, PAGE + "?view=next"):
-        nothing = browser.get(address)
-        assert nothing.status_code == 200
-        assert "Plans can&#39;t be saved on this site yet." in nothing.text and SHEET not in nothing.text
-    assert browser.post(FILL, data=POSTS[FILL]).status_code == 409
+    page = browser.get(address)
+    assert page.status_code == 200 and "Event plans can&#39;t be saved on this site yet." in page.text and SHEET not in page.text
+    assert browser.post(SAVE, data=ONE).status_code == 409
 
 
-# --- Saving the plan ---------------------------------------------------------------------
+# --- The two views of the same events ----------------------------------------------------
 
 
-def _rows(*rows: tuple, **more: str) -> dict[str, str]:
-    """Form fields for rows of (category, planned, note, remove)."""
-    fields = {"view": "this"} | more
-    for at, row in enumerate(rows):
-        purpose, amount, note, remove = (*row, "", "", "")[:4]
-        fields |= {f"purpose-{at}": purpose, f"amount-{at}": amount, f"note-{at}": note}
-        if remove:
-            fields[f"remove-{at}"] = "1"
-    return fields
-
-
-def test_a_plan_is_saved_for_this_semester_and_read_back(visit, fresh_sample):
-    spent = _spent(NOW)
-    audit_before = len(repo.load_audit(5000))
+def test_the_calendar_and_the_spreadsheet_show_the_same_events(visit):
+    bowling = _planned("Bowling Night", "2027-02-12", 320.0, expected_attendance=40, note="Lanes for two hours")
+    _planned("Someday", None, 100.0)
+    _planned("Consulting only", "2027-02-13", 77.0, committee=OTHER_COMMITTEE)
     browser = visit("vp")
-    answer = browser.post(LINES, data=_rows(
-        ("Social Events", "1,400", "Two socials and the dinner"), ("meeting  food", "$1200.50"),
-        ("Formal", "0.00"), ("Tabling supplies", "75"), ("", ""),
-    ))
-    assert (answer.status_code, answer.headers["location"]) == (303, "/committee/plan?view=this#plan")
-    assert _lines() == {"Social Events": (1400.0, "Two socials and the dinner"), "Meeting Food": (1200.5, None),
-                        "Tabling supplies": (75.0, None)}
-    assert _lines(NEXT) == {}
-    log = repo.load_audit(5000)
-    assert len(log) == audit_before + 1
-    entry = log[log["action"] == "plan"].iloc[0]
-    assert (entry["actor"], entry["field"], entry["new_value"]) == (VP, f"committee {OWN_COMMITTEE} / {NOW}", "3 line(s)")
-
-    after = browser.get(answer.headers["location"])
-    assert f"Saved 3 categories ($2,675.50) for {NOW}." in after.text
-    rows = {r["purpose"]: r for r in _sheet(after.text)}
-    assert rows["Social Events"]["amount"] == "1400.00" and rows["Social Events"]["note"] == "Two socials and the dinner"
-    assert rows["Social Events"]["figures"] == [format_currency(spent["Social Events"]), format_currency(1400 - spent["Social Events"])]
-    assert rows["Tabling supplies"]["figures"] == ["$0.00", "$75.00"]
-    assert "Formal" not in rows and set(spent) <= set(rows)    # a category money went to is always listed
-    assert "Bank charges are only ever tagged with the listed categories" in after.text
-    assert '<option value="Tabling supplies"></option>' in after.text
-    position = _position(NOW)
-    assert f"The category plan fits, with {format_currency(position['budget'] - 2675.5)} of the budget not given to a category." in after.text
+    month = browser.get(PAGE + "?view=next&month=2027-02").text
+    assert "February 2027" in month and month.count("<b>Bowling Night</b>") == 2, "in the grid, and in the list a phone gets"
+    assert "$320 · ~40 people" in month and "No date yet:" in month and ">Someday</a>" in month
+    # An event opens in the planner, and an empty day opens a new one there.
+    assert f"/events/plan?semester=Spring+2027&amp;open=p%3A{bowling}" in month
+    assert "/events/plan?semester=Spring+2027&amp;open=new%3A2027-02-10" in month
+    assert "view=next&amp;month=2027-01" in month and "view=next&amp;month=2027-03" in month
+    _, rows = _sheet(browser.get(NEXT_SHEET).text)
+    assert rows[0] == {"id": str(bowling), "title": "Bowling Night", "day": "2027-02-12", "people": "40", "cost": "320.00",
+                       "note": "Lanes for two hours", "remove": False}
+    assert rows[1]["title"] == "Someday" and rows[1]["day"] == "" and len(rows) == 2 + page_module.BLANK_ROWS
+    assert "Consulting only" not in month
 
 
-def test_a_plan_bigger_than_the_budget_is_called_out(visit, fresh_sample):
-    position = _position(NOW)
+@pytest.mark.parametrize("asked", ["2031-01", "2027-13", "abc", "2027-1", "٢٠٢٧-02"])
+def test_a_month_outside_the_semester_is_never_shown(visit, asked):
+    answer = visit("vp").get(PAGE, params={"view": "next", "month": asked})
+    assert answer.status_code == 200
+    shown = re.search(r'class="monthname">(\w+) (\d{4})<', answer.text)
+    assert shown.group(2) == "2027"
+
+
+def test_the_charts_are_of_this_plan_and_this_semester(visit, monkeypatch):
+    """Planned against spent for the semester on the page, never another one, and the ring from what the events cost."""
+    drawn = {}
+    monkeypatch.setattr(page_module.plan_charts, "plan_vs_actual", lambda sheet, **k: drawn.update(bars=sheet, says=k) or _figure())
+    monkeypatch.setattr(page_module.plan_charts, "plan_donut", lambda slices: drawn.update(ring=slices) or _figure())
+    today = str(date.today())
+    _planned("GBM #1", today, 60.0, semester=NOW, kind="GBM")
+    _planned("GBM #2", today, 40.0, semester=NOW, kind="GBM")
+    _planned("Formal", None, 900.0, semester=NOW, kind="Formal")
+    _planned("Next term's", "2027-02-02", 5000.0)
+    text = visit("vp").get(PAGE).text
+    bars = drawn["bars"].set_index("Category")
+    assert drawn["says"]["actual_label"] == "Spent" and f"{NOW}: planned and spent" in text
+    assert bars.loc[f"{date.today():%B}", "Planned"] == 100.0 and bars.loc["No date yet", "Planned"] == 900.0
+    assert round(bars["Spent"].sum(), 2) == round(_position(NOW)["spent"], 2)
+    assert dict(zip(drawn["ring"]["Category"], drawn["ring"]["Planned"])) == {"Formal": 900.0, "GBM": 100.0}
+
+
+def _figure():
+    import plotly.graph_objects as go
+    return go.Figure(go.Bar(x=[1.0], y=["a"], text=["$0"]))
+
+
+def test_next_semester_keeps_what_the_same_season_cost_before_as_a_reference(visit):
+    spent = [_position(name)["spent"] for name in ("Spring 2025", LAST_SPRING)]
+    text = visit("vp").get(PAGE + "?view=next").text
+    assert '<details class="payfold after-cards" id="past">' in text and "What past Spring terms cost" in text
+    assert (f"A typical Spring cost {format_currency(round(sum(spent) / 2, 2))} (lowest {format_currency(min(spent))}, "
+            f"highest {format_currency(max(spent))}, across 2 terms).") in text
+    assert "What past" not in visit("vp").get(PAGE + "?view=this").text
+
+
+# --- Saving the spreadsheet --------------------------------------------------------------
+
+
+def test_rows_typed_into_the_spreadsheet_become_planned_events(visit):
     browser = visit("vp")
-    browser.post(LINES, data=_rows(("Social Events", f"{position['budget'] + 250:.2f}")))
-    assert f"The category plan is $250.00 more than Membership&#39;s budget. Trim it, or talk to the treasurer." in browser.get(PAGE).text
-    browser.post(LINES, data=_rows(("Social Events", f"{position['budget'] - 100:.2f}")))
-    assert "Tight: $100.00 of the budget is left unplanned by category." in browser.get(PAGE).text
+    answer = _save(browser, _type(
+        {"title": "  Bowling   Night ", "day": "2027-02-12", "people": "40", "cost": "$1,320.50", "note": "Lanes"},
+        {"title": "GBM #1"}))
+    assert (answer.status_code, answer.headers["location"]) == (303, "/committee/plan?view=next&show=sheet#events")
+    bowling, gbm = sorted(_plan(), key=lambda r: r["title"])
+    assert (bowling["title"], str(bowling["event_date"])[:10], float(bowling["estimated_cost"]), int(bowling["expected_attendance"]),
+            bowling["note"], bowling["source"]) == ("Bowling Night", "2027-02-12", 1320.5, 40, "Lanes", "manual")
+    assert gbm["title"] == "GBM #1" and gbm["kind"] == "GBM" and pd.isna(gbm["event_date"])
+    assert _plan(NOW) == [] and _plan(committee=OTHER_COMMITTEE) == []
+    assert f"Saved the plan for {NEXT}: added 2 events." in browser.get(NEXT_SHEET).text
+    # The planner shows the same two, since they are the same rows.
+    assert "Bowling Night" in browser.get("/events/plan?semester=Spring+2027&month=2027-02").text
 
 
-def test_next_semesters_plan_is_saved_apart_and_the_slider_is_kept(visit, fresh_sample):
-    answer = visit("vp").post(LINES, data=_rows(("Merch", "300"), view="next", scale="120"))
-    assert (answer.status_code, answer.headers["location"]) == (303, "/committee/plan?view=next&scale=120#plan")
-    assert _lines(NEXT) == {"Merch": (300.0, None)} and _lines(NOW) == {}
-    page = visit("vp").get(answer.headers["location"])
-    assert f"Saved 1 category ($300.00) for {NEXT}." in page.text and "Planned so far: $300.00." in page.text
+def test_only_the_rows_that_changed_are_written(visit, monkeypatch):
+    _planned("Bowling Night", "2027-02-12", 320.0)
+    _planned("Formal", "2027-04-09", 1450.0)
+    _planned("Study Night", "2027-03-03", 20.0)
+    written, removed = [], []
+    save, delete = repo.save_planned_event, repo.delete_planned_event
+    monkeypatch.setattr(repo, "save_planned_event", lambda c, s, event, own, by: written.append((c, s, event["title"], own, by)) or save(c, s, event, own, by))
+    monkeypatch.setattr(repo, "delete_planned_event", lambda i, own, by: removed.append((own, by)) or delete(i, own, by))
 
-
-def test_the_semester_a_save_goes_to_is_never_read_from_the_form(visit, fresh_sample):
-    answer = visit("vp").post(LINES, data=_rows(("Merch", "300"), semester="Fall 2024", view="Fall 2024", committee=str(OTHER_COMMITTEE)))
-    assert answer.status_code == 303
-    assert _lines(NOW) == {"Merch": (300.0, None)}
-    assert _lines("Fall 2024") == {} and _lines(NOW, OTHER_COMMITTEE) == {}
-
-
-def test_removing_clearing_or_zeroing_a_row_drops_it(visit, fresh_sample):
+    def change(rows):
+        rows[0]["cost"], rows[1]["remove"] = "400", True         # Bowling Night, then Study Night: in date order
     browser = visit("vp")
-    browser.post(LINES, data=_rows(("Merch", "300"), ("Formal", "900"), ("Marketing", "40"), ("Misc.", "15")))
-    assert set(_lines()) == {"Merch", "Formal", "Marketing", "Misc."}
-    answer = browser.post(LINES, data=_rows(("Merch", "300", "", "1"), ("Formal", ""), ("Marketing", "0"), ("Misc.", "15")))
-    assert answer.status_code == 303 and _lines() == {"Misc.": (15.0, None)}
-    emptied = browser.post(LINES, data=_rows(("Misc.", "15", "", "1")))
-    assert emptied.status_code == 303 and _lines() == {}
-    assert f"Saved 0 categories ($0.00) for {NOW}." in browser.get(PAGE).text
+    assert _save(browser, change).status_code == 303
+    assert [(r["title"], float(r["estimated_cost"])) for r in _plan()] == [("Bowling Night", 400.0), ("Formal", 1450.0)]
+    assert len(written) == 1 and written[0][:4] == (OWN_COMMITTEE, NEXT, "Bowling Night", (OWN_COMMITTEE,)) and len(removed) == 1
+    assert "changed 1 event, removed 1 event." in browser.get(NEXT_SHEET).text
+    assert _save(browser).status_code == 303 and len(written) == 1
+    assert "Nothing was changed, so nothing was saved." in browser.get(NEXT_SHEET).text
 
 
-@pytest.mark.parametrize("rows, says", [
-    ((("Merch", "lots"),), "Merch: enter the planned amount as a number, such as 150 or 150.00."),
-    ((("Merch", "-20"),), "Merch: enter the planned amount as a number"),
-    ((("Merch", "12.345"),), "Merch: enter the planned amount as a number"),
-    ((("Merch", "1e3"),), "Merch: enter the planned amount as a number"),
-    ((("Merch", "nan"),), "Merch: enter the planned amount as a number"),
-    ((("Merch", "٣٠٠"),), "Merch: enter the planned amount as a number"),
-    ((("", "abc"),), "Row 2: enter the planned amount as a number"),
-    ((("Merch", "100000.01"),), "Merch: that amount looks too large."),
-    ((("Merch", "100"), ("merch", "50")), "Merch is listed twice. Put it on one line."),
-    ((("Formal", ""), ("Merch", "0"), ("", "40")), "Row 4: pick a category."),
-    ((("x" * 41, "40"),), "Row 2: keep the category name under 40 characters."),
+def test_an_event_priced_by_its_items_keeps_them(visit):
+    """The spreadsheet has no room for a list of items, so it shows their total and never writes over them."""
+    items = [{"name": "Pizza", "each": 15.0, "count": 10}, {"name": "Cups", "each": 8.0, "count": 1}]
+    clean = plan_costs.clean_items(items)
+    total = plan_costs.total(clean)
+    _planned("GBM #1", "2027-01-19", total, cost_items=clean)
+    browser = visit("vp")
+    page = browser.get(NEXT_SHEET).text
+    _, rows = _sheet(page)
+    assert "cost" not in rows[0] and "2 items</a>" in page and f"{format_currency(total)}" in page
+
+    def change(rows):
+        rows[0] |= {"title": "GBM #1 - Kickoff", "cost": "1"}      # a cost sent anyway is not taken
+    assert _save(browser, change).status_code == 303
+    (after,) = _plan()
+    assert after["title"] == "GBM #1 - Kickoff" and float(after["estimated_cost"]) == total and len(after["cost_items"]) == 2
+
+
+@pytest.mark.parametrize("cells, says", [
+    ({"title": "Bowling", "cost": "lots"}, "Bowling: enter the cost as a number from 0 to 50,000"),
+    ({"title": "Bowling", "cost": "-20"}, "Bowling: enter the cost as a number"),
+    ({"title": "Bowling", "cost": "nan"}, "Bowling: enter the cost as a number"),
+    ({"title": "Bowling", "cost": "50000.01"}, "Bowling: enter the cost as a number"),
+    ({"title": "Bowling", "people": "some"}, "Bowling: people has to be a whole number, up to 5,000."),
+    ({"title": "Bowling", "people": "5001"}, "Bowling: people has to be a whole number"),
+    ({"title": "Bowling", "day": "soon"}, "Bowling: enter the date as a day in the semester."),
+    ({"title": "Bowling", "day": "2026-10-01"}, "Bowling"),
+    ({"title": "x" * 121}, "120"),
+    ({"title": "Bowling", "note": "n" * 201}, "Bowling: keep the note under 200 characters."),
+    ({"cost": "40"}, "Row 2: give the event a name."),
 ])
-def test_a_plan_that_will_not_do_is_refused_whole_and_kept_as_typed(visit, rows, says):
-    answer = visit("vp").post(LINES, data=_rows(("Social Events", "500", "kept"), *rows))
+def test_a_spreadsheet_that_will_not_do_is_refused_whole_and_kept_as_typed(visit, cells, says):
+    answer = _save(visit("vp"), _type({"title": "Fine", "cost": "12"}, cells))
     assert answer.status_code == 422
-    assert "Not saved" in answer.text and html.escape(says) in answer.text
+    assert "Not saved" in answer.text and says in html.unescape(answer.text)
     assert _nothing_stored()
-    drawn = _sheet(answer.text)
-    assert (drawn[0]["purpose"], drawn[0]["amount"], drawn[0]["note"]) == ("Social Events", "500", "kept")
-    assert [(r["purpose"], r["amount"]) for r in drawn[1:]] == [(" ".join(p.split()), a) for p, a, *_ in rows]
+    _, drawn = _sheet(answer.text)
+    assert (drawn[0]["title"], drawn[0]["cost"]) == ("Fine", "12")
+    assert {name: drawn[1][name] for name in cells} == cells
 
 
-def test_a_refused_row_ticked_remove_stays_ticked(visit):
-    answer = visit("vp").post(LINES, data=_rows(("Merch", "300", "", "1"), ("Formal", "many")))
-    assert answer.status_code == 422
-    assert [r["remove"] for r in _sheet(answer.text)] == [True, False]
+def test_a_planned_event_with_its_name_cleared_is_asked_about_not_dropped(visit):
+    _planned("Bowling Night", "2027-02-12", 320.0)
+    answer = _save(visit("vp"), lambda rows: rows[0].update(title="", day="", cost="", people="", note=""))
+    assert answer.status_code == 422 and "or tick Remove to take it off." in answer.text
+    assert [r["title"] for r in _plan()] == ["Bowling Night"]
 
 
-def test_a_form_with_too_many_rows_or_fields_is_refused(visit):
+def test_a_plan_changed_somewhere_else_is_not_written_over(visit):
+    bowling = _planned("Bowling Night", "2027-02-12", 320.0)
     browser = visit("vp")
-    many = _rows(*[(f"Thing {n}", "5") for n in range(page_module.MOST_ROWS + 1)])
-    assert browser.post(LINES, data=many).status_code == 400
+
+    def change(rows):
+        rows[0]["cost"] = "10"
+        repo.save_planned_event(OWN_COMMITTEE, NEXT, {"planned_event_id": bowling, "title": "Bowling Night", "event_date": "2027-02-12",
+                                                      "estimated_cost": 500.0}, (OWN_COMMITTEE,), "tests")
+        data.forget()
+    answer = _save(browser, change)
+    assert answer.status_code == 409 and "changed somewhere else" in answer.text and 'value="10"' in answer.text
+    assert float(_plan()[0]["estimated_cost"]) == 500.0
+
+
+def test_a_row_naming_another_committees_event_never_touches_it(visit):
+    theirs = _planned("Case Night", "2027-02-12", 320.0, committee=OTHER_COMMITTEE)
+    browser = visit("vp")
+    answer = _save(browser, lambda rows: rows[0].update(id=str(theirs), title="Mine now", remove=False))
+    assert answer.status_code == 303 and [r["title"] for r in _plan()] == ["Mine now"], "it is a new event of their own"
+    _save(browser, lambda rows: rows[1].update(id=str(theirs), title="Gone", remove=True))
+    assert [r["title"] for r in _plan(committee=OTHER_COMMITTEE)] == ["Case Night"]
+
+
+def test_the_semester_a_save_goes_to_is_never_read_from_the_form(visit):
+    browser = visit("vp")
+    answer = _save(browser, _type({"title": "Bowling"}), address=PAGE + "?view=this&show=sheet", view="Fall 2024",
+                   semester="Fall 2024", committee=str(OTHER_COMMITTEE))
+    assert answer.status_code == 303
+    assert [r["title"] for r in _plan(NOW)] == ["Bowling"] and _plan("Fall 2024") == [] and _plan(NOW, OTHER_COMMITTEE) == []
+
+
+def test_a_form_with_too_many_rows_is_refused(visit):
+    fields = {"view": "next", "seen": "x"} | {f"title-{n}": f"Event {n}" for n in range(page_module.MOST_ROWS + 1)}
+    assert visit("vp").post(SAVE, data=fields).status_code == 400
     assert _nothing_stored()
 
 
 def test_with_the_route_naming_another_committee_the_backend_still_refuses(visit, monkeypatch):
     monkeypatch.setattr(page_module, "_target", lambda identity: OTHER_COMMITTEE)
-    browser = visit("vp")
-    plan_answer = browser.post(LINES, data=POSTS[LINES])
-    assert plan_answer.status_code == 403 and "You can only plan for your own committee." in plan_answer.text
-    fill_answer = browser.post(FILL, data=POSTS[FILL])
-    assert fill_answer.status_code == 403 and "You can only plan for your own committee." in fill_answer.text
+    answer = _save(visit("vp"), _type({"title": "Bowling"}))
+    assert answer.status_code == 403 and "Nothing was changed." in answer.text
     assert _nothing_stored()
 
 
-@pytest.mark.parametrize("route", sorted(POSTS))
-def test_with_the_page_gate_gone_the_data_layer_still_refuses_the_president(visit, monkeypatch, route):
-    # The President's own line may have spent nothing last spring; the fill needs something to copy.
-    monkeypatch.setattr(page_module, "_spent_in", lambda s, semester: pd.DataFrame({"Purpose": ["Meeting Food"], "Amount": [61.0]}))
+def test_with_the_page_gate_gone_the_data_layer_still_refuses_the_president(visit):
     site.app.dependency_overrides[page_module._gate] = who.current
     try:
-        answer = visit("president").post(route, data=POSTS[route])
+        answer = _save(visit("president"), _type({"title": "Bowling"}))
     finally:
         site.app.dependency_overrides.pop(page_module._gate, None)
     assert answer.status_code == 403 and "read-only access, so nothing was changed" in answer.text
     assert _nothing_stored()
 
 
-def test_a_plan_that_fails_to_save_says_so_and_keeps_what_was_typed(visit, monkeypatch):
-    monkeypatch.setattr(repo, "replace_plan_lines", lambda *a, **k: UpdateResult(error="The database did not answer."))
-    answer = visit("vp").post(LINES, data=_rows(("Merch", "300", "hoodies")))
+def test_a_save_that_fails_says_so(visit, monkeypatch):
+    monkeypatch.setattr(repo, "save_planned_event", lambda *a, **k: (UpdateResult(error="The database did not answer."), None))
+    answer = _save(visit("vp"), _type({"title": "Bowling"}))
     assert answer.status_code == 502 and "The database did not answer." in answer.text
-    assert (_sheet(answer.text)[0]["purpose"], _sheet(answer.text)[0]["note"]) == ("Merch", "hoodies")
-
-
-# --- Filling in from past spending -------------------------------------------------------
-
-
-def test_it_offers_last_semester_and_the_same_season_last_year(visit):
-    browser = visit("vp")
-    this = browser.get(PAGE)
-    assert '<details class="payfold fillbox" id="fill" >' in this.text
-    assert f">Last semester ({LAST_SPRING})</a>" in this.text and ">Last Fall (Fall 2025)</a>" in this.text
-    coming = browser.get(PAGE, params={"view": "next"})
-    assert f">Last semester ({NOW})</a>" in coming.text and f">Last Spring ({LAST_SPRING})</a>" in coming.text
-
-
-def test_choosing_a_semester_shows_what_each_category_would_be_set_to(visit):
-    spent = _spent("Fall 2025")
-    answer = visit("vp").get(PAGE, params={"basis": "Fall 2025"})
-    assert '<details class="payfold fillbox" id="fill" open>' in answer.text
-    assert "What Membership spent in Fall 2025, by category, rounded up to $5." in answer.text
-    for category, amount in spent.items():
-        assert (f'name="use" value="{html.escape(category)}" checked aria-label="Use {html.escape(category)}"></td>\n'
-                f'          <td data-label="Category">{html.escape(category)}</td>\n'
-                f'          <td class="num" data-label="Spent then">{format_currency(amount)}</td>\n'
-                f'          <td class="num" data-label="Plan">{format_currency(plan.round_up(amount))}</td>') in answer.text
-    assert f'<td class="num" data-label="Plan">{format_currency(sum(plan.round_up(a) for a in spent.values()))}</td></tr></tfoot>' in answer.text
-    # A semester that is not one of the two on offer shows the first of them.
-    other = visit("vp").get(PAGE, params={"basis": "Fall 2024"})
-    assert f"What Membership spent in {LAST_SPRING}, by category" in other.text
-
-
-def test_filling_in_sets_those_amounts_and_keeps_the_rest_of_the_plan(visit, fresh_sample):
-    spent = _spent(LAST_SPRING)
-    browser = visit("vp")
-    browser.post(LINES, data=_rows(("Merch", "300", "hoodies"), ("Meeting Food", "10", "keep this note")))
-    answer = browser.post(FILL, data={"view": "this", "basis": LAST_SPRING, "use": list(spent)})
-    assert (answer.status_code, answer.headers["location"]) == (303, "/committee/plan?view=this#plan")
-    assert _lines() == {"Merch": (300.0, "hoodies")} | {c: (plan.round_up(a), "keep this note" if c == "Meeting Food" else None)
-                                                         for c, a in spent.items()}
-    assert f"Filled in all categories from {LAST_SPRING}. Change any you like." in browser.get(PAGE).text
-
-
-@pytest.mark.parametrize("count", [1, 2])
-def test_filling_in_only_the_ticked_categories(visit, fresh_sample, count):
-    spent = _spent(LAST_SPRING)
-    ticked = ["Meeting Food", *[c for c in spent if c != "Meeting Food"]][:count]
-    what = "all categories" if count == len(spent) else "Meeting Food" if count == 1 else "2 categories"
-    browser = visit("vp")
-    answer = browser.post(FILL, data={"view": "next", "scale": "85", "basis": LAST_SPRING, "use": [*ticked, "Not a category"]})
-    assert (answer.status_code, answer.headers["location"]) == (303, "/committee/plan?view=next&scale=85#plan")
-    assert _lines(NEXT) == {c: (plan.round_up(spent[c]), None) for c in ticked} and _lines(NOW) == {}
-    assert f"Filled in {what} from {LAST_SPRING}." in browser.get(answer.headers["location"]).text
-
-
-@pytest.mark.parametrize("fields, says", [
-    ({"basis": LAST_SPRING}, "Tick at least one category to fill in."),
-    ({"basis": LAST_SPRING, "use": "Not a category"}, "Tick at least one category to fill in."),
-    ({"basis": "Fall 2024", "use": "Meeting Food"}, "Choose which semester to copy from."),
-    ({"use": "Meeting Food"}, "Choose which semester to copy from."),
-])
-def test_a_fill_that_will_not_do_is_refused(visit, fields, says):
-    answer = visit("vp").post(FILL, data={"view": "this"} | fields)
-    assert answer.status_code == 422 and says in answer.text
-    assert '<details class="payfold fillbox" id="fill" open>' in answer.text
-    assert _nothing_stored()
-
-
-def test_a_semester_with_no_spending_has_nothing_to_copy(visit, monkeypatch):
-    monkeypatch.setattr(page_module, "_spent_in", lambda s, semester: pd.DataFrame(columns=["Purpose", "Amount"]))
-    browser = visit("vp")
-    page = browser.get(PAGE, params={"basis": LAST_SPRING})
-    assert f"Membership has no spending recorded in {LAST_SPRING}, so there&#39;s nothing to copy." in page.text
-    assert 'action="/committee/plan/fill"' not in page.text
-    assert browser.post(FILL, data=POSTS[FILL]).status_code == 422 and _nothing_stored()
-
-
-# --- Next semester -----------------------------------------------------------------------
-
-
-def _typical() -> dict:
-    spent = [_position(name)["spent"] for name in ("Spring 2025", LAST_SPRING)]
-    return {"low": min(spent), "high": max(spent), "typical": round(sum(spent) / 2, 2)}
-
-
-def test_next_semester_starts_from_what_the_same_season_cost_before(visit):
-    figures, spent = _typical(), _spent(LAST_SPRING)
-    answer = visit("vp").get(PAGE, params={"view": "next"})
-    assert "What past Spring terms cost" in answer.text
-    for name in ("Spring 2025", LAST_SPRING):
-        position = _position(name)
-        assert (f'<td data-label="Term">{name}</td><td class="num" data-label="Budget">{format_currency(position["budget"])}</td>'
-                f'<td class="num" data-label="Spent">{format_currency(position["spent"])}</td>') in answer.text
-    assert (f"A typical Spring cost {format_currency(figures['typical'])} (lowest {format_currency(figures['low'])}, "
-            f"highest {format_currency(figures['high'])}, across 2 term(s)).") in answer.text
-    assert f"Rough estimate of what {NEXT} will cost: {format_currency(figures['typical'])}." in answer.text
-    assert 'type="range" name="scale" min="50" max="200" step="5" value="100"' in answer.text
-    assert f"Plan for {NEXT}" in answer.text and '<th scope="col" class="num">Last Spring</th>' in answer.text
-    assert 'data-label="Left"' not in answer.text
-    rows = _sheet(answer.text)
-    assert [(r["purpose"], r["figures"]) for r in rows[: len(spent)]] == [(c, [format_currency(a)]) for c, a in spent.items()]
-    assert "Planned so far" not in answer.text
-
-
-@pytest.mark.parametrize("asked, used", [("150", 150), ("50", 50), ("200", 200), ("151", 100), ("45", 100), ("205", 100), ("abc", 100), ("1e2", 100), ("", 100)])
-def test_the_slider_scales_the_estimate_and_takes_only_its_own_steps(visit, asked, used):
-    estimate = plan.scaled_estimate(_typical()["typical"], used)
-    answer = visit("vp").get(PAGE, params={"view": "next", "scale": asked})
-    assert f"Rough estimate of what {NEXT} will cost: {format_currency(estimate)}." in answer.text
-    assert f'step="5" value="{used}"' in answer.text and f"<output>{used}%</output>" in answer.text
-
-
-def test_events_planned_for_next_semester_are_set_against_the_estimate(visit, monkeypatch):
-    estimate = _typical()["typical"]
-    events = pd.DataFrame({"event_date": ["2027-02-03"], "title": ["Welcome Back Social"], "estimated_cost": [400.0], "expected_attendance": [60]})
-    monkeypatch.setattr(repo, "load_planned_events", lambda own, semester: events if semester == NEXT else events.iloc[0:0])
-    answer = visit("vp").get(PAGE, params={"view": "next"})
-    assert (f"<b>1 event planned</b>, about $400.00, leaving {format_currency(estimate - 400)} of the rough "
-            f"{format_currency(estimate)} estimate for extras.") in answer.text
-    assert 'data-label="Date">Wed Feb 3</td>' in answer.text
-
-
-def test_with_no_earlier_term_of_that_season_there_is_no_suggestion(visit, monkeypatch):
-    monkeypatch.setattr(page_module, "_season_history", lambda s: pd.DataFrame(columns=["Term", "Budget", "Spent"]))
-    answer = visit("vp").get(PAGE, params={"view": "next"})
-    assert "No earlier Spring term to go on, so there's no suggestion." in answer.text
-    assert 'type="range"' not in answer.text
-    assert '<th scope="col" class="num">Last time</th>' in answer.text
 
 
 def test_a_semester_not_named_like_one_has_no_next(visit, monkeypatch):
@@ -540,8 +491,15 @@ def test_a_semester_not_named_like_one_has_no_next(visit, monkeypatch):
     browser = visit("vp")
     answer = browser.get(PAGE, params={"view": "next"})
     assert answer.status_code == 200 and "Can't tell which semester comes next" in answer.text
-    assert browser.post(LINES, data=POSTS[LINES] | {"view": "next"}).status_code == 409
+    assert browser.post(SAVE, data=ONE).status_code == 409
     assert _nothing_stored()
+
+
+def test_the_limits_on_the_page_are_the_planners(visit):
+    page = visit("vp").get(NEXT_SHEET).text
+    assert f'maxlength="{event_ideas.MAX_TITLE}"' in page and f'maxlength="{event_ideas.MAX_NOTE}"' in page
+    first, last = event_ideas.guess_window(NEXT)
+    assert f'min="{first}" max="{last}"' in page
 
 
 # --- Nobody asks for a budget here -------------------------------------------------------

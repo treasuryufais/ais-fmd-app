@@ -154,6 +154,7 @@ class Asked:
     month: tuple[int, int] | None = None
     committee: int | None = None     # one committee's charges (anyone but a VP)
     show: str = "review"
+    look: str = "map"                # "table": the month's open charges as rows to tick (the treasurer's)
     charge: int | None = None        # the charge whose panel is open
     step: str = ""                   # "dispute" or "unlink": that panel's second step
     event: int | None = None         # the event whose panel is open (what it cost, and what may belong to it)
@@ -169,6 +170,8 @@ class Asked:
             query.append(("committee", str(now["committee"])))
         if now["show"] != "review":
             query.append(("show", now["show"]))
+        if now["look"] == "table":
+            query.append(("look", "table"))
         if now["charge"] is not None:
             query.append(("charge", str(now["charge"])))
             if now["step"]:
@@ -217,6 +220,7 @@ def read(params, identity: Identity) -> Asked:
     step = str(params.get("step") or "")
     return Asked(
         month=_month(params.get("month")), committee=committee, show=show if show in SHOWS else "review",
+        look="table" if params.get("look") == "table" and identity.can_write else "map",
         charge=_whole(params.get("charge")), step=step if step in STEPS else "", event=_whole(params.get("event")),
         done=params.get("done") == "1", bulk=params.get("bulk") == "1",
     )
@@ -282,6 +286,45 @@ def targets(book: Book, full: cl.ViewModel, charge: cl.ChargeItem) -> set[int]:
     if charge.state == cl.SUGGESTED and charge.event_id is not None:
         offered.add(charge.event_id)
     return {event_id for event_id in offered if book.money_ok(event_id)}
+
+
+# --- The month as a table ------------------------------------------------------------------
+
+
+def to_link(full: cl.ViewModel) -> list[cl.ChargeItem]:
+    """Every charge nobody has settled, clearest matches first; the ones a VP turned down, waiting on the treasurer, last."""
+    queue = cl.review_queue(full)
+    waiting = sorted((c for c in full.charges.values() if c.state in (cl.INFERRED, cl.SUGGESTED, cl.UNLINKED) and c.id not in set(queue)),
+                     key=lambda c: (c.day, c.id))
+    return [full.charges[i] for i in queue] + waiting
+
+
+def _guess(charge: cl.ChargeItem) -> int | None:
+    return charge.event_id if charge.state in (cl.INFERRED, cl.SUGGESTED) else None
+
+
+def table_events(book: Book, charge: cl.ChargeItem) -> list[int]:
+    """The events a row of the table offers: its guess, then the others within a month, closest first."""
+    guess = _guess(charge)
+    return ([guess] if guess is not None else []) + [e for e in link_choices(book, charge) if e != guess]
+
+
+def _link_table(book: Book, full: cl.ViewModel, asked: Asked) -> list[dict]:
+    rows = []
+    for charge in to_link(full):
+        guess = _guess(charge)
+        turned_down = charge.rejected_event_id
+        rows.append({
+            "charge": charge.id, "event": guess, "event_name": book.event_name(guess) if guess is not None else "",
+            "ticked": guess is not None and turned_down is None and charge.confidence_label == "High",
+            "date": f"{charge.day:%b} {charge.day.day}", "purchase": charge.label, "amount": charge.amount,
+            "confidence": (charge.confidence_label or "Low") if guess is not None else "No guess",
+            "why": (f"The VP says this was not {book.event_title(turned_down)}." if turned_down is not None
+                    else charge.reason or "" if guess is not None else "No event nearby looks likely."),
+            "choices": [{"id": e, "name": book.event_name(e)} for e in table_events(book, charge)],
+            "href": asked.at(charge.id),
+        })
+    return rows
 
 
 # --- The page ------------------------------------------------------------------------------
@@ -456,6 +499,9 @@ def view(book: Book, asked: Asked) -> dict:
         "shows": [{"key": key, "label": label, "on": key == asked.show,
                    "href": asked.href(show=key, charge=None, event=None, done=False, bulk=False)}
                   for key, (label, _) in SHOWS.items()],
+        "looks": [{"label": label, "on": key == asked.look, "href": asked.href(look=key, show="review", charge=None, event=None, done=False, bulk=False)}
+                  for key, label in (("map", "Map"), ("table", "Table"))] if scope.is_treasurer else [],
+        "to_link": _link_table(book, full, asked) if asked.look == "table" and scope.is_treasurer else None,
         "review": review if full.charges else None, "queue": queue, "strip": strip if full.charges else None,
         "table": table, "weeks": weeks, "groups": groups, "loose": loose, "bulk": bulk,
         "nothing": not full.charges and not full.events,

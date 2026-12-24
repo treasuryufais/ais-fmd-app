@@ -661,6 +661,7 @@ committee of whoever is signed in. The page passes the question on and draws wha
 
 ### My Committee: what differs from the Streamlit page
 
+- Reimbursements are not on the page (2026-12-23, Mason).
 - The committee (for those who may pick one) and the semester live in the address:
   `/committee?committee=5&semester=Fall+2026`. A VP's address never needs the committee and cannot change it.
 - "Download committee report" is a link to `/committee/report`, which builds the same file with the same
@@ -671,14 +672,13 @@ committee of whoever is signed in. The page passes the question on and draws wha
   (`ais_fmd/ui/committee_panels.py`, `ui/flags.py`) import Streamlit's components and cannot load here.
 - "N charges need you" leads to Events → Charges by a link.
 - **Between terms, a VP is shown what comes next (2026-12-23; not in the Streamlit page).** Once the last day
-  of the latest term with charges has passed, a VP's own committee page leads with "Next: Spring 2027" and the
-  two jobs in order: "Plan your events" (to Events > Plan on that semester) and "Ask for your budget" (to My
-  Plan > Next semester, at the request). Each says how far it has got, from that committee's planned events and
-  its budget request, read for the VP's own committee and nothing wider; a mark and the words "(started)" or
-  "(not started)" say which are done. A job this site cannot store is left out, and so is the card when neither
-  can be. Not shown to the treasurer or the President, on an earlier term, or while the term runs
-  (`committee.ahead`, `committee.term_over`).
-- Reimbursements, when there are any, get a Total row.
+  of the latest term with charges has passed, a VP's own committee page leads with "Next: Spring 2027" and
+  "Plan your events" (to Events > Plan on that semester), with how far it has got, from that committee's planned
+  events and nothing wider. Not shown to the treasurer or the President, on an earlier term, or while the term
+  runs (`committee.ahead`, `committee.term_over`).
+- **The budget is one card (2026-12-23, Mason).** The three tiles, the note and the spend bar said the same
+  figures twice. What a chart shows is behind a "?" (`_tip.html`), past terms are the table alone, and "You are
+  seeing only your own committee" is gone.
 - On a phone the tiles and the bar stack, and "See the numbers" becomes one card per term.
 
 ### My Transactions: what differs from the Streamlit page
@@ -703,6 +703,10 @@ committee of whoever is signed in. The page passes the question on and draws wha
 
 ### Events > Calendar: what differs from the Streamlit page
 
+- **Matching purchases to events is the treasurer's job (2026-12-23, Mason).** A VP's calendar has no "Purchases to
+  match" tile, no table of suggestions and no forms in an event's panel, and `POST /events/link` refuses a VP
+  (403). What follows about a VP linking their own purchases was true until then. Events > Charges is unchanged
+  for VPs. The two source cards are one folded line, "Where events come from".
 - Everything chosen is in the address: the semester, the committee (or a VP's "my committee's events"), Month
   or List, the month, the confidence levels, the list's order, and the open event
   (`/events?semester=Fall+2026&month=2026-10&event=9`). A VP naming another committee there is refused.
@@ -729,6 +733,10 @@ committee of whoever is signed in. The page passes the question on and draws wha
 
 ### Events > Charges: what differs from the Streamlit page
 
+- **The treasurer can work the month as a table (2026-12-23, Mason; not in Streamlit).** "View: Table"
+  (`look=table`) lists every charge not settled yet with its likely event, how sure and why; the ticked rows
+  are linked by one `POST /events/charges/table`, all or none. Treasurer and Admin only, on the page and in
+  the route.
 What it does for each role, on both sites:
 
 | | Sees | May change |
@@ -1214,31 +1222,33 @@ Not done, and why:
 
 ### My Plan: what differs from the Streamlit page
 
-- The view and the slider live in the address: `/committee/plan?view=next&scale=120`. The committee is
-  never in it, and neither is the semester a save goes to: a form says "this" or "next" and the server
-  works out which semester that is.
-- **Which view a bare address opens on goes by the date (2026-12-23).** `/committee/plan`, the My Plan tab in
-  the bar, opens on This semester while the term runs and on Next semester once its last day has passed, when
-  the next semester is the one left to plan. The Streamlit page always opens on This semester. Every link and
-  redirect the page writes now names its view (`?view=this` or `?view=next`), so none of them depends on the
-  date.
-- The budget sheet is a form in a real table instead of Streamlit's grid. Category is a box that offers
-  the standard categories and takes a typed one. Three empty rows sit at the bottom for new categories,
-  and "Add another row" adds more (up to 40). It has a Total row. Left and the total are worked out when
-  the page is drawn, so they update on Save, as on Streamlit.
-- A plan that is refused (an amount that is not a number, a category listed twice, an amount with no
-  category) comes back with every row as it was typed and the reason above the table. Row numbers in a
-  reason are the rows as the page shows them. Nothing is saved unless every row is good.
-- "Fill in from past spending": the two semesters on offer are buttons, and each category has a tick
-  box, all ticked to begin with. Streamlit has a list that means "all" when left empty. Saving with none
-  ticked is refused.
-- The slider reloads the page when it is let go, so the estimate, the events line and the amount
-  suggested for the request all follow it.
-- The bar across the budget is drawn by the template from the same figures (`plan_charts.projection_bar`
-  writes Streamlit's colours into its HTML, which would be wrong in the other colour mode here).
-- "Open the planner" is a link to Events > Plan.
-- A refused budget request keeps the amount and the reason that were typed.
-- On a phone the tiles stack and each row of the sheet becomes a card.
+- **Planned turns into spent on an upload, not at midnight (2026-12-23, Mason).** A past event counts as planned,
+  marked "Waiting for transaction log", until a statement is uploaded on a later day than the event
+  (`web/statements.py`; the day is campus time). Events > Plan uses the same rule. The Streamlit pages still go
+  by the event's date alone.
+**Rebuilt 2026-12-23 at Mason's word** (his notes on the preview: costs should come from the events a VP
+enters, as a calendar and as "an excel view like what they are used to working with"). The Streamlit page's
+category sheet, "Fill in from past spending", the "compared with a typical Spring" slider and the planned vs
+last spring chart are not here. What VPs had saved by category (`committee_plan_lines`) stays stored, and the
+Streamlit page still reads it; nothing on this page reads or writes it.
+
+- **The plan is the planned events**, the same `planned_events` rows Events > Plan edits. One card sets the
+  budget against what is spent and what the events still to come cost.
+- **Calendar**: a month at a time, one event per chip. A day opens the planner on a new event, an event opens
+  it there. On a phone it is a list of the days that hold something.
+- **Spreadsheet**: a form in a real table, one row per event. It is saved whole or not at all: a row that will
+  not do brings the form back as it was typed, with the row and the reason. Only rows that changed are
+  written. It carries a fingerprint of the plan it was drawn from, so a plan changed in the planner or by the
+  treasurer meanwhile is refused (409), never overwritten. An event priced by a list of items shows its total
+  and keeps its list.
+- Rows can be pasted from Excel, Enter goes down a column, and leaving with unsaved rows asks first
+  (`static/plansheet.js`). Without JavaScript the form still saves; there are four empty rows each time.
+- **The charts are of this plan and this semester**: planned and spent by month, and the plan by kind of event.
+- What past terms of the season cost sits in a closed fold on Next semester.
+- The address holds the view (`/committee/plan?view=next&show=sheet&month=2027-02`), never the committee, and a
+  save says "this" or "next" and the server works out which semester that is.
+- **Which view a bare address opens on goes by the date (2026-12-23).** This semester while the term runs, and
+  Next semester once its last day has passed.
 
 ### Roster: what differs from the Streamlit page
 

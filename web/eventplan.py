@@ -44,6 +44,7 @@ import boot  # noqa: F401
 import identity as who
 import memo
 import rough
+import statements
 from ais_fmd.auth import Identity
 from ais_fmd.config import vp_committees
 from ais_fmd.config.categories import committee_name
@@ -374,6 +375,7 @@ class Book:
     asked: Asked                     # as asked, with the semester and committee settled
     state: str                       # "unassigned", "no-window", "cannot-save" or "plan"
     today: date
+    opens: date = date.min           # the first day the statement uploads have not caught up with (statements.py)
     owner: str = ""                  # whose session things (edits, undo) these are: "<email>|<committee>|<semester>"
     semesters: list[str] = field(default_factory=list)
     semester: str = ""
@@ -383,7 +385,7 @@ class Book:
     window: tuple[date, date] | None = None
     budget: float = 0.0              # the committee's own budget for the semester (0: none set)
     spent: float = 0.0               # what is already booked to the committee in the semester
-    ahead: float = 0.0               # what the planned events still to come should cost
+    ahead: float = 0.0               # what the planned events not in the books yet should cost
     fallback: tuple[str, float] | None = None
     planning_budget: float = 0.0
     saved_share: float = DEFAULT_SHARE
@@ -546,8 +548,9 @@ def open_book(identity: Identity, asked: Asked, session: dict | None = None, tod
     book.planned = planned
     book.rows = [] if planned.empty else [{k: (None if blank(v) else v) for k, v in row.items()} for row in planned.to_dict("records")]
     book.planned_cost = float(sum(float(r.get("estimated_cost") or 0) for r in book.rows))
-    # Only events still to come: one that has happened is in `spent` by now.
-    book.ahead = float(event_ideas.projection(book.budget, book.spent, planned, today=today)["ahead"])
+    # Events still to come, and past ones until the treasurer uploads the statements holding their charges.
+    book.opens = statements.open_from(today)
+    book.ahead = float(event_ideas.projection(book.budget, book.spent, planned, today=book.opens)["ahead"])
     settings = _load(repo.load_event_plan_settings, committee_id, semester) or {}
     book.saved_share = float(settings.get("budget_share", DEFAULT_SHARE))
     book.dismissed = {str(k) for k in settings.get("dismissed_keys") or []}
@@ -616,8 +619,8 @@ def _top(book: Book) -> dict:
             {"label": "Spent", "amount": whole(spent), "swatch": "spent",
              "tip": f"Charges already booked to {book.title} in {book.semester}."},
             {"label": "Planned", "amount": whole(ahead), "swatch": "ahead",
-             "tip": "What the events still to come should cost. Nothing here has been spent yet. Once an event's day "
-                    "passes, its real charges count under Spent instead."},
+             "tip": "What the planned events should cost. A past event stays here until the treasurer uploads the "
+                    "statements that hold its charges. Then those count under Spent instead."},
             {"label": "Left" if left >= 0 else "Over budget", "amount": whole(abs(left)), "swatch": "left", "big": True,
              "warn": left < 0, "tip": "Budget, less what is spent and what is planned."},
         ]
@@ -676,11 +679,13 @@ def _items(book: Book, asked: Asked) -> list[dict]:
         cost = float(row.get("estimated_cost") or 0)
         said = whole(cost) if cost > 0 else "No cost yet"
         people = row.get("expected_attendance")
+        waits = statements.waiting(day.date(), book.today, book.opens)
         items.append({"id": f"p:{int(row['planned_event_id'])}", "day": day.date(), "title": str(row["title"]),
                       "at": _clock12(text(row.get("start_time"))) or "", "place": text(row.get("location")),
                       "meta": _meta(said, people), "state": PLANNED, "warn": cost <= 0,
                       "detail": _detail(said.lower() if cost <= 0 else said, people),
-                      "tip": f"Planned: {row['title']}. Drag to move, click to edit."})
+                      "waiting": statements.WAITING if waits else "",
+                      "tip": f"Planned: {row['title']}. " + (f"{statements.WAITING_LONG} " if waits else "") + "Drag to move, click to edit."})
     for rec in book.recs if asked.suggest else []:
         nocost = no_cost(rec)
         said = "No cost yet" if nocost else whole(rec.estimated_cost)
@@ -703,7 +708,8 @@ def _items(book: Book, asked: Asked) -> list[dict]:
 
 def _chip(item: dict, book: Book, asked: Asked) -> dict:
     state, editable = item["state"], book.scope.can_edit
-    bits = [item["title"], fmt(item["day"])] + ([item["detail"] or item["meta"]] if (item["detail"] or item["meta"]).strip() else [])
+    bits = [item["title"], fmt(item["day"])] + ([item["detail"] or item["meta"]] if (item["detail"] or item["meta"]).strip() else []) \
+        + ([item["waiting"].lower()] if item.get("waiting") else [])
     keys = {PLANNED: " Enter to edit. Alt plus arrow keys move it." if editable else " Enter to view.",
             SUGGESTED: " Enter or plus opens it filled in, ready to add." if editable else " Enter to view.",
             SUGGESTED_OVER: " Enter or plus opens it filled in, ready to add." if editable else " Enter to view.",
@@ -711,6 +717,7 @@ def _chip(item: dict, book: Book, asked: Asked) -> dict:
     href = asked.href(open=item["id"], step="", addall=False)
     return {
         "id": item["id"], "state": state, "title": item["title"], "meta": item["meta"], "warn": item["warn"],
+        "waiting": item.get("waiting", ""),
         # The semester's chips show the title only, so the rest is in the tooltip there.
         "tip": item["tip"] + (f" ({item['detail'] or item['meta']})" if asked.span == "semester" and (item["detail"] or item["meta"]).strip() else ""),
         # A club event's own line is its time, so the wider line does not say the time again.
@@ -852,6 +859,7 @@ def _plan_list(book: Book, asked: Asked) -> dict:
                                                   else "from suggestions" if row.get("source") == "suggested" else ""),
             "itemized": plural(len(row.get("cost_items") or []), "item") if row.get("cost_items") else "",
             "day": fmt(day.date()) if pd.notna(day) else "Not dated yet",
+            "waiting": statements.WAITING if pd.notna(day) and statements.waiting(day.date(), book.today, book.opens) else "",
             "people": f"~{int(row['expected_attendance'])} people" if row.get("expected_attendance") else "",
             "cost": format_currency(cost) if cost > 0 else "",
             "href": asked.href(open=f"p:{int(row['planned_event_id'])}", step="", addall=False),
