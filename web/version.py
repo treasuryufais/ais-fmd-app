@@ -32,6 +32,11 @@ class Update:
 
 
 UPDATES = (
+    Update(101, date(2026, 12, 24), "A fresh start each semester", (
+        "Once a semester ends, a VP's pages open on the next one: no charges yet, and the events to plan first. "
+        "Earlier semesters are still in the Semester box.",
+        "Events: the calendar opens on the next month with an event, not the last one.",
+    )),
     Update(99, date(2026, 12, 23), "Planned until the statement is in", (
         "My Plan and Events > Plan: an event that has passed still counts as planned, marked \"Waiting for transaction log\", "
         "until the treasurer uploads statements after it. That happens at the start of each week.",

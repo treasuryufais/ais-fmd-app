@@ -39,16 +39,15 @@ from ais_fmd.domain import budgets as budget_domain
 from ais_fmd.domain import committee_plan as plan_domain
 from ais_fmd.domain import committee_report, exports, spend_kinds, vp_history, vp_metrics
 from ais_fmd.domain import flags as flags_domain
-from ais_fmd.domain import pace
 from ais_fmd.domain.money import format_currency
 from ais_fmd.domain.terms import (
     attach_semester,
     date_range_for_semester,
     default_semester,
-    default_semester_index,
     ordered_semesters,
 )
 from ais_fmd.ui import committee_charts
+from freshterm import is_fresh, opens_on, term_over, today
 
 router = APIRouter()
 _gate = who.tab("committee", "/committee")
@@ -83,9 +82,9 @@ def _scope(identity: Identity, request: Request) -> tuple[int | None, bool]:
     return (own if own in BUDGETED_COMMITTEE_IDS else BUDGETED_COMMITTEE_IDS[0]), True
 
 
-def _semester(request: Request, bundle, semesters: list[str]) -> str:
+def _semester(request: Request, identity: Identity, bundle, semesters: list[str]) -> str:
     asked = request.query_params.get("semester")
-    return asked if asked in semesters else semesters[default_semester_index(bundle.transactions, bundle.terms)]
+    return asked if asked in semesters else opens_on(identity, bundle)
 
 
 # --- The small pieces -------------------------------------------------------------------
@@ -159,23 +158,19 @@ def _or_none(load, *args):
 # --- Between terms: what comes next -------------------------------------------------------
 
 
-def term_over(terms: pd.DataFrame, semester: str | None) -> bool:
-    """The term's last day has passed. Between terms, the semester to work on is the next one."""
-    clock = pace.term_clock(terms, semester) if semester else None
-    return clock is not None and clock.finished
-
-
 def ahead(identity: Identity, bundle, committee_id: int, semester: str) -> dict | None:
     """
-    For a VP looking at a term that is over: the next semester's events to plan (Events > Plan), and how far that has got.
+    For a VP between terms: the next semester's events to plan (Events > Plan), and how far that has got.
 
-    Only for the VP's own committee on the latest term with charges in it: an older term has nothing next.
+    Only for the VP's own committee, on the term that just ended or on the one after it while it has no charges
+    yet, which is where the page opens (`freshterm`). An older term has nothing next.
     """
     if not identity.committee_scoped or identity.committee_id != committee_id:
         return None
-    if semester != default_semester(bundle.transactions, bundle.terms) or not term_over(bundle.terms, semester):
+    fresh = is_fresh(identity, bundle, semester)
+    if not fresh and (semester != default_semester(bundle.transactions, bundle.terms) or not term_over(bundle.terms, semester)):
         return None
-    coming = plan_domain.next_semester_name(semester)
+    coming = semester if fresh else plan_domain.next_semester_name(semester)
     if coming is None:
         return None
     own = (int(committee_id),)
@@ -196,10 +191,13 @@ def ahead(identity: Identity, bundle, committee_id: int, semester: str) -> dict 
     if not steps:
         return None
     window = date_range_for_semester(bundle.terms, semester)
-    return {
-        "semester": coming, "steps": steps,
-        "why": f"{semester} ended {pd.Timestamp(window[1]):%b %d}." if window is not None else f"{semester} is over.",
-    }
+    if fresh:
+        start = pd.Timestamp(window[0])
+        why = (f"{semester} {'starts' if start > today() else 'started'} {start:%b} {start.day}. "
+               "Nothing is spent yet. Earlier semesters are in the Semester box above.")
+    else:
+        why = f"{semester} ended {pd.Timestamp(window[1]):%b %d}." if window is not None else f"{semester} is over."
+    return {"title": f"Start here: {coming}" if fresh else f"Next: {coming}", "semester": coming, "steps": steps, "why": why}
 
 
 def _updates(transactions: pd.DataFrame, line_ids: tuple[int, ...]) -> dict | None:
@@ -326,9 +324,11 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
 
     uploaded = repo.load_uploaded_files()
     freshness = vp_metrics.data_freshness(transactions, uploaded)
+    fresh = is_fresh(identity, bundle, semester)
     body = {
         "title": chosen_name,
-        "nudge": nudge(identity, committee_id, transactions),
+        # A fresh semester starts clean: last semester's loose ends stay on last semester's page.
+        "nudge": None if fresh else nudge(identity, committee_id, transactions),
         "ahead": ahead(identity, bundle, committee_id, semester),
         "freshness": vp_metrics.freshness_text(transactions, uploaded),
         "empty": None,
@@ -380,7 +380,7 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
             "Speak to the treasurer before committing anything further."
             if status == "over" else ""
         ),
-        "updates": _updates(transactions, line_ids),
+        "updates": None if fresh else _updates(transactions, line_ids),
         # Seven bars fit beside the pace chart; the smallest kinds are added into the last one,
         # and the fold under the pair lists every kind (staging #74).
         "kinds": None if kinds.empty else draw.draw(
@@ -422,14 +422,14 @@ def committee(request: Request, identity: Identity = Depends(_gate)):
         # committee, which is the one thing this page exists to prevent.
         context["empty"] = ("No committee assigned to your account", "Ask the treasurer to add your email under Officer Access.")
     else:
-        semester = _semester(request, bundle, semesters)
+        semester = _semester(request, identity, bundle, semesters)
         query = {"semester": semester, **({"committee": committee_id} if can_choose else {})}
         context.update({
             "semesters": semesters, "semester": semester, "committee_id": committee_id,
             "committees": [{"id": cid, "name": committee_name(cid)} for cid in BUDGETED_COMMITTEE_IDS],
             # The same for everyone with this role and committee until the data changes (memo.py). What depends on
             # who is looking is their role and their committee, and both are in the key.
-            "b": memo.kept(("committee.body", identity.role, identity.committee_id, committee_id, semester),
+            "b": memo.kept(("committee.body", identity.role, identity.committee_id, committee_id, semester, today()),
                            lambda: _body(identity, bundle, committee_id, semester)),
             "report_href": "/committee/report?" + urlencode(query),
         })
@@ -448,7 +448,7 @@ def report(request: Request, identity: Identity = Depends(_gate)):
     semesters = ordered_semesters(bundle.terms)
     if committee_id is None or not semesters:
         raise who.Refused("There is no report to make.", "A committee report needs a committee and a term.", status=404)
-    semester = _semester(request, bundle, semesters)
+    semester = _semester(request, identity, bundle, semesters)
     note = vp_metrics.freshness_text(bundle.transactions, repo.load_uploaded_files())
     bundle, guess = rough.fill(bundle, committee_id, semester)
     if guess:

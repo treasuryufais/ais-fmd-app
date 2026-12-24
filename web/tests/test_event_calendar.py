@@ -260,7 +260,7 @@ class _Clock(date):
     (date(2026, 11, 5), FALL, {SUSHI_SOCIAL}),          # mid-term: this term, this month
     (date(2027, 3, 1), FALL, {DEADLINE}),               # after the last event: the last semester, its last month
     (date(2026, 8, 1), SPRING, {KICKOFF}),              # before the Fall's first event: the term that has had one
-    (date(2025, 12, 1), FALL, {DEADLINE}),              # before any event at all: the last semester
+    (date(2025, 12, 1), FALL, {CASE_NIGHT}),            # before any event at all: the last semester, its first month
 ])
 def test_the_page_opens_on_the_semester_and_month_in_progress(visit, club, monkeypatch, today, semester, month):
     monkeypatch.setattr(_Clock, "now", today)

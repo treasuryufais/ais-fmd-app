@@ -39,7 +39,9 @@
     {% endfor %}
   </div>
 
-  {% if not rows %}
+  {% if fresh %}
+  <div class="empty"><p><b>No charges in {{ asked.semester }} yet</b></p><p>They show up here after the treasurer uploads the bank statement. Earlier semesters are in the Semester box above.</p></div>
+  {% elif not rows %}
   <div class="empty"><p><b>Nothing matches these filters</b></p><p>Try widening the search.</p></div>
   {% else %}
   <section class="card mytxn" aria-labelledby="mytxn-title">
