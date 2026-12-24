@@ -191,7 +191,7 @@ def test_a_vp_and_a_member_see_the_smaller_budget_and_no_sign_of_a_buffer(visit,
     data.forget()
 
     vp = _switch(visit, "vp")
-    assert f"${SHOWN}" in _text(vp.get("/committee").text), "the VP's own page shows the budget less the buffer"
+    assert f"${float(SHOWN.replace(',', '')):,.0f}" in _text(vp.get("/committee").text), "the VP's own page shows the budget less the buffer"
     for person, role in (("vp", Role.OFFICER), ("member", Role.MEMBER)):
         browser = _switch(visit, person)
         seen = 0
@@ -202,7 +202,7 @@ def test_a_vp_and_a_member_see_the_smaller_budget_and_no_sign_of_a_buffer(visit,
             seen += 1
             body = _text(answer.text).lower()
             assert "buffer" not in body, f"{person} is told of a buffer on {route}"
-            assert "5,432.10" not in body and "543.21" not in body, f"{person} sees a real figure on {route}"
+            assert "5,432" not in body and "543.21" not in body, f"{person} sees a real figure on {route}"
         assert seen >= 3, "the pages were really read"
 
     # Treasury itself stays shut to both, to read and to write.

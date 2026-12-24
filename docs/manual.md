@@ -57,6 +57,9 @@ Read-only. Open it first.
 - **Budget** is what the treasurer gave your committee this semester.
 - **Left now** is budget minus what the bank has reported.
 - **Left at term end** assumes you keep spending at the pace you have so far.
+- A **?** beside a figure or a chart explains it. Tap it, or point at it.
+- **This term vs. past terms** sets this semester beside earlier ones. Each percentage is the share of that
+  semester's own budget that was spent: 50% means half of it.
 - **Where the money went** groups your charges by what the merchant sells (food, bar tabs, Publix).
   It is a picture of the figures on the page. It does not change anything. With many kinds, the
   small ones share the last bar, and "All N kinds of spending" under the chart lists each one.
@@ -76,11 +79,10 @@ charge stays on your committee until the treasurer moves it.
 
 Three views.
 
-**Calendar.** The club calendar, with what each of your events cost. Under it is "Purchases that may
-belong to an event": the site's guesses at which charge paid for which event. Tick **Link** on the
-ones that are right. To undo or move a link later, ask the treasurer.
+**Calendar.** The club calendar, with what each of your events cost. Click an event to see its purchases.
+Matching purchases to events here is the treasurer's job, so there is nothing to tick.
 
-**Charges.** The same job, a month at a time: charges on the left, events on the right. The card at
+**Charges.** Your committee's charges, a month at a time: charges on the left, events on the right. The card at
 the top says how many are left. Press **Start reviewing** and answer one question per charge, "Which
 event was this for?":
 
@@ -115,18 +117,24 @@ the open charges that belong to it.
 - There is **one plan per committee per semester**. You and the treasurer both see it and can both
   change it, and the page says who changed it last.
 
-### 4. My Plan: the rest of the budget
+### 4. My Plan: the same events against your budget
 
-My Plan is your own worksheet. Its first line says so: "Your plan is your own estimate. It doesn't
-move or reserve any money." While a semester is running it opens on **This semester**. Once the semester's
-last day has passed it opens on **Next semester**, because that is the one left to plan.
+My Plan shows the events you planned next to the money you have. They are the **same events** as on
+Events > Plan: change one there and it changes here. The first line says: "Your plan is your own estimate.
+It doesn't move or reserve any money." While a semester is running it opens on **This semester**. Once the
+semester's last day has passed it opens on **Next semester**, because that is the one left to plan.
 
-- **This semester** shows budget, spent, the cost of planned events still to come, and what is left
-  for extras.
-- **Other spending, by category** is for money that is not one event: supplies, software, merch. Type
-  an amount per category and press **Save plan**. **Fill in from past spending** copies what you spent
-  in a past semester as a starting point.
-- **Next semester** shows what past semesters of the same season cost, and a rough forecast.
+- **The card at the top** is your budget, what is spent, what your planned events come to, and what is left
+  after both. An event whose day has passed is not counted again: its charges are in Spent by then.
+- **Calendar** shows a month at a time. Click a day to add an event, or an event to change it. Both open the
+  planner.
+- **Spreadsheet** shows every event as a row: event, date, people, cost, note. Type in the empty rows, or
+  copy rows in Excel and paste them into the first box. Enter goes down, Tab goes across. Press **Save plan**.
+  Nothing is saved until you do. If one row has a problem, nothing is saved, your typing stays, and the
+  page says which row.
+- An event with a list of items shows its total. Click the items to change them in the planner.
+- **The charts** are of your own plan: what you planned and spent each month of the semester, and which
+  kinds of event the money goes to.
 
 **Your budget is set by the treasurer.** You cannot change it or ask for more on the site. Plan inside
 the amount shown, and keep your spending to it.
@@ -136,19 +144,13 @@ Events > Plan then use what your committee had in the same season last year (or 
 had none then), so you can start planning. Expect it to change. The real one replaces it as soon as it is
 set.
 
-### The two plans, side by side
+### Two places, one plan
 
 | | Events > Plan | My Plan |
 |---|---|---|
-| What it holds | Next semester's events, with dates, people and costs | Amounts per category for spending that is not an event |
-| Who sees it | You and the treasurer | You |
-| Who can change it | You and the treasurer | You |
-| Is it sent anywhere? | No need. It is shared as soon as you add something | No. It is your own worksheet |
-
-### Assistant
-
-Ask a question in plain words ("How much is left in my budget?"). Each answer names the page where you
-can check it.
+| Good for | Ideas from past semesters, dragging events around, pricing one item by item | Typing or pasting a whole list, and checking it against the budget |
+| Who opens it | You, the treasurer and the president | You |
+| Who can change the events | You and the treasurer | You |
 
 ## For the treasurer
 
@@ -208,7 +210,9 @@ Committee, to plan their events.
   figure is the balance plus whatever sponsors still owe.
   The **Semester** picker beside the greeting changes every number on the page, so pick an
   earlier term to see how it ended.
-- **Events > Charges.** Confirm the links between charges and events, for any committee. You can turn
+- **Events > Charges.** Confirm the links between charges and events, for any committee. **View: Table**
+  lists the month's open charges with the event each one probably paid for. Tick the right ones, pick an
+  event where the guess is wrong, and link them all with one button. You can turn
   a guessed link down in one click, where a VP has to give you a reason.
 - **Events > Plan.** Pick a committee to see, and change, the same plan its VP is working on.
 - **My Committee.** Pick any committee to see exactly what its VP sees.
@@ -246,6 +250,9 @@ includes the hidden buffer and the real budgets on Treasury > Budgets, which no 
 | Imports a statement | New charges on My Transactions; the figures on My Committee move |
 | Sets a committee's budget (Treasury > Budgets) | Budget on My Committee, My Plan and Events > Plan |
 | Moves or explains a flagged charge | The reply, and the charge gone from their list if it was moved |
+
+The line at the bottom of every page ("Update #98 ...") says which update is running. Click it to see what
+changed.
 
 ## Words the site uses
 

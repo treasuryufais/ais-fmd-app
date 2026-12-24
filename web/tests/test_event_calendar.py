@@ -187,14 +187,17 @@ def test_everyone_opens_the_calendar(visit, club, person):
     answer = visit(person).get(HERE)
     assert answer.status_code == 200
     assert _chips(answer.text) == {PIZZA_NIGHT, HALLOWEEN}
-    assert "Purchases that may belong to an event" in answer.text
+    # Matching purchases is the treasurer's job, so a VP is not shown any of it.
+    assert ("Purchases that may belong to an event" in answer.text) == (person != "vp")
+    assert ("Purchases to match" in answer.text) == (person != "vp")
 
 
 @pytest.mark.parametrize("person", EVERYONE)
 def test_only_the_treasurer_is_offered_the_sync_form(visit, club, person):
     answer = visit(person).get(HERE)
     assert (SYNC_FORM in answer.text) == (person in WRITERS)
-    assert "Preview · not connected" in answer.text and "Connect Google Calendar" in answer.text
+    # Where the events come from is one folded line, whoever is reading.
+    assert '<details class="payfold eventsync" id="sync">' in answer.text and "Google Calendar isn't connected." in answer.text
 
 
 @pytest.mark.parametrize("person", EVERYONE)
@@ -204,6 +207,7 @@ def test_with_no_events_the_page_says_where_they_come_from(visit, person):
     assert "Nothing yet. Upload an event schedule workbook or an .ics file." in answer.text
     assert 'class="cal"' not in answer.text and 'id="matches"' not in answer.text
     assert (SYNC_FORM in answer.text) == (person in WRITERS)
+    assert '<details class="payfold eventsync" id="sync" open>' in answer.text
 
 
 def test_events_in_no_known_term_are_counted_but_there_is_no_semester_to_show(visit):
@@ -410,16 +414,6 @@ def test_the_confidence_levels_are_in_the_address(visit, club):
         re.findall('name="row"', usual))
 
 
-def test_a_vp_is_shown_only_their_own_committees_purchases(visit, club):
-    text = _matching(visit("vp").get(HERE).text)
-    shown = {int(c) for c in re.findall(r'name="row" value="(\d+)"', text)}
-    assert _charge(SALOON) in shown and _charge(CARRETAS) not in shown and _charge(THEIR_PIZZA) not in shown
-    assert shown == set(_view("vp")["suggested"]) & shown
-    assert "Only your committee's purchases are listed." in html.unescape(text)
-    # ...and may book them only to their own committee's events.
-    assert f'<option value="{club[CASE_NIGHT]}"' not in text and f'<option value="{club[SUSHI_SOCIAL]}"' in text
-
-
 @pytest.mark.parametrize("person", LOOKERS)
 def test_someone_who_cannot_link_sees_the_matches_and_no_way_to_accept_them(visit, club, person):
     text = _matching(visit(person).get(HERE).text)
@@ -468,30 +462,17 @@ def test_a_link_never_sends_the_browser_anywhere_but_this_page(visit, club, back
     assert answer.status_code == 303 and answer.headers["location"] == PAGE + "#matches"
 
 
-def test_a_vp_links_their_own_purchase_to_their_own_event(visit, club):
-    browser = visit("vp")
-    answer = _bulk(browser, [_charge(SALOON)], ticked=[_charge(SALOON)])
-    assert "Linked 1 purchase(s)." in _said(browser, answer)
-    assert _links() == {_charge(SALOON): (club[HALLOWEEN], "confirmed")}
-    assert _tile(browser.get(HERE).text, "Your spending linked") == format_currency(_spent(SALOON))
-
-
-def test_a_vp_cannot_link_another_committees_purchase(visit, club):
-    answer = _bulk(visit("vp"), [_charge(CARRETAS)], ticked=[_charge(CARRETAS)])
-    assert answer.status_code == 403 and "That purchase is not yours to link." in answer.text
-    assert _links() == {}
-
-
-def test_a_vp_cannot_book_their_purchase_to_another_committees_event(visit, club):
-    saloon = _charge(SALOON)
-    answer = _bulk(visit("vp"), [saloon], ticked=[saloon], events={saloon: club[CASE_NIGHT]})
-    assert answer.status_code == 403 and "another committee's event" in html.unescape(answer.text)
+@pytest.mark.parametrize("which", [SALOON, CARRETAS])
+def test_a_vp_cannot_link_a_purchase_not_even_their_own(visit, club, which):
+    """Mason, 2026-12-23: linking charges to events is the treasurer's job. Refused in the route, not only left off the page."""
+    answer = _bulk(visit("vp"), [_charge(which)], ticked=[_charge(which)])
+    assert answer.status_code == 403 and "Linking purchases to events is the treasurer's job." in html.unescape(answer.text)
     assert _links() == {}
 
 
 def test_one_refused_row_stops_the_whole_form(visit, club):
-    answer = _bulk(visit("vp"), [_charge(SALOON), _charge(CARRETAS)], ticked=[_charge(SALOON), _charge(CARRETAS)])
-    assert answer.status_code == 403
+    answer = _bulk(visit("treasurer"), [_charge(SALOON), _charge(FAR)], ticked=[_charge(SALOON), _charge(FAR)])
+    assert answer.status_code == 409
     assert _links() == {}
 
 
@@ -516,7 +497,7 @@ def test_a_batch_the_backend_only_partly_takes_says_what_was_stored(visit, club,
     assert _links() == {_charge(SALOON): (club[HALLOWEEN], "confirmed")}
 
 
-@pytest.mark.parametrize(("person", "words"), [("president", "Read-only access."), ("member", "Linking purchases is for the treasurer and the VPs.")])
+@pytest.mark.parametrize(("person", "words"), [("president", "Read-only access."), ("member", "Linking purchases to events is the treasurer&#39;s job.")])
 def test_a_president_or_member_cannot_link(visit, club, person, words):
     answer = _bulk(visit(person), [_charge(SALOON)], ticked=[_charge(SALOON)])
     assert answer.status_code == 403 and words in answer.text
@@ -638,14 +619,13 @@ def test_a_vp_sees_only_their_own_purchases_on_their_own_event(visit, club):
     assert format_currency(_spent(THEIR_PIZZA)) not in panel
 
 
-def test_a_vps_panel_lets_them_link_and_confirm_but_not_move_or_unlink(visit, club):
+def test_a_vps_panel_shows_what_their_event_cost_and_no_forms(visit, club):
     _guess(_charge(PIZZA), club[PIZZA_NIGHT])
     browser = visit("vp")
     panel = _panel(browser.get(f"{HERE}&event={club[PIZZA_NIGHT]}").text)
     assert "Inferred · 62%" in panel and "more is linked by the rules but not confirmed yet." in panel
-    assert 'action="/events/event/confirm"' in panel and 'action="/events/event/link"' in panel
-    assert "/events/event/move" not in panel and "/events/event/unlink" not in panel
-    assert "To move or unlink a purchase, ask the treasurer." in panel
+    assert "<form" not in panel and "Link another purchase" not in panel
+    assert "Suggested for this event" not in _panel(browser.get(f"{HERE}&event={club[HALLOWEEN]}").text)
 
 
 def test_the_treasurers_panel_offers_confirm_move_and_unlink(visit, club):
@@ -693,7 +673,7 @@ def test_linking_from_the_panel_takes_a_purchase_off_another_event(visit, club):
     assert _links() == {_charge(SALOON): (club[PIZZA_NIGHT], "confirmed")}
 
 
-@pytest.mark.parametrize("person", ["vp", "treasurer"])
+@pytest.mark.parametrize("person", WRITERS)
 def test_a_guess_is_confirmed_from_the_panel(visit, club, person):
     pizza = _charge(PIZZA)
     _guess(pizza, club[PIZZA_NIGHT])
@@ -705,39 +685,15 @@ def test_a_guess_is_confirmed_from_the_panel(visit, club, person):
     assert "not yet confirmed" not in browser.get(HERE).text
 
 
-def test_a_vp_links_one_of_their_purchases_from_the_panel(visit, club):
-    browser = visit("vp")
-    assert "Linked." in _panel(_said(browser, _act(browser, "link", club[PIZZA_NIGHT], _charge(SALOON))))
-    assert _links() == {_charge(SALOON): (club[PIZZA_NIGHT], "confirmed")}
-
-
-def test_a_vp_cannot_take_a_purchase_off_another_event(visit, club):
-    treasurer = visit("treasurer")
-    _said(treasurer, _act(treasurer, "link", club[HALLOWEEN], _charge(SALOON)))
-    browser = _now(visit, "vp")
-    panel = _panel(browser.get(f"{HERE}&event={club[PIZZA_NIGHT]}").text)
-    assert f'<option value="{_charge(SALOON)}">' not in panel
-    answer = _act(browser, "link", club[PIZZA_NIGHT], _charge(SALOON))
-    assert answer.status_code == 409
-    assert _links() == {_charge(SALOON): (club[HALLOWEEN], "confirmed")}
-
-
 @pytest.mark.parametrize("action", ["link", "confirm"])
-def test_a_vp_cannot_touch_another_committees_purchase_from_a_panel(visit, club, action):
-    theirs = _charge(THEIR_PIZZA)
+@pytest.mark.parametrize(("event", "which"), [(PIZZA_NIGHT, PIZZA), (PIZZA_NIGHT, THEIR_PIZZA), (CASE_NIGHT, SALOON)])
+def test_a_vp_changes_nothing_from_a_panel_on_their_own_event_or_anyone_elses(visit, club, action, event, which):
     if action == "confirm":
-        _guess(theirs, club[PIZZA_NIGHT])
+        _guess(_charge(which), club[event])
     before = _links()
-    answer = _act(visit("vp"), action, club[PIZZA_NIGHT], theirs)
-    assert answer.status_code == 403 and "That purchase is not yours to link." in answer.text
+    answer = _act(visit("vp"), action, club[event], _charge(which))
+    assert answer.status_code == 403 and "the treasurer's job" in html.unescape(answer.text)
     assert _links() == before
-
-
-@pytest.mark.parametrize("action", ["link", "confirm"])
-def test_a_vp_cannot_change_another_committees_event(visit, club, action):
-    answer = _act(visit("vp"), action, club[CASE_NIGHT], _charge(SALOON), back=f"{PAGE}?semester=Fall+2026&month=2026-09")
-    assert answer.status_code == 403 and "another committee's event" in html.unescape(answer.text)
-    assert _links() == {}
 
 
 @pytest.mark.parametrize("action", ["move", "unlink"])
@@ -875,7 +831,7 @@ def test_the_treasurer_reads_a_schedule_and_nothing_is_stored_until_they_say(vis
     assert _stored() == ["Consulting Case Night", HALLOWEEN]
     after = browser.get(PAGE + "?semester=Fall+2026&month=2026-10").text
     assert "Synced: 2 new, 0 updated." in after and _chips(after) == {HALLOWEEN}
-    assert "<b>AIS Event Schedule.xlsx</b>" in after and '<span class="pill muted">2 events</span>' in after
+    assert "<b>AIS Event Schedule.xlsx</b>" in after and "2 events from 1 file." in after
 
 
 def test_syncing_the_same_schedule_again_updates_what_is_there(visit):

@@ -44,6 +44,14 @@
     {% block rule %}<hr class="rule">{% endblock %}
     {% if flash %}<p class="notice {{ flash.kind }} flash" role="status">{{ flash.text }}</p>{% endif %}
     {% block body %}{% endblock %}
+    {% if updates %}
+    <details class="version">
+      <summary><span><b>Update #{{ updates[0].pr }}</b>{{ updates[0].title }}, {{ updates[0].day }}</span><span class="icon" aria-hidden="true">expand_more</span></summary>
+      <ol>
+        {% for u in updates %}<li><b>{{ u.title }}</b>, <a href="{{ u.href }}" target="_blank" rel="noopener">PR #{{ u.pr }}</a>, {{ u.day }}<ul>{% for c in u.changes %}<li>{{ c }}</li>{% endfor %}</ul></li>{% endfor %}
+      </ol>
+    </details>
+    {% endif %}
   </main>
   {% block after %}{% endblock %}
   <script>
@@ -106,6 +114,31 @@
       document.addEventListener("keydown", (e) => {
         if (e.key !== "Escape") return;
         menus.forEach((menu) => { if (menu.open) { menu.open = false; menu.querySelector("summary").focus(); } });
+      });
+    })();
+    // The "?" beside a figure or a chart (_tip.html). A press opens and closes it, as it does any fold. A mouse resting
+    // on it opens it too, until it leaves; pressing then keeps it. Listened for on the page, since HTMX swaps parts of it.
+    (() => {
+      const shut = (but) => document.querySelectorAll("details.tip[open]").forEach((tip) => {
+        if (tip !== but) { tip.open = false; delete tip.dataset.hover; }
+      });
+      const under = (e) => (e.target instanceof Element ? e.target.closest("details.tip") : null);
+      document.addEventListener("pointerover", (e) => {
+        const tip = e.pointerType === "mouse" ? under(e) : null;
+        if (tip && !tip.open) { shut(tip); tip.open = true; tip.dataset.hover = "1"; }
+      });
+      document.addEventListener("pointerout", (e) => {
+        const tip = e.pointerType === "mouse" ? under(e) : null;
+        if (tip && tip.dataset.hover && !tip.contains(e.relatedTarget)) { tip.open = false; delete tip.dataset.hover; }
+      });
+      document.addEventListener("click", (e) => {
+        const tip = under(e);
+        shut(tip);
+        if (tip && tip.dataset.hover && e.target.closest("summary")) { e.preventDefault(); delete tip.dataset.hover; }
+      });
+      document.addEventListener("keydown", (e) => {
+        const open = e.key === "Escape" ? document.querySelector("details.tip[open]") : null;
+        if (open) { open.querySelector("summary").focus(); shut(null); }
       });
     })();
   </script>

@@ -234,8 +234,9 @@ def test_home_keeps_what_it_worked_out_until_the_data_changes(visit, monkeypatch
     visit("treasurer").get("/")
     assert len(drawn) == 4
     # The greeting is not kept past the part of the day it was written in.
-    monkeypatch.setattr(home, "_part_of_day", lambda: "evening")
-    assert "Good evening" in visit("treasurer").get("/").text and len(drawn) == 5
+    later = "morning" if home._part_of_day() == "evening" else "evening"
+    monkeypatch.setattr(home, "_part_of_day", lambda: later)
+    assert f"Good {later}" in visit("treasurer").get("/").text and len(drawn) == 5
 
 
 def test_my_committee_and_plan_keep_what_they_worked_out_one_committee_and_role_at_a_time(visit, monkeypatch):
@@ -323,25 +324,25 @@ def test_my_plan_keeps_what_it_worked_out_but_never_a_refused_save(visit, monkey
 
     monkeypatch.setattr(memo, "KEEP_SECONDS", 120.0)
     built = []
-    real_this, real_next = my_plan._this, my_plan._next
-    monkeypatch.setattr(my_plan, "_this", lambda who_, s, *a: built.append(("this", s.committee_id, a[0])) or real_this(who_, s, *a))
-    monkeypatch.setattr(my_plan, "_next", lambda who_, s, *a: built.append(("next", s.committee_id, a[0])) or real_next(who_, s, *a))
+    real = my_plan._body
+    monkeypatch.setattr(my_plan, "_body", lambda who_, s, view, show, month, typed:
+                        built.append((s.committee_id, view, show, month)) or real(who_, s, view, show, month, typed))
     vp = visit("vp")
-    first = vp.get("/committee/plan?view=this").text
-    assert vp.get("/committee/plan?view=this").text == first and built == [("this", OWN_COMMITTEE, 100)]
-    # The other view and another setting of the slider are other pages.
-    vp.get("/committee/plan?view=next"), vp.get("/committee/plan?view=next"), vp.get("/committee/plan?view=next&scale=120")
-    assert built[1:] == [("next", OWN_COMMITTEE, 100), ("next", OWN_COMMITTEE, 120)]
+    first = vp.get("/committee/plan?view=this&show=sheet").text
+    assert vp.get("/committee/plan?view=this&show=sheet").text == first and built == [(OWN_COMMITTEE, "this", "sheet", None)]
+    # The other semester, the calendar and another of its months are other pages.
+    for address in ("view=next", "view=next", "view=next&month=2027-02"):
+        vp.get(f"/committee/plan?{address}")
+    assert built[1:] == [(OWN_COMMITTEE, "next", "calendar", None), (OWN_COMMITTEE, "next", "calendar", (2027, 2))]
     # A save that is refused comes back with what was typed. That is worked out for that answer alone,
     # and the next plain visit is given the kept page, not the refused one.
-    refused = vp.post("/committee/plan/fill", data={"view": "this", "basis": "Spring 1999"})
-    assert refused.status_code == 422 and len(built) == 4 and "Not saved" in refused.text
-    after = vp.get("/committee/plan?view=this").text
+    refused = vp.post("/committee/plan/sheet", data={"view": "this", "seen": "stale", "title-0": "Bowling"})
+    assert refused.status_code == 409 and len(built) == 4 and "Not saved" in refused.text and 'value="Bowling"' in refused.text
+    after = vp.get("/committee/plan?view=this&show=sheet").text
     assert after == first and "Not saved" not in after and len(built) == 4
     data.forget()                                             # a save
-    vp.get("/committee/plan?view=this")
+    vp.get("/committee/plan?view=this&show=sheet")
     assert len(built) == 5
-
 
 def test_a_table_this_database_lacks_is_asked_for_once_not_on_every_visit(visit, monkeypatch):
     """FMD Staging had no buffer table: every visit to Treasury asked for it twice and was refused twice."""

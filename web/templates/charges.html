@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_matchtable.html" import match_table %}
 {% block title %}Charges{% endblock %}
 {% block heading %}
 <h1>Charges</h1>
@@ -62,7 +63,7 @@
 {% else %}
 
 {# --- Which month, whose charges ----------------------------------------------------------- #}
-<form class="chargepick" method="get" action="/events/charges">
+<form class="chargepick{% if v.looks and v.to_link is none %} four{% endif %}" method="get" action="/events/charges">
   <div class="monthstep">
     {% if v.earlier %}<a class="btn step" href="{{ v.earlier }}" title="Previous month" aria-label="Previous month"><span class="icon" aria-hidden="true">chevron_left</span></a>
     {% else %}<span class="btn step off" aria-hidden="true"><span class="icon">chevron_left</span></span>{% endif %}
@@ -79,9 +80,16 @@
     <select class="control" name="committee" onchange="this.form.submit()"><option value="">All committees</option>{% for c in v.committees %}<option value="{{ c.id }}" {% if c.id == v.committee %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
   </label>
   {% endif %}
+  {% if v.looks %}
+  <div class="field"><span id="look-label">View</span>
+    <nav class="segs" aria-labelledby="look-label">{% for l in v.looks %}<a href="{{ l.href }}" {% if l.on %}aria-current="page"{% endif %}>{{ l.label }}</a>{% endfor %}</nav>
+  </div>
+  {% endif %}
+  {% if v.to_link is none %}
   <div class="field"><span id="show-label">Show</span>
     <nav class="segs" aria-labelledby="show-label">{% for s in v.shows %}<a href="{{ s.href }}" {% if s.on %}aria-current="page"{% endif %}>{{ s.label }}</a>{% endfor %}</nav>
   </div>
+  {% else %}<input type="hidden" name="look" value="table">{% endif %}
   {% if asked.show != "review" %}<input type="hidden" name="show" value="{{ asked.show }}">{% endif %}
   <noscript><button class="btn" type="submit">Show</button></noscript>
 </form>
@@ -117,7 +125,7 @@
 </section>
 {% endif %}
 
-{% if v.table %}
+{% if v.table and v.to_link is none %}
 <div class="grid plain chargetable">
   <table>
     <thead><tr><th scope="col">Committee</th><th scope="col" class="num">Confirmed</th><th scope="col" class="num">Not yet confirmed</th><th scope="col" class="num" title="Charges that aren't confirmed yet, including suggestions and charges on no event">To review</th><th scope="col" class="num">Oldest unconfirmed</th></tr></thead>
@@ -146,8 +154,17 @@
 </form>
 {% endif %}
 
+{# --- The same charges as rows to tick, for the treasurer ----------------------------------- #}
+{% if v.to_link is not none %}
+<section id="matches" class="linktable" aria-labelledby="matches-title">
+  <h2 class="sectionhead small" id="matches-title">Charges to link in {{ v.month_word }}</h2>
+  {% if v.to_link %}
+  <p class="caption">Tick Link to accept a match. If the event is wrong, pick the right one; changing it counts as accepting. Click a charge for more, or to say it needed no event.</p>
+  {{ match_table("/events/charges/table", closed, v.to_link, true) }}
+  {% else %}<div class="empty"><p><b>Nothing to link</b></p><p>Every charge in {{ v.month_word }} is settled.</p></div>{% endif %}
+</section>
 {# --- The map ------------------------------------------------------------------------------ #}
-{% if v.nothing %}
+{% elif v.nothing %}
 <div class="empty"><p><b>Nothing in {{ v.month_word }}</b></p><p>No charges or events fall in this month.</p></div>
 {% else %}
 {% if v.legend %}
@@ -197,7 +214,7 @@
 {% endif %}
 {% endif %}
 
-<p class="caption">{% if scope.can_act %}Click a charge to see its likely events, or an event to see its possible charges.<span class="dragtip"> Drag a charge onto an event to link it.</span>{% else %}Click a charge to see why it was matched. You have view-only access, so there is nothing to change.{% endif %}</p>
+{% if v.to_link is none %}<p class="caption">{% if scope.can_act %}Click a charge to see its likely events, or an event to see its possible charges.<span class="dragtip"> Drag a charge onto an event to link it.</span>{% else %}Click a charge to see why it was matched. You have view-only access, so there is nothing to change.{% endif %}</p>{% endif %}
 
 {# --- One charge: which event was this for? ------------------------------------------------- #}
 {% if panel %}
@@ -362,5 +379,6 @@
 {% block after %}
 {% if state == "map" %}
 <script src="{{ static('chargemap.js') }}"></script>
+{% if v.to_link %}<script src="{{ static('matchtable.js') }}"></script>{% endif %}
 {% endif %}
 {% endblock %}

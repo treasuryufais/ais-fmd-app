@@ -61,7 +61,7 @@ def test_a_vp_sees_their_own_committee_with_no_way_to_pick_another(visit):
     page = visit("vp").get("/committee").text
     assert f'<div class="field fixed"><span>Committee</span><b>{OWN}</b></div>' in page
     assert 'name="committee"' not in page
-    assert "You are seeing only your own committee. Treasurers can view any committee." in page
+    assert "You are seeing only your own committee" not in page      # taken off at Mason's word, 2026-12-23
     assert 'name="semester"' in page
 
 
@@ -88,9 +88,8 @@ def test_a_vp_page_is_built_from_their_profile_whatever_the_address_says(visit, 
 def test_the_figures_on_a_vp_page_are_their_committees_alone(visit):
     page = _text(visit("vp").get("/committee").text)
     position, semester = _position(OWN_COMMITTEE)
-    assert f"Budget {_whole(position['budget'])}" in page
-    assert f"Left now {_whole(position['remaining'])}" in page
-    assert f"${position['spent']:,.2f} of ${position['budget']:,.2f}" in page
+    assert f"Budget {_whole(position['budget'])}" in page and f"Spent {_whole(position['spent'])}" in page
+    assert re.search(rf"Left now (\w+ )+{re.escape(_whole(position['remaining']))}", page)
     # Another committee's budget is nowhere on it.
     other, _ = _position(OTHER_COMMITTEE, semester)
     assert f"${other['budget']:,.2f}" not in page and _whole(other["budget"]) not in page
@@ -114,7 +113,6 @@ def test_those_who_read_everything_may_pick_any_committee(visit, person):
     page = browser.get("/committee").text
     for line in BUDGETED_COMMITTEE_IDS:
         assert f'<option value="{line}"' in page
-    assert "You are seeing only your own committee" not in page
     own = PEOPLE[person].committee_id
     opened_on = own if own in BUDGETED_COMMITTEE_IDS else BUDGETED_COMMITTEE_IDS[0]
     assert f'<option value="{opened_on}" selected>' in page      # the President opens on their own line
@@ -139,7 +137,7 @@ def test_the_pickers_live_in_the_address(visit):
     assert 'hx-get="/committee" hx-target="#committee-body" hx-select="#committee-body"' in page and 'hx-push-url="true"' in page
     assert f'href="/committee/report?semester=Spring+2026&amp;committee={OWN_COMMITTEE}"' in page
     position, _ = _position(OWN_COMMITTEE, "Spring 2026")
-    assert f"${position['spent']:,.2f} of ${position['budget']:,.2f}" in _text(page)
+    assert f"Budget {_whole(position['budget'])}" in _text(page) and f"Spent {_whole(position['spent'])}" in _text(page)
 
 
 # --- What the page says ------------------------------------------------------------------
@@ -150,12 +148,14 @@ def test_the_headline_says_where_the_budget_stands(visit):
     position, semester = _position(OWN_COMMITTEE)
     status = vp_metrics.status_for(position["percent"], position["spent"])
     assert f'<span class="pill {committee.PILLS[status]}">{status}</span>' in page
-    assert f'<div class="vbar-pct">{position["percent"]:.0f}%</div>' in page
+    assert f'{position["percent"]:.0f}% of the budget spent' in _text(page)
+    # Said once: one card, where there were tiles, a note and a bar with the same figures.
+    assert page.count('class="card budgetcard') == 1 and 'class="tiles"' not in page and "vbar" not in page
     assert f'tone-{committee.TONES[status]}' in page
     assert "Includes charges through" in page
     for heading in ("Where the money went", "Spending pace", "Reimbursements for this committee"):
         assert heading in page
-    assert page.count('<div class="chart"') >= 3
+    assert page.count('<div class="chart"') == 2          # past terms are a table
 
 
 def test_a_term_with_no_budget_or_spending_says_so(visit, monkeypatch):
@@ -177,7 +177,7 @@ def test_an_overspent_committee_is_told_to_speak_to_the_treasurer(visit):
                 page = _text(visit("treasurer").get("/committee", params={"committee": line, "semester": semester}).text)
                 over = f"${abs(position['remaining']):,.2f}"
                 assert f"{vp_committees.title_for(line)} is over its allocation by {over}. Speak to the treasurer" in page
-                assert f"Left now {_whole(position['remaining'])}" in page
+                assert re.search(rf"Left now (\w+ )+{re.escape(_whole(position['remaining']))}", page)
                 return
     pytest.skip("the sample data has no overspent committee")
 
@@ -335,7 +335,7 @@ def test_a_vp_between_terms_is_shown_the_next_semesters_events_to_plan(visit, mo
     assert "Plan your events" in card and "budget" not in card.lower(), "the treasurer sets the budget: a VP is not told to ask for one"
     assert 'href="/events/plan?semester=Spring+2027"' in card and "Nothing planned yet." in card
     assert card.count("radio_button_unchecked") == 1 and card.count("(not started)") == 1      # said in words too, not by the mark alone
-    assert page.index("aheadcard") < page.index('class="tiles"'), "it leads the page: the term on it is over"
+    assert page.index("aheadcard") < page.index("budgetcard"), "it leads the page: the term on it is over"
 
     # How far it has got, read for this VP's own committee and the next semester, and nothing wider.
     asked = []

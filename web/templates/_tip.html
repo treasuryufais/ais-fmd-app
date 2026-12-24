@@ -1,0 +1,3 @@
+{# The words behind a "?": what a figure or a chart is, for whoever wants to know. A press, a key or a mouse resting
+   on it opens it (base.html); it is a plain fold underneath, so it works with no script at all. `about` names it. #}
+{% macro tip(about, text) %}<details class="tip"><summary aria-label="About {{ about }}"><span class="icon" aria-hidden="true">help</span></summary><span class="tipbody" role="note">{{ text }}</span></details>{% endmacro %}

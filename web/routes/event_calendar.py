@@ -14,14 +14,15 @@ Events > Calendar (`ais_fmd/views/Events.py`): the club calendar next to the mon
 Everyone opens the page. Who may change what:
 
   Treasurer, Admin   everything
-  VP                 link and confirm, for their own committee's purchases on their own committee's events
+  VP                 nothing: they see the calendar and what their own events cost. Matching purchases to
+                     events is the treasurer's job, so the matching table is not on a VP's page either
   President, Member  nothing
 
 Every write is checked three times. The role, here. Then the request against what
 the page would have offered this person, worked out again from the stored rows
 (`clubevents.term_view`, `clubevents.panel`): a purchase or an event the page did
 not offer is refused before anything is written. Then the shared repository, which
-is handed a VP's own budget lines and refuses any pair outside them.
+is handed the budget lines this person may link and refuses any pair outside them.
 """
 
 from __future__ import annotations
@@ -60,7 +61,7 @@ _CHANGED = who.Refused(
 def _nothing_to_change(identity: Identity) -> who.Refused:
     if identity.read_only:
         return who.Refused("Read-only access.", f"You are signed in as {identity.role.label}, who can see everything and change nothing.")
-    return who.Refused("Linking purchases is for the treasurer and the VPs.", "Nothing was changed.")
+    return who.Refused("Linking purchases to events is the treasurer's job.", "Nothing was changed.")
 
 
 # --- The page ----------------------------------------------------------------------------

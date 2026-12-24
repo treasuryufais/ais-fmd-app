@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_chart.html" import chart %}
+{% from "_tip.html" import tip %}
 {% block title %}My Committee{% endblock %}
 {% block heading %}
 <h1>My Committee</h1>
@@ -50,7 +51,6 @@
   </ol>
 </section>
 {% endif %}
-{% if not can_choose %}<p class="caption small">You are seeing only your own committee. Treasurers can view any committee.</p>{% endif %}
 <p class="caption small">{{ b.freshness }}</p>
 
 {% if b.empty %}
@@ -59,32 +59,27 @@
 {% set word = "rough budget" if b.rough else "budget" %}
 
 {% if b.rough %}<p class="notice"><b>Rough budget.</b> {{ b.rough }}</p>{% endif %}
-<div class="committeehead">
-  <div>
-    <div class="tiles">
-      {% for t in b.tiles %}
-      <div class="card tile{% if t.tone %} tone-{{ t.tone }}{% endif %}">
-        <div class="metric"><span class="metric-label">{{ t.label }}</span><span class="metric-value">{{ t.value }}</span></div>
-      </div>
+<section class="card budgetcard tone-{{ b.budget.tone }}" aria-label="{{ word | capitalize }}">
+  <div class="budgettop">
+    <div class="budgetleft">
+      <span class="metric-label">Left now <span class="pill {{ b.budget.pill.kind }}">{{ b.budget.pill.label }}</span></span>
+      <span class="budgetleft-value{% if b.budget.left_tone %} tone-{{ b.budget.left_tone }}{% endif %}">{{ b.budget.left }}</span>
+    </div>
+    <dl class="budgetfigs">
+      {% for f in b.budget.figures %}
+      <div class="tiphost"><dt>{{ f.label }}{% if f.tip %} {{ tip(f.label, f.tip) }}{% endif %}</dt><dd{% if f.tone %} class="tone-{{ f.tone }}"{% endif %}>{{ f.value }}</dd></div>
       {% endfor %}
-    </div>
-    {% if b.projection_note %}<p class="caption small">Left at term end assumes you keep spending at the pace you have so far.</p>{% endif %}
-    <p><a class="btn" href="{{ report_href }}" download title="A one-page report for this committee and term. Opens in any browser and prints to PDF.">Download committee report</a></p>
+    </dl>
   </div>
-  <section class="card vbar tone-{{ b.bar.tone }}" aria-label="Share of the {{ word }} spent">
-    <div class="vbar-track" title="{{ b.bar.percent }} of the {{ word }} spent">
-      <div class="vbar-fill" style="height: {{ '%.1f' | format(b.bar.fill) }}%"></div>
-      {% if b.bar.pace is not none %}<div class="vbar-pace" style="bottom: {{ '%.1f' | format(b.bar.pace) }}%"></div>{% endif %}
-    </div>
-    <div class="vbar-text">
-      <div><span class="pill {{ b.bar.pill.kind }}">{{ b.bar.pill.label }}</span></div>
-      <div class="vbar-pct">{{ b.bar.percent }}</div>
-      <div class="vbar-label">of the {{ word }} spent</div>
-      <div class="vbar-money"><b>{{ b.bar.spent }}</b> of {{ b.bar.budget }}</div>
-      {% if b.bar.elapsed %}<div class="vbar-term">Dashed line: {{ b.bar.elapsed }} of the term has passed</div>{% endif %}
-    </div>
-  </section>
-</div>
+  <div class="budgetbar" role="img" aria-label="{{ b.budget.percent }} of the {{ word }} spent{% if b.budget.elapsed %}, with {{ b.budget.elapsed }} of the term gone{% endif %}">
+    <span class="fill" style="width: {{ '%.1f' | format(b.budget.fill) }}%"></span>
+    {% if b.budget.pace is not none %}<span class="mark" style="left: {{ '%.1f' | format(b.budget.pace) }}%"></span>{% endif %}
+  </div>
+  <div class="budgetfoot">
+    <p class="budgetkey" aria-hidden="true"><span><i class="spent"></i>{{ b.budget.percent }} of the {{ word }} spent</span>{% if b.budget.elapsed %}<span><i class="term"></i>{{ b.budget.elapsed }} of the term gone</span>{% endif %}</p>
+    <a class="btn small" href="{{ report_href }}" download title="A one-page report for this committee and term. Opens in any browser and prints to PDF."><span class="icon" aria-hidden="true">download</span> Download committee report</a>
+  </div>
+</section>
 
 {% if b.over %}<p class="notice warn">{{ b.over }}</p>{% endif %}
 
@@ -92,21 +87,19 @@
 
 <div class="pair">
   <section class="card" aria-labelledby="kinds-title">
-    <div class="cardhead"><h2 class="big" id="kinds-title">Where the money went</h2></div>
+    <div class="cardhead"><h2 class="big" id="kinds-title">Where the money went</h2>{% if b.kinds %}{{ tip("Where the money went", b.kinds_note) }}{% endif %}</div>
     {% if not b.kinds %}
     <div class="empty"><p><b>Nothing spent yet</b></p><p>No charges are booked to {{ b.title }} in {{ b.semester }}.</p></div>
     {% else %}
     {{ chart(b.kinds, "Spending by kind of merchant, largest first, each bar labelled with its amount and share.") }}
-    <p class="caption small">{{ b.kinds_note }}</p>
     {% endif %}
   </section>
   <section class="card" aria-labelledby="pace-title">
-    <div class="cardhead"><h2 class="big" id="pace-title">Spending pace</h2></div>
+    <div class="cardhead"><h2 class="big" id="pace-title">Spending pace</h2>{% if b.pace %}{{ tip("Spending pace", "Solid: what you have spent. Dashed: an even spend across the term, so above it means ahead of pace.") }}{% endif %}</div>
     {% if not b.pace %}
     <div class="empty"><p><b>No term dates on record</b></p><p>{{ b.semester }} has no start and end dates set.</p></div>
     {% else %}
     {{ chart(b.pace, "Money spent so far this term against an even spend of the budget across the term.") }}
-    <p class="caption small">Solid: what you have spent. Dashed: an even spend across the term, so above it means ahead of pace.</p>
     {% endif %}
   </section>
 </div>
@@ -143,29 +136,25 @@
 
 {% if b.past %}
 <section class="card after-cards" aria-labelledby="past-title">
-  <div class="cardhead plain"><h2 id="past-title">This term vs. past terms{% if b.past.tag %} <span class="pill {{ b.past.tag.kind }}">{{ b.past.tag.label }}</span>{% endif %}</h2></div>
+  <div class="cardhead plain"><h2 id="past-title">This term vs. past terms{% if b.past.tag %} <span class="pill {{ b.past.tag.kind }}">{{ b.past.tag.label }}</span>{% endif %}</h2>{{ tip("This term vs. past terms", b.past.measured) }}</div>
   {% if b.past.sentence %}<p>{{ b.past.sentence }}</p>{% endif %}
-  {{ chart(b.past.chart, "Share of each term's budget spent by the same point in the term. The table under See the numbers has the same figures.") }}
-  <p class="caption small">{{ b.past.caption }}</p>
-  <details class="tablebox">
-    <summary>See the numbers</summary>
-    <div class="grid plain compare">
-      <table>
-        <thead><tr><th scope="col">Term</th><th scope="col" class="num">Spent by this point</th><th scope="col">Of its budget by this point</th><th scope="col" class="num">Ended the term at</th></tr></thead>
-        <tbody>
-          {% for row in b.past.rows %}
-          <tr{% if row.now %} class="now"{% endif %}>
-            <th scope="row" data-label="Term">{{ row.term }}{% if row.now %} <span class="chip now">Now</span>{% elif row.same_season %} <span class="chip">Same season</span>{% endif %}</th>
-            <td class="num" data-label="Spent by this point">{{ row.spent }}</td>
-            <td data-label="Of its budget by this point"><span class="usedcell"><span class="meter"><span class="fill{% if row.tone %} tone-{{ row.tone }}{% endif %}" style="width: {{ '%.1f' | format(row.width) }}%"></span>{% if row.mark is not none %}<span class="mark solid" style="left: {{ '%.1f' | format(row.mark) }}%" title="Where you are now"></span>{% endif %}</span>{{ row.percent }}</span></td>
-            <td class="num" data-label="Ended the term at">{{ row.ended }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    <p class="caption small">{{ b.past.measured }}</p>
-  </details>
+  <p class="caption small pastplain">{{ b.past.plain }}</p>
+  {% set spent_head = "Spent" if b.past.over else "Spent by this point" %}{% set used_head = "Share of its budget used" if b.past.over else "Budget used by this point" %}
+  <div class="grid plain compare">
+    <table>
+      <thead><tr><th scope="col">Term</th><th scope="col" class="num">{{ spent_head }}</th><th scope="col">{{ used_head }}</th>{% if not b.past.over %}<th scope="col" class="num">Budget used by term end</th>{% endif %}</tr></thead>
+      <tbody>
+        {% for row in b.past.rows %}
+        <tr{% if row.now %} class="now"{% endif %}>
+          <th scope="row" data-label="Term">{{ row.term }}{% if row.now %} <span class="chip now">Now</span>{% elif row.same_season %} <span class="chip">Same season</span>{% endif %}</th>
+          <td class="num" data-label="{{ spent_head }}">{{ row.spent }}</td>
+          <td data-label="{{ used_head }}"><span class="usedcell"><span class="meter"><span class="fill{% if row.tone %} tone-{{ row.tone }}{% endif %}" style="width: {{ '%.1f' | format(row.width) }}%"></span>{% if row.mark is not none %}<span class="mark solid" style="left: {{ '%.1f' | format(row.mark) }}%" title="Where you are now"></span>{% endif %}</span>{{ row.percent }}</span></td>
+          {% if not b.past.over %}<td class="num" data-label="Budget used by term end">{{ row.ended }}</td>{% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 {% endif %}
 

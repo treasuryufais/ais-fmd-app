@@ -3,12 +3,14 @@ Events > Charges (`ais_fmd/views/EventCharges.py`): a month of charges drawn bes
 the events they paid for.
 
   GET  /events/charges            ?month=2026-10 &committee=<id> &show=review|confirmed|all
+                                  &look=table                           the treasurer: the open charges as a table to tick
                                   &charge=<id> [&step=dispute|unlink]   that charge's panel: which event was this for?
                                   &event=<id>                           that event's panel: what did it cost?
                                   &done=1                               the review ran out of charges
                                   &bulk=1                               the bulk confirm, asking
   POST /events/charges/confirm    confirm one guessed link, a week's strong matches, or the bulk set
   POST /events/charges/link       link a charge to an event, or move it (the panel, a box, or a drag on the map)
+  POST /events/charges/table      the treasurer: link the rows ticked in the table, each to its event
   POST /events/charges/reject     "Not this event" in one click: a suggestion, or the treasurer's no to a guess
   POST /events/charges/dispute    a VP's "Not this event" to a stored link: it goes, the charge goes to the treasurer
   POST /events/charges/file       "No event needed": a label and a note, nothing else about the charge changes
@@ -59,7 +61,7 @@ router = APIRouter()
 ROUTE = chargemap.ROUTE
 _gate = who.tab("events", ROUTE)
 
-MOST_FIELDS = 800       # a bulk confirm names every charge it was shown
+MOST_FIELDS = 2500      # the table sends three fields a charge
 
 _BAD_FORM = who.Refused("That is not a form from this page.", "Nothing was changed.", status=400)
 _NOT_YOURS = who.Refused("That charge is not yours to change.", "Nothing was changed. A VP sees and changes only their own committee's charges.")
@@ -421,6 +423,67 @@ def unfile(request: Request, form: FormData = Depends(_form), identity: Identity
     return _stays(request, identity, asked, charge, f"{charge.label} is back in review.")
 
 
+# --- Several charges at once ---------------------------------------------------------------
+
+
+def _link_all(request: Request, identity: Identity, scope: chargemap.Scope, guessed: list[int], fresh: list[tuple[int, int]]) -> list:
+    """Confirm the links already stored as guesses, and link the rest to the event each was given."""
+    results = []
+    if guessed:
+        results.append(repo.confirm_event_links(guessed, scope.link_scope, identity.email))
+    if fresh:
+        results.append(repo.link_transactions_to_events(fresh, identity.email, scope.link_scope))
+    if any(result.updated for result in results):
+        data.forget()
+    for result in results:
+        if result.error:
+            _settle(result)
+    request.session.pop(chargemap.UNDO, None)
+    return results
+
+
+@router.post(ROUTE + "/table")
+def table(request: Request, form: FormData = Depends(_form), _page_gate: Identity = Depends(_gate),
+          identity: Identity = Depends(who.writer)):
+    """
+    The table's rows. One counts if it is ticked, or if its event was changed from the guess, as on
+    Events > Calendar. Each must be an open charge of the month, and its event one the row offered.
+    """
+    scope = chargemap.scope_of(identity)
+    asked, book, seen = _seen(form, identity)
+    open_ids = {charge.id for charge in chargemap.to_link(seen["full"])}
+    ticked = {_whole(value) for value in form.getlist("link")}
+    guessed: list[int] = []
+    fresh: list[tuple[int, int]] = []
+    for charge_id in dict.fromkeys(_whole(value) for value in form.getlist("row")):
+        charge = _charge(book, seen, charge_id)
+        if charge_id not in open_ids:
+            raise _CHANGED
+        sent = form.get(f"event-{charge_id}")
+        if not sent:
+            continue                 # no event picked for a charge that had no guess
+        event_id, guess = _whole(sent), charge.event_id if charge.state in (cl.INFERRED, cl.SUGGESTED) else None
+        if charge_id not in ticked and event_id == guess:
+            continue
+        if event_id not in chargemap.table_events(book, charge):
+            raise _CHANGED
+        if charge.state == cl.INFERRED and event_id == guess:
+            guessed.append(charge_id)
+        else:
+            fresh.append((charge_id, event_id))
+    back = asked.closed() + "#matches"
+    if not guessed and not fresh:
+        render.flash(request, "warn", "Nothing was linked. Tick the charges to link, or pick an event for one.")
+        return RedirectResponse(back, status_code=303)
+    results = _link_all(request, identity, scope, guessed, fresh)
+    updated, failed = sum(r.updated for r in results), sum(len(r.failed) for r in results)
+    if failed:
+        render.flash(request, "warn", f"Linked {cl.plural(updated, 'charge')}. {cl.plural(failed, 'charge')} could not be linked.")
+    else:
+        render.flash(request, "good", f"Linked {cl.plural(updated, 'charge')}.")
+    return RedirectResponse(back, status_code=303)
+
+
 # --- An event's charges --------------------------------------------------------------------
 
 
@@ -452,16 +515,7 @@ def event_charges(request: Request, form: FormData = Depends(_form), identity: I
             raise _CHANGED if book.has_charge(charge_id) else _NOT_YOURS
     guessed = [i for i in ids if by_id[i].state == cl.INFERRED and by_id[i].event_id == event_id]
     fresh = [(i, event_id) for i in ids if i not in guessed]
-    results = []
-    if guessed:
-        results.append(repo.confirm_event_links(guessed, scope.link_scope, identity.email))
-    if fresh:
-        results.append(repo.link_transactions_to_events(fresh, identity.email, scope.link_scope))
-    for result in results:
-        if result.error:
-            _settle(result)
-    request.session.pop(chargemap.UNDO, None)
-    data.forget()
+    results = _link_all(request, identity, scope, guessed, fresh)
     if any(result.failed for result in results):
         if not any(result.updated for result in results):
             raise who.Refused("Those charges weren't yours to link, so they were left alone.", "Nothing was changed.")
