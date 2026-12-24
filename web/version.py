@@ -32,6 +32,11 @@ class Update:
 
 
 UPDATES = (
+    Update(99, date(2026, 12, 23), "Planned until the statement is in", (
+        "My Plan and Events > Plan: an event that has passed still counts as planned, marked \"Waiting for transaction log\", "
+        "until the treasurer uploads statements after it. That happens at the start of each week.",
+        "My Committee: the reimbursements section is gone.",
+    )),
     Update(98, date(2026, 12, 23), "Simpler pages for VPs", (
         "My Committee: one budget card, explanations behind a ?, and past terms as a table.",
         "My Plan: your plan is now your events, on a calendar or as a spreadsheet you can type in.",

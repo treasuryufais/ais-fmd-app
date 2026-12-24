@@ -111,7 +111,7 @@ the open charges that belong to it.
 - The top of the page keeps score with four figures. **Budget** is what the treasurer set for that
   semester. If they have not set one yet it says **Rough budget** instead: what your committee had in
   the same season last year. **Spent** is what the bank has reported. **Planned** is the cost of your events still to
-  come. **Left** is the budget minus both. The mark on the bar, "Plan up to here (80%)", leaves a
+  come, and of past ones until the treasurer uploads the statements with their charges. **Left** is the budget minus both. The mark on the bar, "Plan up to here (80%)", leaves a
   fifth of the budget free for charges nobody planned.
 - It saves as you go. There is no Submit. **Undo last change** takes back the last thing you did.
 - There is **one plan per committee per semester**. You and the treasurer both see it and can both
@@ -125,7 +125,10 @@ It doesn't move or reserve any money." While a semester is running it opens on *
 semester's last day has passed it opens on **Next semester**, because that is the one left to plan.
 
 - **The card at the top** is your budget, what is spent, what your planned events come to, and what is left
-  after both. An event whose day has passed is not counted again: its charges are in Spent by then.
+  after both.
+- **Waiting for transaction log** marks an event that is over but whose charges are not in the site yet. It
+  still counts as planned. The treasurer uploads statements at the start of each week; the first upload after
+  the event's day moves it out of planned, and its real charges are in Spent.
 - **Calendar** shows a month at a time. Click a day to add an event, or an event to change it. Both open the
   planner.
 - **Spreadsheet** shows every event as a row: event, date, people, cost, note. Type in the empty rows, or
@@ -153,6 +156,12 @@ set.
 | Who can change the events | You and the treasurer | You |
 
 ## For the treasurer
+
+### At the start of every week, before the meeting
+
+Upload the statements (steps 1 and 2 below). VPs' past events count as planned, marked "Waiting for
+transaction log", until you do. An upload covers every event on an earlier day than the upload itself, so
+upload both the bank and the Venmo file in one sitting.
 
 ### Every month (about 20 minutes)
 

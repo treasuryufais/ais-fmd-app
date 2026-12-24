@@ -46,6 +46,7 @@ import memo
 import nav
 import render
 import rough
+import statements
 from ais_fmd.auth import Identity
 from ais_fmd.config import vp_committees
 from ais_fmd.config.categories import committee_name
@@ -212,14 +213,16 @@ def _usual_extra(s: Setting, today: date) -> tuple[str, float] | None:
 
 def _money(s: Setting, semester: str, planned: pd.DataFrame) -> dict:
     """
-    One card: the budget, less what is spent, less the planned events still to come, is what is left.
+    One card: the budget, less what is spent, less the planned events not in the books yet, is what is left.
 
-    The same figures as Events > Plan, from the same rows.
+    The same figures as Events > Plan, from the same rows. A past event counts as planned until the treasurer
+    uploads a statement made after it (`statements.py`).
     """
     today = date.today()
+    opens = statements.open_from(today)
     budget, spent, guess = _budget(s, semester)
     word = "rough budget" if guess else "budget"
-    figures = event_ideas.projection(budget, spent, planned, today=today)
+    figures = event_ideas.projection(budget, spent, planned, today=opens)
     ahead, room = float(figures["ahead"]), figures["room"]
     out: dict = {
         "rough": rough.says(guess, s.title) if guess else "", "word": word,
@@ -229,12 +232,13 @@ def _money(s: Setting, semester: str, planned: pd.DataFrame) -> dict:
         "tone": {"over": "over", "tight": "warn", "room": "ok"}.get(figures["status"], ""),
         "budget": _whole(budget), "spent": _whole(spent), "ahead": _whole(ahead),
         "bar": None, "over": "", "say": "",
-        "tip": "What your events still to come should cost, from the cost on each one. Once an event's day passes it "
-               "drops out of this, because its real charges are in Spent by then.",
+        "tip": "What your planned events should cost, from the cost on each one. After an event's day it stays here until "
+               "the treasurer uploads the statements that hold its charges. Then those are in Spent, and it drops out.",
+        "waiting": _waiting(planned, today, opens),
     }
     if figures["passed_count"]:
         n = figures["passed_count"]
-        out["tip"] += f" {n} of your events {'has' if n == 1 else 'have'} passed."
+        out["tip"] += f" {n} of your events {'has' if n == 1 else 'have'} passed and {'is' if n == 1 else 'are'} in the statements."
     if not budget:
         return out
     scale = max(budget, spent + ahead, 0.01)
@@ -255,6 +259,17 @@ def _money(s: Setting, semester: str, planned: pd.DataFrame) -> dict:
         if 1 <= fits <= MOST_EXTRAS:            # "room for 61 more study nights" helps nobody
             out["say"] = f"That is room for about {fits} more {extra[0].lower()}{'s' if fits != 1 else ''} at your usual {_whole(extra[1])}."
     return out
+
+
+def _waiting(planned: pd.DataFrame, today: date, opens: date) -> str:
+    """The line under the figures for events that are over and not in the books yet. Empty when there are none."""
+    held = [r for r in _rows(planned) if statements.waiting(r["date"], today, opens)] if "planned_event_id" in planned else []
+    if not held:
+        return ""
+    n, cost = len(held), sum(r["amount"] for r in held)
+    return (f"{eventplan.plural(n, 'past event')}{f' ({_whole(cost)})' if cost else ''} {'is' if n == 1 else 'are'} waiting for the "
+            f"treasurer's transaction log, so {'it still counts' if n == 1 else 'they still count'} as planned. "
+            "Statements are uploaded at the start of each week.")
 
 
 # --- The events, two ways ------------------------------------------------------------------
@@ -288,6 +303,7 @@ def _seen(rows: list[dict]) -> str:
 def _calendar(rows: list[dict], window: tuple[date, date], view: str, asked: tuple[int, int] | None, planner) -> dict:
     """One month of the plan. An event opens in the planner; so does an empty day, ready for a new one."""
     today, (low, high) = date.today(), window
+    opens = statements.open_from(today)
     dated = [r["date"] for r in rows if r["date"]]
     coming = [d for d in dated if d >= today]
     start = min(coming) if coming else min(max(today, low), high)
@@ -300,6 +316,7 @@ def _calendar(rows: list[dict], window: tuple[date, date], view: str, asked: tup
                 "meta": " · ".join(filter(None, [_whole(r["amount"]) if r["amount"] else "No cost yet",
                                                  f"~{r['people']} people" if r["people"] else ""])),
                 "costed": bool(r["amount"]),
+                "waiting": statements.WAITING if statements.waiting(r["date"], today, opens) else "",
             })
     weeks = [[{
         "number": day.day, "inside": day.month == month, "today": day == today, "weekend": day.weekday() >= 5,
@@ -327,8 +344,12 @@ def _sheet(rows: list[dict], window: tuple[date, date], planner, typed: list[dic
     if typed is None:
         shown += [{"id": "", "title": "", "day": "", "people": "", "cost": "", "note": "", "items": "", "remove": False}
                   for _ in range(BLANK_ROWS)]
+    today = date.today()
+    opens = statements.open_from(today)
+    held = {r["id"] for r in rows if statements.waiting(r["date"], today, opens)}
     for row in shown:
         row["href"] = planner(f"p:{row['id']}") if row["id"] else ""
+        row["waiting"] = statements.WAITING if row["id"] in held else ""
     total = sum(float(r["amount"]) for r in rows)
     return {"rows": shown, "seen": _seen(rows), "most_rows": MOST_ROWS, "low": window[0].isoformat(), "high": window[1].isoformat(),
             "total": format_currency(total), "most_title": event_ideas.MAX_TITLE, "most_note": event_ideas.MAX_NOTE,

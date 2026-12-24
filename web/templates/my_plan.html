@@ -9,7 +9,7 @@
 
 {# One planned event on the calendar: its name, what it should cost and who is coming. It opens in the planner. #}
 {% macro chip(e) %}
-<div class="pc-chip is-planned">{% if e.href %}<a class="pc-open" href="{{ e.href }}">{% endif %}<b>{{ e.title }}</b><span class="pc-meta">{% if not e.costed %}<span class="pc-dot" aria-hidden="true"></span>{% endif %}{{ e.meta }}</span>{% if e.href %}</a>{% endif %}</div>
+<div class="pc-chip is-planned">{% if e.href %}<a class="pc-open" href="{{ e.href }}">{% endif %}<b>{{ e.title }}</b><span class="pc-meta">{% if not e.costed %}<span class="pc-dot" aria-hidden="true"></span>{% endif %}{{ e.meta }}</span>{% if e.waiting %}<span class="pc-meta pc-wait">{{ e.waiting }}</span>{% endif %}{% if e.href %}</a>{% endif %}</div>
 {% endmacro %}
 
 {% macro calendar(c) %}
@@ -51,7 +51,7 @@
     <tbody>
       {% for r in t.rows %}{% set n = loop.index0 %}
       <tr>
-        <td data-label="Event"><input type="hidden" name="id-{{ n }}" value="{{ r.id }}"><input class="control" name="title-{{ n }}" value="{{ r.title }}" maxlength="{{ t.most_title }}" autocomplete="off" aria-label="Event, row {{ loop.index }}"></td>
+        <td data-label="Event"><input type="hidden" name="id-{{ n }}" value="{{ r.id }}"><input class="control" name="title-{{ n }}" value="{{ r.title }}" maxlength="{{ t.most_title }}" autocomplete="off" aria-label="Event, row {{ loop.index }}"{% if r.waiting %} aria-describedby="wait-{{ n }}"{% endif %}>{% if r.waiting %}<span class="sheetwait" id="wait-{{ n }}">{{ r.waiting }}</span>{% endif %}</td>
         <td data-label="Date"><input class="control" type="date" name="day-{{ n }}" value="{{ r.day }}" min="{{ t.low }}" max="{{ t.high }}" aria-label="Date, row {{ loop.index }}"></td>
         <td class="num" data-label="People"><input class="control num" name="people-{{ n }}" value="{{ r.people }}" inputmode="numeric" autocomplete="off" aria-label="People, row {{ loop.index }}"></td>
         <td class="num" data-label="Cost">{% if r["items"] %}<span class="itemcost" data-cost="{{ r.cost }}">{{ (r.cost or 0) | float | dollar }} {% if r.href %}<a href="{{ r.href }}" aria-label="{{ r["items"] }} make up the cost of {{ r.title }}. Change them in the planner">{{ r["items"] }}</a>{% else %}({{ r["items"] }}){% endif %}</span>{% else %}<input class="control num" name="cost-{{ n }}" value="{{ r.cost }}" inputmode="decimal" autocomplete="off" aria-label="Cost, row {{ loop.index }}">{% endif %}</td>
@@ -106,6 +106,7 @@
   </div>
   {% endif %}
   {% if m.none %}<p class="caption">{{ m.none }}</p>{% elif m.say %}<p class="caption">{{ m.say }}</p>{% endif %}
+  {% if m.waiting %}<p class="caption waitline"><span class="icon" aria-hidden="true">schedule</span>{{ m.waiting }}</p>{% endif %}
 </section>
 {% if m.over %}<p class="notice warn">{{ m.over }}</p>{% endif %}
 

@@ -153,7 +153,7 @@ def test_the_headline_says_where_the_budget_stands(visit):
     assert page.count('class="card budgetcard') == 1 and 'class="tiles"' not in page and "vbar" not in page
     assert f'tone-{committee.TONES[status]}' in page
     assert "Includes charges through" in page
-    for heading in ("Where the money went", "Spending pace", "Reimbursements for this committee"):
+    for heading in ("Where the money went", "Spending pace"):
         assert heading in page
     assert page.count('<div class="chart"') == 2          # past terms are a table
 
@@ -240,7 +240,7 @@ def test_a_vp_is_nudged_about_charges_waiting_and_nobody_else_is(visit, monkeypa
     assert "<b>1 charge needs you.</b>" in visit("vp").get("/committee").text
 
 
-# --- Flag updates and reimbursements ------------------------------------------------------
+# --- Flag updates ------------------------------------------------------
 
 
 def test_flag_updates_are_listed_and_a_site_without_flags_shows_none(visit, monkeypatch):
@@ -259,7 +259,7 @@ def test_flag_updates_are_listed_and_a_site_without_flags_shows_none(visit, monk
     assert asked == [(OWN_COMMITTEE,)], "the flags are asked for by this committee's lines"
     # Folded, closed, and under the budget: how the committee is doing on its money comes first.
     assert '<details class="payfold after-cards" id="updates">' in page and "<summary>Updates on flagged charges (7)</summary>" in page
-    assert page.index('id="kinds-title"') < page.index('id="updates"') < page.index('id="reimb-title"')
+    assert page.index('id="kinds-title"') < page.index('id="updates"')
     assert page.count("<b>Waiting on the treasurer</b>") == committee.MAX_UPDATES
     assert f"Showing the latest {committee.MAX_UPDATES} of 7. Everything is on My Transactions." in page
 
@@ -272,30 +272,13 @@ def test_flag_updates_are_listed_and_a_site_without_flags_shows_none(visit, monk
     assert quiet.status_code == 200 and 'id="updates"' not in quiet.text
 
 
-def test_reimbursements_show_this_committees_requests_and_nobody_elses(visit, monkeypatch):
-    requests = pd.DataFrame({
-        "request_id": [11, 12, 13], "requester": ["Avery Ours", "Blake Theirs", "Casey Ours"],
-        "committee_id": [OWN_COMMITTEE, OTHER_COMMITTEE, OWN_COMMITTEE], "amount": [40.0, 999.99, 60.5],
-        "incurred_on": ["2026-10-01", "2026-10-02", "2026-10-03"], "status": ["pending", "pending", "paid"],
-        "submitted_at": ["2026-10-04T12:00:00", "2026-10-05T12:00:00", "2026-10-06T12:00:00"],
-        "decision_note": [None, None, "Paid by Zelle"],
-    })
-    monkeypatch.setattr(committee.repo, "load_reimbursements", lambda: requests)
-    page = _text(visit("vp").get("/committee").text)
-    assert "Avery Ours" in page and "Casey Ours" in page and "Paid by Zelle" in page
-    assert "Blake Theirs" not in page and "$999.99" not in page
-    assert "1 outstanding, totalling $40.00" in page
-    assert "Total $100.50" in page and "Oct 4, 2026" in page
-
-    monkeypatch.setattr(committee.repo, "load_reimbursements", lambda: requests[requests["committee_id"] == OTHER_COMMITTEE])
-    assert "No requests for this committee yet" in visit("vp").get("/committee").text
-
-    def missing():
-        raise RuntimeError("no such table: reimbursement_requests")
-
-    monkeypatch.setattr(committee.repo, "load_reimbursements", missing)
-    off = visit("vp").get("/committee")
-    assert off.status_code == 200 and "Reimbursement tracking is not enabled on this deployment yet." in off.text
+@pytest.mark.parametrize("person", ["vp", "treasurer"])
+def test_reimbursements_are_not_on_the_page_and_are_not_read_for_it(visit, monkeypatch, person):
+    """Taken off at Mason's word, 2026-12-23."""
+    asked = []
+    monkeypatch.setattr(committee.repo, "load_reimbursements", lambda: asked.append(1) or pd.DataFrame())
+    page = visit(person).get("/committee").text
+    assert "Reimbursements for this committee" not in page and "No requests" not in page and asked == []
 
 
 # --- The report --------------------------------------------------------------------------

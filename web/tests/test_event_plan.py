@@ -19,7 +19,7 @@ from ais_fmd.domain import event_explain, game_schedule, plan_costs
 from ais_fmd.domain import event_recommender as recommender
 from ais_fmd.domain import events as events_domain
 
-from .conftest import OTHER_COMMITTEE, OWN_COMMITTEE, PEOPLE, session_cookie
+from .conftest import OTHER_COMMITTEE, OWN_COMMITTEE, PEOPLE, session_cookie, uploaded
 
 PAGE = "/events/plan"
 TODAY = date(2026, 12, 1)          # Fall 2026 is on; Spring 2027 is next, and Fall 2027 has football
@@ -1181,16 +1181,30 @@ def test_the_top_says_what_is_spent_planned_and_left(visit, history):
     assert "The committee can plan" not in over
 
 
-def test_an_event_whose_day_has_passed_is_no_longer_planned_money(visit, history):
-    """Once the day passes, its real charges are under Spent, so its estimate is not counted a second time."""
+def test_a_past_event_is_planned_money_until_a_statement_is_uploaded_after_it(visit, history, monkeypatch):
+    """Then its real charges are under Spent, so its estimate is not counted a second time (`statements.py`)."""
     _planned(title="Kickoff", day="2026-09-10", cost=500.0, semester="Fall 2026")
-    _planned(title="Study night", day="2026-12-05", cost=70.0, semester="Fall 2026")
+    _planned(title="Study night", day="2026-11-10", cost=70.0, semester="Fall 2026")
+    here = _here(semester="Fall 2026")
+
+    def figures(text: str) -> dict:
+        return dict(re.findall(r"<dt>(?:<i[^>]*></i>)?([^<]+)</dt>\s*<dd>([^<]+)</dd>", text))
+
+    # Uploaded between the two, and today is after both: the second is waiting.
+    uploaded(monkeypatch, "2026-10-05 14:00:00")
+    data.forget()
     book = _book(semester="Fall 2026")
     assert (book.planned_cost, book.ahead) == (570.0, 70.0) and book.spent > 0 and book.budget > 0
-    text = _text(visit("treasurer").get(_here(semester="Fall 2026")))
-    figures = dict(re.findall(r"<dt>(?:<i[^>]*></i>)?([^<]+)</dt>\s*<dd>([^<]+)</dd>", text))
-    assert figures["Planned"] == "$70" and figures["Spent"] == eventplan.whole(book.spent) and "Budget" in figures
+    text = _text(visit("treasurer").get(here))
+    assert figures(text)["Planned"] == "$70" and figures(text)["Spent"] == eventplan.whole(book.spent) and "Budget" in figures(text)
     assert "Set by the treasurer for Fall 2026." in text
+    assert text.count('<span class="mute">Waiting for transaction log</span>') == 1
+    november = _text(visit("treasurer").get(here + "&month=2026-11"))
+    assert 'pc-wait">Waiting for transaction log<' in november and ", waiting for transaction log" in november
+    # Nothing uploaded at all: both still count.
+    uploaded(monkeypatch)
+    data.forget()
+    assert _book(semester="Fall 2026").ahead == 570.0
 
 
 # --- Club calendar events take costs ---------------------------------------------------------

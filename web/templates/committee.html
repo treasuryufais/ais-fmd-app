@@ -173,41 +173,6 @@
 </details>
 {% endif %}
 
-<hr class="rule">
-
-{% if b.reimbursements is none %}
-<p class="caption small">Reimbursement tracking is not enabled on this deployment yet. Your budget and spending above are unaffected.</p>
-{% else %}
-<section aria-labelledby="reimb-title">
-  <h2 class="sectionhead small" id="reimb-title">Reimbursements for this committee</h2>
-  {% if b.reimbursements.empty %}
-  <div class="empty"><p><b>{{ b.reimbursements.empty[0] }}</b></p>{% if b.reimbursements.empty[1] %}<p>{{ b.reimbursements.empty[1] }}</p>{% endif %}</div>
-  {% else %}
-  {% if b.reimbursements.note %}<p class="caption small">{{ b.reimbursements.note }}</p>{% endif %}
-  <div class="grid plain">
-    <table>
-      <thead><tr><th scope="col">Request</th><th scope="col">Requester</th><th scope="col">Committee</th><th scope="col" class="num">Amount</th><th scope="col">Incurred</th><th scope="col">Status</th><th scope="col">Submitted</th><th scope="col">Note</th></tr></thead>
-      <tbody>
-        {% for row in b.reimbursements.rows %}
-        <tr>
-          <th scope="row" data-label="Request">{{ row.request }}</th>
-          <td data-label="Requester">{{ row.requester }}</td>
-          <td data-label="Committee">{{ row.committee }}</td>
-          <td class="num" data-label="Amount">{{ row.amount | dollar }}</td>
-          <td data-label="Incurred">{{ row.incurred }}</td>
-          <td data-label="Status">{{ row.status }}</td>
-          <td data-label="Submitted">{{ row.submitted }}</td>
-          <td class="wrap" data-label="Note">{{ row.note }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-      <tfoot><tr><th scope="row" data-label="Request">Total</th><td></td><td></td><td class="num" data-label="Amount">{{ b.reimbursements.total | dollar }}</td><td></td><td></td><td></td><td></td></tr></tfoot>
-    </table>
-  </div>
-  {% endif %}
-</section>
-{% endif %}
-
 {% endif %}
 </div>
 {% endif %}
