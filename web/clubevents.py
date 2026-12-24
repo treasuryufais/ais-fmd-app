@@ -83,7 +83,7 @@ class Scope:
     lines: frozenset[int]        # a VP's budget lines
     title: str                   # a VP's committee, as the page names it
     can_edit: bool               # the treasurer: sync, link, move, unlink
-    can_add: bool                # the treasurer, or a VP for their own committee: link and confirm
+    can_add: bool                # link and confirm: the treasurer too (Mason, 2026-12-23: matching is not a VP's job)
 
     def is_mine(self, committee_id: object) -> bool:
         """Whether this person sees money for an event booked to `committee_id`."""
@@ -131,7 +131,7 @@ def scope_of(identity: Identity) -> Scope:
     can_edit = identity.can_write
     return Scope(
         scoped=scoped, lines=lines, title=vp_committees.title_for(identity.committee_id) if scoped else "",
-        can_edit=can_edit, can_add=can_edit or (scoped and not identity.read_only),
+        can_edit=can_edit, can_add=can_edit,
     )
 
 
@@ -361,11 +361,9 @@ def _matches(book: Book, suggestions: list, choices: list[int], asked: Asked) ->
                    for level in LEVELS],
         "choices": [{"id": event_id, "name": book.event_name(event_id)} for event_id in choices],
         "can_add": scope.can_add,
-        "says": ("Only your committee's purchases are listed. Tick Link to add one to its event, or pick the right "
-                 "event in the Event column. To move or unlink a purchase later, ask the treasurer."
-                 if scope.scoped else
-                 "Tick Link to accept a match. If the event is wrong, pick the right one in the Event column; "
-                 "changing it counts as accepting. To move or unlink a purchase later, open its event above."),
+        "says": ("Tick Link to accept a match. If the event is wrong, pick the right one in the Event column; "
+                 "changing it counts as accepting. To move or unlink a purchase later, open its event above."
+                 if scope.can_add else "The treasurer links these."),
     }
 
 
@@ -406,10 +404,9 @@ def term_view(book: Book, asked: Asked) -> dict:
     # Minus the pairs somebody turned down on Charges, and charges filed there as needing no event.
     # Scoring every charge against every event is the slow part of this page (a fifth of a second on the sample
     # data, more on the real books), and its answer only changes when the data does, so it is kept (memo.py).
-    # Kept per scope: a VP's suggestions are worked out from their own committee's charges and nobody else's.
-    matched = memo.kept(("events.suggestions", scope.scoped, tuple(sorted(scope.lines))),
-                        lambda: events_domain.suggest_links(book.money, book.events, book.links, book.committees))
-    suggestions = repo.open_suggestions(matched)
+    # Matching is the treasurer's job, so a VP's page has no matches on it and none are worked out.
+    suggestions = [] if scope.scoped else repo.open_suggestions(memo.kept(
+        ("events.suggestions",), lambda: events_domain.suggest_links(book.money, book.events, book.links, book.committees)))
     own_events = set(rows.loc[mine, "event_id"])
     term_suggestions = [s for s in suggestions if s.event_id in own_events]
     choices = [int(e) for e in rows.loc[mine].sort_values("day")["event_id"]]
@@ -426,16 +423,16 @@ def term_view(book: Book, asked: Asked) -> dict:
          "note": f"across {len(costed):,} events" + (f" · {format_currency(guessed)} not yet confirmed" if guessed > 0 else "")},
         {"label": "Average attendance", "value": f"{attended.mean():.0f}" if len(attended) else "—",
          "note": f"{len(attended):,} events with a count"},
-        {"label": "Purchases to match", "value": f"{len(to_review):,}",
-         "note": "the treasurer confirms these" if scope.scoped else "likely belong to an event"},
     ]
+    if not scope.scoped:
+        tiles.append({"label": "Purchases to match", "value": f"{len(to_review):,}", "note": "likely belong to an event"})
     return {
         "semesters": semesters, "semester": semester, "asked": asked,
         "committees": [{"id": c, "name": book.names.get(c, str(c))} for c in present], "committee": committee,
         "tiles": tiles, "to_review": len(to_review),
         "month": _month(book, rows, asked) if asked.view == "month" else None,
         "list": _list(book, rows, asked) if asked.view == "list" else None,
-        "matches": _matches(book, term_suggestions, choices, asked),
+        "matches": None if scope.scoped else _matches(book, term_suggestions, choices, asked),
         "suggested": {s.transaction_id: s.event_id for s in term_suggestions}, "choices": choices,
     }
 
@@ -534,8 +531,9 @@ def panel(book: Book, event_id: int) -> dict:
                guessed=f"{format_currency(guessed)} more is linked by the rules but not confirmed yet." if guessed else "")
 
     nearby = money_near(book, day)
-    suggested = [s for s in repo.open_suggestions(events_domain.suggest_links(nearby, book.events, links, book.committees))
-                 if s.event_id == event_id]
+    suggested = [] if scope.scoped else [
+        s for s in repo.open_suggestions(events_domain.suggest_links(nearby, book.events, links, book.committees))
+        if s.event_id == event_id]
     out["suggestions"] = []
     for s in sorted(suggested, key=lambda s: -s.score):
         charge = book.purchase(s.transaction_id)
@@ -548,10 +546,7 @@ def panel(book: Book, event_id: int) -> dict:
 
     if scope.can_add:
         elsewhere = dict(zip(links["transaction_id"].astype(int), links["event_id"].astype(int))) if not links.empty else {}
-        # A VP adds only purchases on no event yet: taking one off another event would undo a link
-        # someone confirmed, which is the treasurer's call.
-        candidates = [int(t) for t in nearby["transactionid"]
-                      if int(t) not in out["linked"] and (scope.can_edit or int(t) not in elsewhere)]
+        candidates = [int(t) for t in nearby["transactionid"] if int(t) not in out["linked"]]
         first, last = day - timedelta(days=10), day + timedelta(days=30)
         out["candidates"] = set(candidates)
         out["add"] = {
@@ -559,9 +554,7 @@ def panel(book: Book, event_id: int) -> dict:
                         for t in candidates],
             "window": f"{_short(first)} to {_short(last)}",
             "help": ("Spending posted from 10 days before the event to 30 after. A purchase already on "
-                     "another event moves here." if scope.can_edit else
-                     "Your committee's spending from 10 days before the event to 30 after that isn't on an "
-                     "event yet. To move or unlink a purchase, ask the treasurer."),
+                     "another event moves here."),
         }
     return out
 

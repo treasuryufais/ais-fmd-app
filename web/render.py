@@ -20,6 +20,7 @@ import boot  # noqa: F401
 import data
 import identity as who
 import nav
+import version
 from ais_fmd.config.categories import committee_name
 
 WEB = Path(__file__).parent
@@ -141,6 +142,7 @@ def _common(request: Request) -> dict:
 
     tabs = nav.tabs_for(me, active) if active is not None else []
     context.update(
+        updates=version.UPDATES[:version.SHOWN],
         me_label=me.role.label,
         me_committee=committee_name(me.committee_id) if me.committee_id is not None else "",
         nav_primary=links(visible.get("", [])),

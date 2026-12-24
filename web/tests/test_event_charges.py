@@ -1238,4 +1238,87 @@ def test_the_months_picture_and_the_calendars_matching_are_kept_until_the_data_c
     whole = visit("treasurer").get(calendar_page).text
     assert visit("treasurer").get(calendar_page).text == whole and len(scored) == 1
     visit("vp").get(calendar_page)
-    assert len(scored) == 2 and scored[1] < scored[0], "a VP's suggestions come from their own committee's charges alone"
+    assert len(scored) == 1, "a VP's calendar has no matches on it, so none are worked out"
+
+
+# --- The month as a table, for the treasurer ------------------------------------------------------
+
+TABLE = PAGE + "?month=2026-10&look=table"
+
+
+def _table(text: str) -> dict[int, dict]:
+    """The rows of the table: charge -> whether it is ticked, the event picked, and every event offered."""
+    found = {}
+    for row in re.findall(r'<tr>\s*<td data-label="Link">.*?</tr>', text, re.S):
+        picked = re.search(r'<option value="(\d+)" selected>', row)
+        found[int(re.search(r'name="row" value="(\d+)"', row).group(1))] = {
+            "ticked": "checked" in row, "event": int(picked.group(1)) if picked else None,
+            "offered": {int(e) for e in re.findall(r'<option value="(\d+)"', row)}, "text": html.unescape(row)}
+    return found
+
+
+def _send_table(browser, rows: dict[int, int | None], ticked=(), back: str = TABLE, **kwargs):
+    fields = {"back": back, "row": [str(r) for r in rows], "link": [str(t) for t in ticked]}
+    return browser.post(PAGE + "/table", data=fields | {f"event-{c}": "" if e is None else str(e) for c, e in rows.items()}, **kwargs)
+
+
+@pytest.mark.parametrize("person", WRITERS)
+def test_the_treasurer_sees_the_month_as_a_table_of_likely_events(visit, club, person):
+    answer = visit(person).get(TABLE)
+    assert answer.status_code == 200 and 'class="matchtable"' in answer.text and 'class="cm"' not in answer.text
+    rows, full = _table(answer.text), _model("treasurer")
+    assert set(rows) == {c.id for c in full.charges.values() if c.state in (cl.INFERRED, cl.SUGGESTED, cl.UNLINKED)}
+    saloon, grove = rows[_charge(SALOON)], rows[_charge(GROVE)]
+    assert saloon["event"] == club[HALLOWEEN] and "Salty Dog Saloon" in saloon["text"]
+    # No likely event: none is picked, there is nothing to tick yet, and the month's events are there to pick from.
+    assert grove["event"] is None and not grove["ticked"] and "disabled" in grove["text"] and club[HALLOWEEN] in grove["offered"]
+    assert 'aria-current="page">Table</a>' in answer.text
+
+
+@pytest.mark.parametrize("person", ["vp", "president"])
+def test_only_the_treasurer_gets_the_table(visit, club, person):
+    answer = visit(person).get(TABLE)
+    assert answer.status_code == 200 and "matchtable" not in answer.text and ">Table</a>" not in answer.text
+
+
+@pytest.mark.parametrize("person", ["member", "vp", "president"])
+def test_nobody_else_links_through_the_table(visit, club, person):
+    saloon = _charge(SALOON)
+    assert _send_table(visit(person), {saloon: club[HALLOWEEN]}, ticked=[saloon]).status_code == 403
+    assert _links() == {}
+
+
+def test_the_ticked_rows_are_linked_and_a_stored_guess_is_confirmed(visit, club):
+    saloon, pizza, grove, chipotle = (_charge(w) for w in (SALOON, PIZZA, GROVE, CHIPOTLE))
+    _guess(pizza, club[PIZZA_NIGHT])
+    browser = visit("treasurer")
+    answer = _send_table(browser, {saloon: club[HALLOWEEN], pizza: club[PIZZA_NIGHT], grove: None, chipotle: None}, ticked=[saloon, pizza])
+    assert answer.status_code == 303 and answer.headers["location"] == TABLE + "#matches"
+    assert _links() == {saloon: (club[HALLOWEEN], "confirmed"), pizza: (club[PIZZA_NIGHT], "confirmed")}
+    after = browser.get(answer.headers["location"]).text
+    assert "Linked 2 charges." in after and not {saloon, pizza} & set(_table(after))
+
+
+def test_picking_an_event_in_the_table_links_without_a_tick(visit, club):
+    saloon, grove = _charge(SALOON), _charge(GROVE)
+    _send_table(visit("treasurer"), {saloon: club[SUSHI_SOCIAL], grove: club[HALLOWEEN]})
+    assert _links() == {saloon: (club[SUSHI_SOCIAL], "confirmed"), grove: (club[HALLOWEEN], "confirmed")}
+
+
+def test_a_table_with_nothing_chosen_changes_nothing(visit, club):
+    browser = visit("treasurer")
+    answer = _send_table(browser, {_charge(SALOON): club[HALLOWEEN], _charge(GROVE): None})
+    assert "Nothing was linked." in browser.get(answer.headers["location"]).text and _links() == {}
+
+
+def test_a_table_row_the_page_did_not_offer_stops_the_whole_form(visit, club):
+    browser, saloon, pizza = visit("treasurer"), _charge(SALOON), _charge(PIZZA)
+    assert _send_table(browser, {saloon: club[HALLOWEEN], pizza: club[FAR_AWAY]}, ticked=[saloon, pizza]).status_code == 409
+    assert _send_table(browser, {saloon: club[HALLOWEEN], 999999: club[HALLOWEEN]}, ticked=[saloon, 999999]).status_code == 403
+    assert browser.post(PAGE + "/table", data={"back": TABLE, "row": "x"}).status_code == 400
+    assert _send_table(browser, {saloon: club[HALLOWEEN]}, ticked=[saloon], headers={"Origin": "https://elsewhere.example"}).status_code == 403
+    assert _links() == {}
+    # Settled since the page was opened: it is no longer in the table, so the old form is out of date.
+    _send_table(browser, {saloon: club[HALLOWEEN]}, ticked=[saloon])
+    assert _send_table(browser, {saloon: club[SUSHI_SOCIAL]}, ticked=[saloon]).status_code == 409
+    assert _links() == {saloon: (club[HALLOWEEN], "confirmed")}

@@ -642,26 +642,52 @@ progress.neutral::-moz-progress-bar { background: var(--ink); }
 .cardhead h2.big, .sectionhead, .detailhead h2 { font-weight: 700; letter-spacing: -.022em; }
 .cardhead h2 .pill { margin-left: 6px; vertical-align: 2px; }
 
-.committeehead { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1.35fr); gap: 20px; align-items: start; margin-top: 14px; }
+/* The budget, in one card: what is left leads, the figures it comes from sit beside it, and one bar shows the share
+   spent with a mark at how much of the term has gone. */
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .tile.tone-ok { background: var(--positive-tint); }      .tile.tone-ok .metric-value { color: var(--positive); }
 .tile.tone-warn { background: var(--warning-tint); }     .tile.tone-warn .metric-value { color: var(--warning); }
 .tile.tone-over { background: var(--attention-tint); }      .tile.tone-over .metric-value { color: var(--attention-ink); }
-.committeehead .btn { margin-top: 4px; }
+.budgetcard { margin-top: 16px; }
+.budgettop { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 48px; }
+.budgetleft { display: flex; flex-direction: column; gap: 4px; }
+.budgetleft .pill { margin-left: 8px; }
+.budgetleft-value { font-size: 48px; font-weight: 700; letter-spacing: -.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.budgetcard .tone-ok { color: var(--positive); }   .budgetcard .tone-warn { color: var(--warning); }   .budgetcard .tone-over { color: var(--attention-ink); }
+.budgetfigs { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 0; }
+.budgetfigs dt { display: flex; align-items: center; gap: 4px; min-height: 28px; font-size: 14px; color: var(--ink-soft); }
+.budgetfigs dd { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.015em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.budgetbar { position: relative; height: 16px; margin: 24px 0 12px; border-radius: 8px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--grid); }
+.budgetbar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 8px; background: var(--ink-mute); }
+.budgetcard.tone-ok .budgetbar .fill, .budgetcard.tone-ok .budgetkey .spent { background: var(--positive); }
+.budgetcard.tone-warn .budgetbar .fill, .budgetcard.tone-warn .budgetkey .spent { background: var(--warning); }
+.budgetcard.tone-over .budgetbar .fill, .budgetcard.tone-over .budgetkey .spent { background: var(--attention); }
+.budgetbar .mark { position: absolute; top: -6px; bottom: -6px; margin-left: -1px; border-left: 2px dashed var(--ink); }
+.budgetfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+.card .budgetkey { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; font-size: 14px; color: var(--ink-soft); }
+.budgetkey span { display: inline-flex; align-items: center; gap: 8px; }
+.budgetkey i { flex: none; width: 12px; height: 12px; border-radius: 4px; background: var(--ink-mute); }
+.budgetkey i.term { width: 0; height: 16px; border-radius: 0; background: none; border-left: 2px dashed var(--ink); }
 
-/* The tall bar: filled to the share of the budget spent, a dashed line at the share of the term gone. */
-.vbar { display: flex; gap: 18px; align-items: stretch; min-height: 196px; }
-.vbar-track { position: relative; width: 46px; flex: none; border-radius: 14px; background: var(--subtle); box-shadow: inset 0 0 0 1px var(--grid); }
-.vbar-fill { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 14px; background: var(--ink-mute); }
-.vbar-pace { position: absolute; left: -6px; right: -6px; border-top: 2px dashed var(--ink); }
-.vbar-text { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; }
-.vbar-pct { font-size: 40px; font-weight: 700; letter-spacing: -.04em; line-height: 1.05; margin-top: 8px; }
-.vbar-label { font-size: 13.5px; color: var(--ink-soft); }
-.vbar-money { font-size: 14.5px; margin-top: 8px; font-variant-numeric: tabular-nums; }
-.vbar-term { font-size: 12.5px; color: var(--ink-mute); margin-top: 4px; }
-.vbar.tone-ok .vbar-fill { background: var(--positive); }    .vbar.tone-ok .vbar-pct { color: var(--positive); }
-.vbar.tone-warn .vbar-fill { background: var(--warning); }   .vbar.tone-warn .vbar-pct { color: var(--warning); }
-.vbar.tone-over .vbar-fill { background: var(--attention); }    .vbar.tone-over .vbar-pct { color: var(--attention-ink); }
+/* The "?" that holds an explanation (_tip.html): 28px to look at, 44px to press. It opens inside the line it sits on,
+   so it never runs off a phone. */
+.tip { display: inline-block; flex: none; line-height: 1; }
+.tip > summary { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; min-height: 0; border-radius: 50%; cursor: pointer; list-style: none; color: var(--ink-mute); }
+.tip > summary::-webkit-details-marker { display: none; }
+.tip > summary::after { content: ""; position: absolute; inset: -8px; }
+.tip > summary .icon { font-size: 20px; }
+.tip > summary:hover, .tip[open] > summary { color: var(--action-ink); background: var(--fill); }
+.tipbody {
+  position: absolute; z-index: 5; left: 0; top: calc(100% + 4px); width: min(340px, 100%); padding: 12px 16px; border-radius: 16px;
+  background: var(--card); color: var(--ink); font-size: 14px; font-weight: 400; line-height: 1.45; letter-spacing: 0; white-space: normal;
+  box-shadow: inset 0 0 0 1px var(--grid), 0 2px 6px var(--drop-near), 0 16px 40px var(--drop-far), 0 8px 24px rgba(0,0,0,.12);
+}
+.cardhead:has(> .tip), .tiphost { position: relative; }
+.cardhead > .tip { margin-right: auto; margin-left: -4px; }
+.tiphost .tipbody { left: auto; right: 0; width: 260px; }
+.card:has(.tip[open]) { position: relative; z-index: 6; }
+.pastplain { max-width: 75ch; }
+.compare { margin-top: 12px; }
 
 .notice.good { background: var(--positive-tint); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--positive) 35%, transparent); }
 .notice.nudge { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -681,7 +707,7 @@ progress.neutral::-moz-progress-bar { background: var(--ink); }
 .aheadtext .caption { margin: 0; }
 .aheadsteps .btn { flex: none; }
 
-/* "See the numbers": this term's row stands out; each past bar carries a mark at where this term is now. */
+/* This term against past ones: this term's row stands out; each past bar carries a mark at where this term is now. */
 .compare tr.now th, .compare tr.now td { background: var(--subtle); font-weight: 600; }
 .chip { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--subtle); color: var(--ink-soft); vertical-align: 1px; }
 .chip.now { background: var(--ink); color: var(--on-ink); }
@@ -693,9 +719,12 @@ progress.neutral::-moz-progress-bar { background: var(--ink); }
 .pair.trendburn { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
 
 @media (max-width: 820px) {
-  .committeehead, .pair.trendburn { grid-template-columns: minmax(0, 1fr); }
+  .pair.trendburn { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
+  .compare tr.now :is(th, td) { background: none; }
+  .budgettop { flex-direction: column; align-items: stretch; }
+  .budgetfigs { gap: 12px 28px; }
   .pick.two, .tiles { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .notice.nudge { flex-direction: column; align-items: flex-start; }
   .aheadsteps li { flex-wrap: wrap; row-gap: 8px; }
@@ -1096,55 +1125,71 @@ table.sponsors td .control { width: 100%; min-width: 180px; }
 
 /* My Plan */
 .planfor { margin: 0 0 4px; line-height: 1.45; }
-.plantiles { margin-bottom: 14px; }
-.plansays { margin: 10px 0 4px; }
-/* One bar across the budget: spent (solid), planned events still ahead (striped), room for extras (empty). */
-/* Each committee's colour (ais_fmd/ui/committee_charts.py), for the plan's bar, the calendar's events and the charge map. */
-.pbar, .cal-ev, .callegend i, .cc { --pc: var(--ink-mute); }
-.pbar { margin: 6px 0 14px; }
-.pbar.c5, .cal-ev.c5, .callegend .c5, .cc.c5 { --pc: var(--attention); }
-.pbar.c4, .cal-ev.c4, .callegend .c4, .cc.c4 { --pc: var(--ink); }
-.pbar.c10, .cal-ev.c10, .callegend .c10, .cc.c10 { --pc: var(--positive); }
-.pbar.c9, .cal-ev.c9, .callegend .c9, .cc.c9 { --pc: var(--warning); }
-.pbar.c7, .cal-ev.c7, .callegend .c7, .cc.c7 { --pc: #2F6FDB; }
-.pbar.c2, .cal-ev.c2, .callegend .c2, .cc.c2 { --pc: #6B5BD6; }
+/* Each committee's colour (ais_fmd/ui/committee_charts.py), for the calendar's events and the charge map. */
+.cal-ev, .callegend i, .cc { --pc: var(--ink-mute); }
+.cal-ev.c5, .callegend .c5, .cc.c5 { --pc: var(--attention); }
+.cal-ev.c4, .callegend .c4, .cc.c4 { --pc: var(--ink); }
+.cal-ev.c10, .callegend .c10, .cc.c10 { --pc: var(--positive); }
+.cal-ev.c9, .callegend .c9, .cc.c9 { --pc: var(--warning); }
+.cal-ev.c7, .callegend .c7, .cc.c7 { --pc: #2F6FDB; }
+.cal-ev.c2, .callegend .c2, .cc.c2 { --pc: #6B5BD6; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) :is(.pbar, .cal-ev, .callegend i, .cc).c7 { --pc: #5B8DEF; }
-  :root:not([data-theme="light"]) :is(.pbar, .cal-ev, .callegend i, .cc).c2 { --pc: #9A8DF0; }
+  :root:not([data-theme="light"]) :is(.cal-ev, .callegend i, .cc).c7 { --pc: #5B8DEF; }
+  :root:not([data-theme="light"]) :is(.cal-ev, .callegend i, .cc).c2 { --pc: #9A8DF0; }
 }
-:root[data-theme="dark"] :is(.pbar, .cal-ev, .callegend i, .cc).c7 { --pc: #5B8DEF; }
-:root[data-theme="dark"] :is(.pbar, .cal-ev, .callegend i, .cc).c2 { --pc: #9A8DF0; }
-.pbar-track { position: relative; display: flex; height: 26px; border-radius: 8px; background: var(--card); box-shadow: inset 0 0 0 1px var(--grid); }
-.pbar-spent { background: var(--pc); border-radius: 8px 0 0 8px; }
-.pbar-ahead, .pbar-key i.ahead { background: repeating-linear-gradient(135deg, var(--pc) 0 6px, color-mix(in srgb, var(--pc) 35%, transparent) 6px 12px); }
-.pbar-mark { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
-.pbar-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; font-size: 13.5px; color: var(--ink-soft); }
-.pbar-key span { display: inline-flex; align-items: center; gap: 6px; }
-.pbar-key i { width: 12px; height: 12px; border-radius: 3px; flex: none; }
-.pbar-key i.spent { background: var(--pc); }
-.pbar-key i.room { background: var(--subtle); box-shadow: inset 0 0 0 1px var(--ink-mute); }
-.pbar-key b { color: var(--ink); font-variant-numeric: tabular-nums; }
-.planevents { margin: 16px 0 22px; }
-.planevents p { margin: 0 0 8px; }
-.planform { margin-top: 10px; }
-table.plansheet td { height: auto; padding: 6px 8px; }
-table.plansheet .control { width: 100%; min-width: 0; height: 38px; }
-table.plansheet td:first-child { min-width: 200px; }
-table.plansheet td.num .control { max-width: 130px; margin-left: auto; }
-table.plansheet td.neg { color: var(--attention-ink); }
-table.plansheet td.act, table.fillsheet td.act { text-align: center; width: 1%; }
-.plancharts { margin-top: 18px; }
-.fillbox { margin-top: 18px; }
-.basis { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; font-size: 14px; color: var(--ink-soft); }
-.basis a[aria-current="true"] { background: var(--ink); color: var(--card); }
-.scaleform { margin: 14px 0 6px; max-width: 720px; }
-.scalerow { display: flex; align-items: center; gap: 14px; }
-.scalerow input[type=range] { flex: 1; accent-color: var(--action); }
-.scalerow output { min-width: 3.2em; font-weight: 600; font-variant-numeric: tabular-nums; }
+:root[data-theme="dark"] :is(.cal-ev, .callegend i, .cc).c7 { --pc: #5B8DEF; }
+:root[data-theme="dark"] :is(.cal-ev, .callegend i, .cc).c2 { --pc: #9A8DF0; }
+.plan-money { margin-top: 12px; }
+.plan-money > .caption { margin: 0; }
+.planevents { margin: 32px 0 24px; scroll-margin-top: 88px; }
+.planhead, .planbarline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
+.planhead .sectionhead { margin: 0; }
+.planhead .segs a { display: inline-flex; align-items: center; gap: 6px; }
+.planhead .segs .icon { font-size: 18px; }
+.planbarline { margin: 12px 0 16px; }
+.planbarline .caption { margin: 0; }
+.planacts { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.plancal .pc-chip { --pc: var(--action); }
+.planfoot { margin-top: 24px; }
+/* Spent is solid and planned is striped, on the bar and on the squares beside the figures it is made of. */
+.budgetfigs i.sw { flex: none; width: 12px; height: 12px; border-radius: 4px; }
+.plan-money .sw.spent { background: var(--ink); }
+.plan-money .sw.ahead { background: repeating-linear-gradient(135deg, var(--action) 0 5px, color-mix(in srgb, var(--action) 55%, var(--card)) 5px 10px); }
+.segs-in { display: flex; height: 100%; border-radius: 8px; overflow: hidden; }
+/* The spreadsheet: cells that meet, with a line between them, and a field only where the cursor is. */
+.planform { margin-top: 8px; }
+table.plansheet td { height: auto; padding: 0; border-right: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
+table.plansheet td:last-child { border-right: 0; }
+table.plansheet .control { width: 100%; min-width: 0; height: 44px; border: 0; border-radius: 0; background-color: transparent; padding: 0 14px; }
+table.plansheet .control:hover { background-color: var(--fill); }
+table.plansheet .control:focus { background-color: var(--card); outline: 2px solid var(--ring); outline-offset: -2px; }
+table.plansheet .control.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.plansheet td:nth-child(1) { min-width: 220px; }
+table.plansheet td:nth-child(2) { width: 160px; }
+table.plansheet td:nth-child(3) { width: 96px; }
+table.plansheet td:nth-child(4) { width: 150px; }
+table.plansheet td:nth-child(5) { min-width: 180px; }
+table.plansheet td.act { width: 80px; text-align: center; }
+table.plansheet tfoot td { border: 0; padding: 0 14px; }
+@media (min-width: 701px) and (max-width: 960px) {
+  table.plansheet td:nth-child(1), table.plansheet td:nth-child(5) { min-width: 120px; }
+  table.plansheet td:nth-child(2) { width: 140px; }
+  table.plansheet td:nth-child(3), table.plansheet td.act { width: 72px; }
+  table.plansheet td:nth-child(4) { width: 136px; }
+  table.plansheet .control, .plansheet .itemcost { padding: 0 8px; }
+}
+.tick { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; cursor: pointer; }
+.plansheet .itemcost { display: inline-block; padding: 0 14px; white-space: nowrap; }
+.plansheet td a { color: inherit; font-weight: 600; text-underline-offset: 2px; }
+.plansheet tr.going .control, .plansheet tr.going .itemcost { text-decoration: line-through; color: var(--ink-mute); }
+.plancharts { margin-top: 24px; }
 @media (max-width: 640px) {
-  table.plansheet td.num .control { max-width: none; }
-  table.plansheet td:first-child { min-width: 0; }
-  table.plansheet td.act, table.fillsheet td.act { text-align: left; width: auto; }
+  table.plansheet td, table.plansheet td:nth-child(n) { width: auto; min-width: 0; border: 0; padding: 4px 0; }
+  table.plansheet .control { border-radius: 12px; background-color: var(--fill); }
+  table.plansheet .control.num { text-align: left; }
+  table.plansheet td.act { text-align: left; }
+  .plansheet .tick { justify-content: flex-start; }
+  .plansheet .itemcost { padding: 0; }
 }
 
 /* --- Planner ---------------------------------------------------------------------------- */
@@ -1176,12 +1221,13 @@ table.planlines tr.sum th, table.planlines tr.sum td { font-weight: 700; }
 }
 
 /* --- Events > Calendar ------------------------------------------------------------------- */
-.eventsync { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; margin-bottom: 20px; }
-.eventsync .cardhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.eventsync { margin: 0 0 16px; }
+.foldnote { margin-left: 8px; font-weight: 400; color: var(--ink-soft); }
+.eventsync > .syncparts { padding-bottom: 8px; }
+.syncparts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 32px; align-items: start; }
+.syncparts h2 { margin: 0; font-size: 15px; }
 .eventsync code { font-size: 12.5px; background: var(--subtle); padding: 1px 6px; border-radius: 6px; }
 .syncsource { margin: 6px 0; }
-.syncfold { margin: 12px 0 0; }
-.syncfold > summary .icon { font-size: 18px; vertical-align: -4px; margin-right: 6px; }
 .syncread { border-top: 1px solid var(--grid); padding-top: 12px; }
 .pill.muted { background: var(--subtle); color: var(--ink-soft); }
 .pill.ontrack { background: var(--positive-tint); color: var(--positive); }
@@ -1244,6 +1290,10 @@ table.planlines tr.sum th, table.planlines tr.sum td { font-weight: 700; }
 label.pick input:checked + span, .level.on { background: var(--action); color: #fff; }
 .matchtable select.control { width: 100%; min-width: 150px; max-width: 240px; height: 34px; }
 .matchtable td.wrap { min-width: 140px; }
+.matchtable .tick { width: 32px; }
+.matchtable td a { color: inherit; font-weight: 600; text-underline-offset: 2px; }
+.linktable { scroll-margin-top: 88px; margin-top: 24px; }
+.linktable .sectionhead { margin: 0 0 4px; }
 dialog.eventpanel {
   border: 0; border-radius: 28px; padding: 24px; width: min(860px, 94vw); max-height: 88vh; overflow: auto;
   background: var(--glass-thick); color: var(--ink);
@@ -1265,7 +1315,10 @@ dialog.eventpanel:not(:modal) { position: static; margin: 20px 0; width: auto; m
 .paneltable .acts select.control { height: 34px; max-width: 230px; }
 .paneltable .caption.small { margin-top: 2px; }
 .addpurchase { margin-top: 18px; }
-@media (max-width: 1000px) { .eventsync { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .syncparts { grid-template-columns: minmax(0, 1fr); }
+  .foldnote { display: block; margin: 4px 0 0; }
+}
 @media (max-width: 640px) {
   .cal { display: none; }
   .agenda { display: block; }
@@ -1285,6 +1338,7 @@ form.inline { display: inline-flex; margin: 0; }
 .btn .icon { font-size: 18px; margin-right: 6px; vertical-align: -4px; }
 .btn.off { display: inline-flex; align-items: center; justify-content: center; color: color-mix(in srgb, var(--ink) 40%, transparent); cursor: not-allowed; }
 .chargepick { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 3fr) minmax(0, 4fr); gap: 16px; align-items: end; margin-bottom: 14px; }
+.chargepick.four { grid-template-columns: minmax(0, 4fr) minmax(0, 3fr) auto auto; }
 .monthstep { display: flex; align-items: flex-end; gap: 8px; }
 .monthstep .field { flex: 1; }
 .btn.step { width: 40px; padding: 0; flex: none; }
@@ -1455,7 +1509,7 @@ dialog.chargepanel { width: min(560px, 94vw); }
 @media (max-width: 760px) {
   .cm, .cm-head, .cm-legend, .dragtip { display: none; }
   .cm-list { display: block; }
-  .chargepick { grid-template-columns: minmax(0, 1fr); }
+  .chargepick, .chargepick.four { grid-template-columns: minmax(0, 1fr); }
   .moveform { flex-direction: column; align-items: stretch; }
 }
 @media (prefers-reduced-motion: reduce) { .cm *, .cm-list * { transition: none !important; } }
@@ -1813,3 +1867,15 @@ dialog.planeditor { width: min(620px, 94vw); }
   @view-transition { navigation: auto; }
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 130ms; animation-timing-function: linear; }
 }
+
+/* --- The version note, under every page -------------------------------------------------- */
+.version { margin: 48px 0 0; padding-top: 16px; border-top: 1px solid var(--grid); font-size: 13.5px; color: var(--ink-soft); }
+.version > summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; }
+.version > summary .icon { font-size: 20px; margin-left: 4px; }
+.version[open] > summary .icon { transform: rotate(180deg); }
+.version > summary::-webkit-details-marker { display: none; }
+.version > summary b { color: var(--ink); margin-right: 6px; }
+.version ol { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 16px; max-width: 70ch; }
+.version li > ul { margin: 4px 0 0; padding-left: 20px; }
+.version li > b { color: var(--ink); }
+.version a { color: inherit; }

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_tablekit.html" import head %}
+{% from "_matchtable.html" import match_table %}
 {% block title %}Events{% endblock %}
 {% block heading %}
 <h1>Events</h1>
@@ -27,19 +28,14 @@
 {% else %}
 
 {# --- Where the events come from ---------------------------------------------------------- #}
-<div class="pair eventsync">
-  <section class="card" aria-labelledby="google-title">
-    <div class="cardhead plain"><h2 id="google-title">Google Calendar</h2><span class="pill muted">Preview · not connected</span></div>
-    <p class="caption">AIS Events calendar (<code>{{ sync.calendar }}</code>), found in the schedule workbook. Connected, it would sync every hour. {{ sync.why_not }}, so for now events come from the spreadsheets on the right.</p>
-    <p><button class="btn" type="button" disabled title="{{ sync.connect_help }}"><span class="icon" aria-hidden="true">calendar_month</span>Connect Google Calendar</button></p>
-  </section>
-  <section class="card" aria-labelledby="synced-title">
-    <div class="cardhead plain"><h2 id="synced-title">Synced from</h2><span class="pill muted">{{ sync.count }} events</span></div>
-    {% if not sync.sources %}<p class="caption">Nothing yet. Upload an event schedule workbook or an .ics file.</p>{% endif %}
-    {% for s in sync.sources %}<p class="caption syncsource"><b>{{ s.name }}</b><br>{{ s.events }} events{% if s.when %} · {{ s.when }}{% endif %}</p>{% endfor %}
-    {% if scope.can_edit %}
-    <details class="payfold syncfold" id="sync" {% if staged or problem %}open{% endif %}>
-      <summary><span class="icon" aria-hidden="true">sync</span>Sync from a file</summary>
+<details class="payfold eventsync" id="sync"{% if staged or problem or state == "empty" %} open{% endif %}>
+  <summary>Where events come from <span class="foldnote">{{ sync.count }} events from {{ sync.sources | length }} {{ "file" if sync.sources | length == 1 else "files" }}. Google Calendar isn't connected.</span></summary>
+  <div class="syncparts">
+    <section aria-labelledby="synced-title">
+      <h2 id="synced-title">Synced from</h2>
+      {% if not sync.sources %}<p class="caption">Nothing yet. Upload an event schedule workbook or an .ics file.</p>{% endif %}
+      {% for s in sync.sources %}<p class="caption syncsource"><b>{{ s.name }}</b><br>{{ s.events }} events{% if s.when %} · {{ s.when }}{% endif %}</p>{% endfor %}
+      {% if scope.can_edit %}
       {% if problem %}<p class="notice error" role="alert"><b>{{ problem.headline }}</b> {{ problem.detail }}</p>{% endif %}
       <form method="post" action="/events/sync#sync" enctype="multipart/form-data">
         <label class="field"><span>Event schedule (.xlsx) or calendar export (.ics)</span>
@@ -58,10 +54,15 @@
         </form>
       </div>
       {% endif %}
-    </details>
-    {% endif %}
-  </section>
-</div>
+      {% endif %}
+    </section>
+    <section aria-labelledby="google-title">
+      <h2 id="google-title">Google Calendar</h2>
+      <p class="caption">Preview, not connected. Connected, the AIS Events calendar (<code>{{ sync.calendar }}</code>) would sync every hour. {{ sync.why_not }}, so for now events come from the spreadsheets.</p>
+      {% if scope.can_edit %}<p><button class="btn" type="button" disabled title="{{ sync.connect_help }}"><span class="icon" aria-hidden="true">calendar_month</span>Connect Google Calendar</button></p>{% endif %}
+    </section>
+  </div>
+</details>
 
 {% if state == "no-term" %}
 <p class="notice info">None of the {{ sync.count }} synced events falls in a term this site knows, so there is no semester to show. Terms are added on Treasury → Terms.</p>
@@ -91,7 +92,7 @@
   <noscript><button class="btn" type="submit">Show</button></noscript>
 </form>
 
-<div class="kpis">
+<div class="kpis{% if v.tiles | length == 3 %} three{% endif %}">
   {% for t in v.tiles %}
   <div class="card"><div class="metric"><span class="metric-label">{{ t.label }}</span><span class="metric-value">{{ t.value }}</span><span class="caption small">{{ t.note }}</span></div></div>
   {% endfor %}
@@ -147,7 +148,8 @@
 <p class="caption">Click an event's name to see its details and purchases. Attendance comes from the schedule sheet or, for GBMs, the member database's check-in columns. Spent counts only purchases linked to the event.</p>
 {% endif %}
 
-{# --- Purchases that may belong to an event ----------------------------------------------- #}
+{# --- Purchases that may belong to an event: the treasurer's to match, so not on a VP's page --- #}
+{% if v.matches %}
 <hr class="rule">
 <section id="matches" aria-labelledby="matches-title">
   <div class="cardhead plain"><h2 class="sectionhead small" id="matches-title">Purchases that may belong to an event</h2><span class="pill {{ 'over' if v.to_review else 'ontrack' }}">{{ v.to_review }}</span></div>
@@ -157,42 +159,9 @@
   </p>
   {% if not v.matches.rows %}
   <div class="empty"><p><b>Nothing to match</b></p><p>No unlinked purchases near this semester's events at that confidence.</p></div>
-  {% else %}
-  <form method="post" action="/events/link" id="matchform">
-    <input type="hidden" name="back" value="{{ closed }}">
-    <div class="grid plain">
-      <table class="matchtable">
-        <thead><tr>
-          {% if v.matches.can_add %}<th scope="col">Link</th>{% endif %}
-          <th scope="col">Date</th><th scope="col">Purchase</th><th scope="col" class="num">Amount</th><th scope="col">Event</th><th scope="col">Confidence</th><th scope="col">Why</th>
-        </tr></thead>
-        <tbody>
-          {% for r in v.matches.rows %}
-          <tr>
-            {% if v.matches.can_add %}
-            <td data-label="Link"><input type="hidden" name="row" value="{{ r.charge }}"><input type="checkbox" name="link" value="{{ r.charge }}" {% if r.ticked %}checked{% endif %} aria-label="Link {{ r.purchase }} to its event"></td>
-            {% endif %}
-            <td data-label="Date">{{ r.date }}</td>
-            <td class="wrap" data-label="Purchase">{{ r.purchase }}</td>
-            <td class="num" data-label="Amount">{{ r.amount | dollar }}</td>
-            <td data-label="Event">
-              {% if v.matches.can_add %}
-              <select class="control" name="event-{{ r.charge }}" data-was="{{ r.event }}" aria-label="Event for {{ r.purchase }}" title="The likeliest event. Pick another if it's wrong.">
-                {% for c in v.matches.choices %}<option value="{{ c.id }}" {% if c.id == r.event %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
-              </select>
-              {% else %}{{ r.event_name }}{% endif %}
-            </td>
-            <td data-label="Confidence">{{ r.confidence }}</td>
-            <td class="wrap" data-label="Why">{{ r.why }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% if v.matches.can_add %}<p class="formend"><button class="btn primary" type="submit" data-count>Link the ticked purchases</button></p>{% endif %}
-  </form>
-  {% endif %}
+  {% else %}{{ match_table("/events/link", closed, v.matches.rows, v.matches.can_add, v.matches.choices) }}{% endif %}
 </section>
+{% endif %}
 
 {# --- One event, opened from the calendar or the list -------------------------------------- #}
 {% if panel %}
@@ -318,23 +287,8 @@
       panel.addEventListener("cancel", close);
       panel.addEventListener("click", (event) => { if (event.target === panel) close(event); });
     }
-
-    // The button says how many purchases it will link: the ticked ones, and any whose event was changed.
-    const form = document.getElementById("matchform");
-    const button = form && form.querySelector("[data-count]");
-    if (button) {
-      const count = () => {
-        const chosen = [...form.querySelectorAll("tbody tr")].filter((row) => {
-          const pick = row.querySelector("select");
-          return row.querySelector("input[name=link]").checked || pick.value !== pick.dataset.was;
-        }).length;
-        button.textContent = `Link ${chosen} purchase(s)`;
-        button.disabled = chosen === 0;
-      };
-      form.addEventListener("change", count);
-      count();
-    }
   })();
 </script>
+{% if v.matches %}<script src="{{ static('matchtable.js') }}"></script>{% endif %}
 {% endif %}
 {% endblock %}
