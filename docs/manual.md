@@ -17,7 +17,7 @@ Nothing on this site moves money. It reads what the bank already did and helps y
 
 | You are | Tabs you get | What you can change |
 |---|---|---|
-| **VP** | My Committee, My Transactions, My Plan, Events, Assistant | Your own committee only: flags, links between charges and events, your plans, your budget request |
+| **VP** | My Committee, My Transactions, My Plan, Events, Assistant | Your own committee only: flags, links between charges and events, your plans |
 | **Treasurer** | Home, Dues, Transactions, Events, Planner, Assistant, My Committee, Treasury. Under the profile icon: Alerts & Data Quality, Reconciliation, Settings | Everything |
 | **President** | The same pages as the treasurer | Nothing. Every page is read-only |
 
@@ -61,9 +61,8 @@ Read-only. Open it first.
   It is a picture of the figures on the page. It does not change anything. With many kinds, the
   small ones share the last bar, and "All N kinds of spending" under the chart lists each one.
 - Replies from the treasurer to your flags are under the charts, in "Updates on flagged charges".
-- **Between semesters** a card at the top says what comes next, for example "Next: Spring 2027", with the two
-  jobs in order: plan your events, then ask for your budget. Each line says how far it has got ("3 events
-  planned, about $620", "Sent Dec 20 for $3,200.00") and its button takes you to the right place.
+- **Between semesters** a card at the top says what comes next, for example "Next: Spring 2027", and how far
+  your plan for it has got ("3 events planned, about $620"). Its button takes you to the planner.
 
 ### 2. My Transactions: is every charge really ours?
 
@@ -108,15 +107,15 @@ the open charges that belong to it.
 - Events **already on the club calendar** show in grey. Open one to give it a cost; it then counts in
   your plan. **Game days** lists the men's basketball home games; pick one to plan something around it.
 - The top of the page keeps score with four figures. **Budget** is what the treasurer set for that
-  semester. If they have not set one yet it says "assumed", and uses last year's figure for the same
-  season. **Spent** is what the bank has reported. **Planned** is the cost of your events still to
+  semester. If they have not set one yet it says **Rough budget** instead: what your committee had in
+  the same season last year. **Spent** is what the bank has reported. **Planned** is the cost of your events still to
   come. **Left** is the budget minus both. The mark on the bar, "Plan up to here (80%)", leaves a
   fifth of the budget free for charges nobody planned.
 - It saves as you go. There is no Submit. **Undo last change** takes back the last thing you did.
 - There is **one plan per committee per semester**. You and the treasurer both see it and can both
   change it, and the page says who changed it last.
 
-### 4. My Plan: the rest of the budget, and asking for money
+### 4. My Plan: the rest of the budget
 
 My Plan is your own worksheet. Its first line says so: "Your plan is your own estimate. It doesn't
 move or reserve any money." While a semester is running it opens on **This semester**. Once the semester's
@@ -129,15 +128,13 @@ last day has passed it opens on **Next semester**, because that is the one left 
   in a past semester as a starting point.
 - **Next semester** shows what past semesters of the same season cost, and a rough forecast.
 
-**Budget request** (My Plan > Next semester, at the bottom). Type the amount you would like and what
-it is for, and send it.
+**Your budget is set by the treasurer.** You cannot change it or ask for more on the site. Plan inside
+the amount shown, and keep your spending to it.
 
-What "sent to the treasurer" means: the request is saved with your name, the amount and the reason.
-The treasurer sees it in two places: first in the "Needs you" list on their Home, and on Treasury >
-Budgets beside the box where they set your committee's budget. A request sets nothing by itself. The
-treasurer decides every budget, and whatever they save is what appears as Budget on your pages. You are
-not sent a reply: the answer is the budget showing up. You can change a request until then by sending
-it again.
+**Rough budget** means the treasurer has not set yours for that semester yet. My Committee, My Plan and
+Events > Plan then use what your committee had in the same season last year (or its latest budget, if it
+had none then), so you can start planning. Expect it to change. The real one replaces it as soon as it is
+set.
 
 ### The two plans, side by side
 
@@ -146,7 +143,7 @@ it again.
 | What it holds | Next semester's events, with dates, people and costs | Amounts per category for spending that is not an event |
 | Who sees it | You and the treasurer | You |
 | Who can change it | You and the treasurer | You |
-| Is it sent anywhere? | No need. It is shared as soon as you add something | No. Only the budget request at the bottom is |
+| Is it sent anywhere? | No need. It is shared as soon as you add something | No. It is your own worksheet |
 
 ### Assistant
 
@@ -182,17 +179,16 @@ can check it.
 Once a semester's last day has passed, your Home says so under Needs you: "Spring 2027 has no term or
 budgets yet", then "No budgets set for Spring 2027" or "2 committees without a budget for Spring 2027"
 until every committee has one. The row takes you to the right form. VPs are told at the same time, on My
-Committee, to plan their events and send their budget request.
+Committee, to plan their events.
 
 1. **Treasury > Terms.** Add the term, its dues rates and price dates, and under **Sponsorship
    expected** the full amount you expect from sponsors for the term (what has arrived plus what they
    still owe). Home adds the part that has not arrived to the projected balance and takes it off as
    each sponsor pays, even after the term ends.
-2. **Treasury > Budgets.** Give each committee its budget. "What committees asked for" lists each
-   VP's request for that term with their reason; a request for a semester whose term you have not
-   added yet is counted in a note until you add it. Saving a committee's budget is the answer, and
-   takes the request off your Home. Until you do, a VP's Events > Plan shows an "assumed" budget taken
-   from last year.
+2. **Treasury > Budgets.** Give each committee its budget. VPs do not ask for one: they
+   see the amount you save and plan inside it. Until you save it, a VP's pages
+   show a "Rough budget" taken from the same season last year and say it will change, so VPs can use the
+   site before their budgets are ready.
    **The hidden buffer** is the first box in that form. Leave it at 0 and every amount you type is
    the budget its VP sees. Set it, say to 10, and the amounts you type become the real budgets: each
    VP is shown theirs less 10% on every page, and the rest is held back. A real $5,000 shows a VP
@@ -244,7 +240,6 @@ includes the hidden buffer and the real budgets on Treasury > Budgets, which no 
 | Flags a charge as not theirs (My Transactions) | Transactions > Needs attention > Disputed by VPs | A reply, on the VP's My Transactions and My Committee |
 | Links a purchase to an event (Events > Calendar or Charges) | Events > Charges, as a link to confirm | The charge counts toward that event's cost |
 | Plans next semester's events (Events > Plan) | Events > Plan, with that committee picked | The same plan. Either can change it |
-| Sends a budget request (My Plan > Next semester) | Home, under Needs you, and Treasury > Budgets, with the reason | The budget the treasurer sets, on the VP's pages. No written reply |
 
 | The treasurer does this | The VP sees it here |
 |---|---|
@@ -260,7 +255,6 @@ includes the hidden buffer and the real budgets on Treasury > Budgets, which no 
 - **Suggestion**: an event the site proposes from past semesters. It counts for nothing until you add it.
 - **Confirmed**: a link between a charge and an event that a person has agreed is right.
 - **Flag**: a VP saying "this charge isn't ours".
-- **Budget request**: a VP's note of how much they would like next semester, and why.
 - **Real budget** and **hidden buffer** (treasurer and president only): what a committee may truly
   spend, and the share of it held back from the figure its VP sees.
-- **Assumed budget**: last year's budget for the same season, used on Events > Plan until the real one is set.
+- **Rough budget**: last year's budget for the same season, shown to a VP until the real one is set. It is never saved.

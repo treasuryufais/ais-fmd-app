@@ -28,33 +28,6 @@
 
   {% if failure %}<div class="notice error" role="alert"><p><b>{{ failure[0] }}</b></p><p>{{ failure[1] }}</p></div>{% endif %}
 
-  {# What the VPs asked for (My Plan > Next semester > Budget request), beside the boxes that answer it. #}
-  {% if b.asked.rows %}
-  <section class="card asked" aria-labelledby="asked-title">
-    <div class="cardhead plain"><h2 id="asked-title">What committees asked for</h2><span class="pill">{{ b.asked.rows | length }}</span></div>
-    <p class="caption">Sent by each VP from My Plan for {{ b.semester }}, {{ b.asked.total }} in all. A request sets nothing: the budget is what you save below.</p>
-    <div class="grid"><table>
-      <thead><tr><th scope="col">Committee</th><th scope="col" class="num">Asked for</th><th scope="col" class="num">Budget now</th><th scope="col">What it's for</th><th scope="col">Sent</th></tr></thead>
-      <tbody>
-        {% for r in b.asked.rows %}
-        <tr>
-          <th scope="row" data-label="Committee">{{ r.name }}</th>
-          <td class="num" data-label="Asked for">{{ r.asked }}</td>
-          <td class="num" data-label="Budget now"><span>{% if r.set %}{{ r.now }}{% if r.gap %} <small class="caption small">{{ r.gap }}</small>{% endif %}{% if r.real %} <small class="caption small">{{ r.real }} real</small>{% endif %}{% else %}<span class="pill approaching">Not set yet</span>{% endif %}</span></td>
-          <td class="wrap" data-label="What it's for"><span>{{ r.reason }}</span></td>
-          <td class="wrap" data-label="Sent"><span>{{ r.when }}{% if r.when %}<br>{% endif %}<small class="caption small">{{ r.by }}</small></span></td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table></div>
-  </section>
-  {% elif b.asked.readable %}
-  <p class="caption asked-none">No committee has sent a budget request for {{ b.semester }}.</p>
-  {% endif %}
-  {% for u in b.asked.unplaced %}
-  <p class="notice">{{ u.count }} budget request{{ "" if u.count == 1 else "s" }} for <b>{{ u.semester }}</b> ({{ u.names }}), which has no term yet. Add the term under <a href="/treasury/terms">Terms</a> and {{ "it" if u.count == 1 else "they" }} will show here.</p>
-  {% endfor %}
-
   <section class="card budgets" aria-labelledby="alloc-title">
     <div class="cardhead plain"><h2 id="alloc-title">Allocations by committee</h2></div>
     <p class="caption">Saved totals above update after you save. Allocations are upserted per committee, so no history is destroyed.</p>

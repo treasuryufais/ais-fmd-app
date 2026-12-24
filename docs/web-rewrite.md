@@ -219,6 +219,11 @@ PR if Mason wants it:
   a request for a semester with no term yet is counted in a note; and the treasurer's Home lists
   unanswered requests first under Needs you (answered means that committee has a budget for that term).
   The Streamlit app is unchanged, and a VP's category plan is still seen by the VP alone.
+  **Taken out 2026-12-23, on Mason's word:** VPs do not ask for a budget. The treasurer sets it, they stay
+  within it, and the treasurer monitors. The form on My Plan, its address (`POST /committee/plan/request`), the
+  "Ask for your budget" step on My Committee, and the lists on Treasury > Budgets and Home are gone. The
+  `budget_requests` table stays (it was empty on live); nothing on the new site reads or writes it. What this
+  document says about requests elsewhere is the record of how they worked until then.
 - **Events > Calendar stops with an error when no stored event belongs to a term** (`ais_fmd/views/Events.py`,
   `current = ... semesters[-1]`, an `IndexError` on an empty list). It happens when the only events synced are
   dated outside every term the site knows: a calendar export from before the first term, or a workbook
@@ -384,7 +389,7 @@ It merged without a conflict, and the shared suite passed on the result. The new
   requests: "Spring 2027 has no term or budgets yet" (to Treasury > Terms, at Add a term) while the term is
   missing, then "No budgets set for Spring 2027" or "2 committees without a budget for Spring 2027" (to that
   term's budgets) until every budgeted committee has one above zero. VPs plan the next semester in the break
-  and Events > Plan shows them last year's figure as "Budget (assumed)" until then. Treasurer only: the
+  and Events > Plan shows them last year's figure as "Rough budget" until then (since 2026-12-23 My Committee and My Plan do too: `web/rough.py`). Treasurer only: the
   President is handed no chores, and nobody else has a Treasury page (`home._next_term`,
   `treasury.unbudgeted`).
 - **A Needs you row wraps to two lines** where the Streamlit card cut it to one with an ellipsis, which hid the

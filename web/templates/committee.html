@@ -56,7 +56,9 @@
 {% if b.empty %}
 <div class="empty"><p><b>{{ b.empty[0] }}</b></p><p>{{ b.empty[1] }}</p></div>
 {% else %}
+{% set word = "rough budget" if b.rough else "budget" %}
 
+{% if b.rough %}<p class="notice"><b>Rough budget.</b> {{ b.rough }}</p>{% endif %}
 <div class="committeehead">
   <div>
     <div class="tiles">
@@ -69,15 +71,15 @@
     {% if b.projection_note %}<p class="caption small">Left at term end assumes you keep spending at the pace you have so far.</p>{% endif %}
     <p><a class="btn" href="{{ report_href }}" download title="A one-page report for this committee and term. Opens in any browser and prints to PDF.">Download committee report</a></p>
   </div>
-  <section class="card vbar tone-{{ b.bar.tone }}" aria-label="Share of the budget spent">
-    <div class="vbar-track" title="{{ b.bar.percent }} of the budget spent">
+  <section class="card vbar tone-{{ b.bar.tone }}" aria-label="Share of the {{ word }} spent">
+    <div class="vbar-track" title="{{ b.bar.percent }} of the {{ word }} spent">
       <div class="vbar-fill" style="height: {{ '%.1f' | format(b.bar.fill) }}%"></div>
       {% if b.bar.pace is not none %}<div class="vbar-pace" style="bottom: {{ '%.1f' | format(b.bar.pace) }}%"></div>{% endif %}
     </div>
     <div class="vbar-text">
       <div><span class="pill {{ b.bar.pill.kind }}">{{ b.bar.pill.label }}</span></div>
       <div class="vbar-pct">{{ b.bar.percent }}</div>
-      <div class="vbar-label">of the budget spent</div>
+      <div class="vbar-label">of the {{ word }} spent</div>
       <div class="vbar-money"><b>{{ b.bar.spent }}</b> of {{ b.bar.budget }}</div>
       {% if b.bar.elapsed %}<div class="vbar-term">Dashed line: {{ b.bar.elapsed }} of the term has passed</div>{% endif %}
     </div>

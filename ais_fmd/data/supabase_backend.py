@@ -1113,7 +1113,7 @@ class SupabaseBackend(Backend):
             result.error = f"{type(exc).__name__}: {exc}"
         return result
 
-    # --- Committee plans and budget requests (migration 014) -------------------
+    # --- Committee plans (migration 014) ---------------------------------------
 
     def _scoped(self, table: str, committee_ids: tuple[int, ...] | None, semester: str | None):
         query = self._admin.table(table).select("*")
@@ -1186,55 +1186,6 @@ class SupabaseBackend(Backend):
                 new_value=f"{len(lines)} line(s)",
             )
             result.updated = len(lines) or 1
-        except Exception as exc:  # noqa: BLE001
-            result.error = f"{type(exc).__name__}: {exc}"
-        return result
-
-    def fetch_budget_requests(
-        self, committee_ids: tuple[int, ...] | None = None, semester: str | None = None
-    ) -> pd.DataFrame:
-        if committee_ids is not None and not committee_ids:
-            return pd.DataFrame()
-        frame = pd.DataFrame(
-            self._scoped("budget_requests", committee_ids, semester).execute().data or []
-        )
-        if frame.empty:
-            return frame
-        return frame.sort_values(["semester", "committee_id"], kind="stable").reset_index(drop=True)
-
-    def save_budget_request(
-        self,
-        committee_id: int,
-        semester: str,
-        amount: float,
-        reason: str,
-        allowed_committee_ids: tuple[int, ...],
-        actor: str,
-    ) -> UpdateResult:
-        result = UpdateResult()
-        if int(committee_id) not in {int(i) for i in allowed_committee_ids}:
-            result.error = "You can only send a request for your own committee."
-            return result
-        try:
-            self._admin.table("budget_requests").upsert(
-                {
-                    "committee_id": int(committee_id),
-                    "semester": semester,
-                    "amount": float(amount),
-                    "reason": reason,
-                    "requested_by": actor,
-                    "requested_at": datetime.now(timezone.utc).isoformat(),
-                },
-                on_conflict="committee_id,semester",
-            ).execute()
-            self._audit(
-                transaction_id=None,
-                action="budget request",
-                actor=actor,
-                field=f"committee {int(committee_id)} / {semester}",
-                new_value=str(float(amount)),
-            )
-            result.updated = 1
         except Exception as exc:  # noqa: BLE001
             result.error = f"{type(exc).__name__}: {exc}"
         return result

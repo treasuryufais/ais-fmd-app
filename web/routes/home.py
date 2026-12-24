@@ -146,16 +146,7 @@ def _todo(identity: Identity, bundle, balances, semester: str) -> dict:
         items.append({"title": alert.title, "detail": alert.detail, "icon": icon, "href": href})
     # A read-only President sees the alerts (the state of things) but is not handed the chores.
     if identity.can(Role.TREASURER) and not identity.read_only:
-        # A VP's budget request is a person waiting on an answer, so it goes ahead of everything else.
-        asks = treasury_view.waiting(bundle.terms)
-        for ask in reversed(asks):
-            items.insert(0, {
-                "title": f"{ask['count']} budget request{'' if ask['count'] == 1 else 's'} for {ask['semester']}",
-                "detail": f"{ask['names']} · set the budget on Treasury to answer",
-                "icon": "request_quote",
-                "href": nav.way_to(identity, "treasury") + (f"?term={ask['term']}" if ask["term"] else ""),
-            })
-        items[len(asks):len(asks)] = _next_term(identity, bundle, semester)
+        items[:0] = _next_term(identity, bundle, semester)
         for issue in repo.run_quality_checks():
             if issue.severity in {"critical", "high", "medium"}:
                 items.append({
