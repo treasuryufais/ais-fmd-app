@@ -5,7 +5,7 @@ stands on 2026-12-22. Where the site does not yet do what you would expect, this
 
 ## The idea in five lines
 
-1. The treasurer uploads the bank and Venmo statements. That is the only way money gets into the site.
+1. The treasurer uploads the bank statement. That is the only way money gets into the site.
 2. Every charge is put on a committee, by rule or by the treasurer.
 3. The treasurer gives each committee a budget for the semester. The site shows spent against budget.
 4. Charges are tied to the events they paid for, so you can see what an event cost.
@@ -159,14 +159,13 @@ set.
 
 ### At the start of every week, before the meeting
 
-Upload the statements (steps 1 and 2 below). VPs' past events count as planned, marked "Waiting for
-transaction log", until you do. An upload covers every event on an earlier day than the upload itself, so
-upload both the bank and the Venmo file in one sitting.
+Upload the bank statement (steps 1 and 2 below). VPs' past events count as planned, marked "Waiting for
+transaction log", until you do. An upload covers every event on an earlier day than the upload itself.
 
 ### Every month (about 20 minutes)
 
-1. Export the full statements: Wells Fargo checking as CSV, Venmo as CSV.
-2. **Transactions > Import & review.** Upload each file. Overlapping dates are safe: a row already in
+1. Export the full Wells Fargo checking statement as CSV. (The club no longer uses Venmo. Its old charges stay in the books.)
+2. **Transactions > Import & review.** Upload the file. Overlapping dates are safe: a row already in
    the books is skipped. Read any warning. When the file is in, the page asks **What did the bank say
    you had?** Type the balance your bank app shows after the last charge in the file and press
    **Save balance**. That one number ties the file to the bank: Home's first figure then reads "In the
