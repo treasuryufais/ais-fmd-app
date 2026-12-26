@@ -20,8 +20,8 @@ EVERY_ROUTE = OPEN + OFFICER_UP + TREASURER_UP + VP_OWN
 
 ALLOWED = {
     "member": set(OPEN),
-    # A VP: their own three pages, the Events hub, and the Assistant without Help.
-    "vp": {"/committee", *VP_OWN, "/events", "/events/plan", "/events/charges", "/assistant"},
+    # A VP: their own three pages (the planner is half of My Plan), the club calendar, and the Assistant without Help.
+    "vp": {"/committee", *VP_OWN, "/events", "/events/plan", "/assistant"},
     # Officer Access only changes things, so the read-only President has nothing to open there.
     "president": set(OPEN + OFFICER_UP + TREASURER_UP) - {"/settings"},
     "treasurer": set(OPEN + OFFICER_UP + TREASURER_UP),
@@ -74,8 +74,8 @@ def test_a_refusal_says_why_and_keeps_the_navigation(visit):
 
 def test_the_navigation_links_only_to_pages_the_person_may_open(visit):
     page = visit("vp").get("/committee").text
-    assert 'href="/committee/transactions"' in page and 'href="/committee/plan"' in page
-    for hidden in ('href="/treasury"', 'href="/transactions"', 'href="/dues"', 'href="/settings"', 'href="/"'):
+    assert 'href="/committee/transactions"' in page and 'href="/events/plan"' in page
+    for hidden in ('href="/events/charges"', 'href="/treasury"', 'href="/transactions"', 'href="/dues"', 'href="/settings"', 'href="/"'):
         assert hidden not in page
 
 
@@ -95,7 +95,7 @@ def test_a_wrong_address_keeps_your_own_navigation_and_shows_a_stranger_none(sig
 
     vp = signed_in("vp").get("/nope")
     assert vp.status_code == 404
-    assert 'href="/committee/plan"' in vp.text and "Go to My Committee" in vp.text
+    assert 'href="/events/plan"' in vp.text and "Go to My Committee" in vp.text
     assert 'href="/treasury"' not in vp.text
 
 

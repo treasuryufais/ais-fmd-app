@@ -19,7 +19,9 @@ the events they paid for.
   POST /events/charges/unlink     the treasurer takes a charge off its event
   POST /events/charges/undo       take back the last link, move or filing
 
-Officers and up open the page (a Member does not, as on Streamlit). Who may change what:
+The treasurer's weekly job: they upload the statement, then say here what each charge was for. The President may
+look. A VP has no Charges page (`nav`, Mason, 2026-12-26): theirs is to plan events and stay under budget. The rules
+for a VP below are kept as a second lock behind that. Who may change what:
 
   Treasurer, Admin   everything but a VP's "Not this event" with a reason, which is a VP's way of asking them
   VP                 their own committee's charges: confirm a guess, turn a suggestion down, say

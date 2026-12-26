@@ -144,7 +144,7 @@ def test_every_row_and_figure_is_the_vps_own_committees(visit):
         f"{len(mine):,}",
     ]
     assert len(_table_rows(answer.text)) == len(mine)
-    assert f"{len(mine):,} of {len(mine):,} transactions match." in answer.text
+    assert "transactions match" not in answer.text
     # Nothing of another committee's: one of its merchants that Membership never used is absent.
     theirs = set(_booked_to(OTHER_COMMITTEE)["details"].map(tidy)) - set(mine["details"].map(tidy))
     assert theirs and not any(html.escape(name) in answer.text for name in theirs)
@@ -215,7 +215,6 @@ def test_search_reads_the_tidy_name_and_the_bank_text(visit):
     browser = visit("vp")
     answer = browser.get(PAGE, params={"semester": "All", "q": name.upper()})
     assert _metrics(answer.text)[2] == f"{wanted:,}" and wanted >= 1
-    assert f"{wanted:,} of {len(mine):,} transactions match." in answer.text
     nothing = browser.get(PAGE, params={"semester": "All", "q": "no such merchant (.*"})
     assert nothing.status_code == 200 and "Nothing matches these filters" in nothing.text
     assert _metrics(nothing.text) == ["$0.00", "$0.00", "0"]

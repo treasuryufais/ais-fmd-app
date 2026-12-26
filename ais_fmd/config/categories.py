@@ -237,6 +237,44 @@ PURPOSES: tuple[str, ...] = (
 )
 
 
+# Costs members pay for themselves, by ticket or order. They stand apart from the
+# committee's budget: only what members did not cover counts as spent, and what
+# they paid past the cost is added to the budget (domain/member_payments.py).
+# Treasurer, 2026-12-26: formal/semi-formal and merch, and nothing else. Dues
+# and sponsorships are income for the whole club.
+PAID_BY_MEMBERS: tuple[str, ...] = ("Formal", "Merch")
+
+
+@dataclass(frozen=True)
+class OwnLine:
+    """A purpose with a budget line of its own, outside the committee that runs it."""
+
+    line_id: int        # the id its budget is stored under
+    name: str
+    committee_id: int   # the committee whose rows carry the purpose
+    payer: str          # who is meant to pay for it
+
+
+# Treasurer, 2026-12-26: Passport has its own small budget, and the ISOM
+# department is meant to pay for it, so it is never part of Membership's budget.
+OWN_LINES: dict[str, OwnLine] = {
+    "ISOM Passport": OwnLine(16, "Passport", 5, "the ISOM department"),
+}
+OWN_LINE_NAMES: dict[int, str] = {line.line_id: line.name for line in OWN_LINES.values()}
+
+# Every line a budget can be set for: the committees, then the lines of their own.
+BUDGET_LINE_IDS: tuple[int, ...] = BUDGETED_COMMITTEE_IDS + tuple(OWN_LINE_NAMES)
+
+
+def line_label(line_id: int | float | None) -> str:
+    """A budget's name: "Passport" for a line of its own, else the committee's."""
+    try:
+        own = OWN_LINE_NAMES.get(int(line_id))
+    except (TypeError, ValueError):
+        own = None
+    return own or committee_name(line_id)
+
+
 def purpose_dropdown_options() -> list[str]:
     return [""] + list(PURPOSES)
 

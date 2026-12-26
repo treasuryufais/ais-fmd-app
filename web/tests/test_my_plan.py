@@ -30,7 +30,7 @@ VP = "membership@example.test"
 NOW, NEXT, LAST_SPRING = "Fall 2026", "Spring 2027", "Spring 2026"
 EVERYONE_ELSE = ["member", "president", "treasurer", "admin"]
 SHEET = '<table class="plansheet"'
-NEXT_SHEET = PAGE + "?view=next&show=sheet"
+NEXT_SHEET = PAGE + "?view=next"
 CELLS = ("title", "day", "people", "cost", "note")
 ONE = {"view": "next", "title-0": "Bowling Night", "day-0": "2027-02-12", "cost-0": "320"}
 
@@ -135,16 +135,21 @@ def _type(*new: dict):
 # --- Who gets the page -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("show", ["calendar", "sheet"])
+@pytest.mark.parametrize("show", ["", "calendar", "sheet"])
 def test_a_vp_opens_their_own_committees_plan(visit, show):
+    """One spreadsheet, whatever an old address asks for: the calendar is the planner, in the tab beside it."""
     answer = visit("vp").get(PAGE, params={"show": show})
     assert answer.status_code == 200
     assert "<b>Committee</b><br>Membership" in answer.text
     assert "Your plan is your own estimate. It doesn't move or reserve any money." in answer.text
-    keep = "&amp;show=sheet" if show == "sheet" else ""
-    assert f'<a href="/committee/plan?view=this{keep}" aria-current="page">This semester · {NOW}</a>' in answer.text
-    assert f'<a href="/committee/plan?view=next{keep}" >Next semester · {NEXT}</a>' in answer.text
-    assert (SHEET in answer.text) == (show == "sheet") and ('class="pc-grid"' in answer.text) == (show == "calendar")
+    assert f'<a href="/committee/plan?view=this" aria-current="page">This semester · {NOW}</a>' in answer.text
+    assert f'<a href="/committee/plan?view=next" >Next semester · {NEXT}</a>' in answer.text
+    assert SHEET in answer.text and 'class="pc-grid"' not in answer.text
+    tabs = answer.text.split('class="subtabs"')[1].split("</nav>")[0]
+    assert re.findall(r'href="([^"]+)"[^>]*>([^<]+)<', tabs) == [("/events/plan", "Planner"), ("/committee/plan", "Spreadsheet")]
+    assert re.search(r'aria-current="page">([^<]+)<', tabs).group(1) == "Spreadsheet"
+    planner = visit("vp").get("/events/plan")
+    assert planner.status_code == 200 and "<h1>My Plan</h1>" in planner.text and 'href="/committee/plan"' in planner.text
 
 
 @pytest.mark.parametrize("person", EVERYONE_ELSE)
@@ -218,7 +223,7 @@ def test_this_semesters_card_is_budget_less_spent_less_what_is_planned(visit, mo
         "Spent": _whole(position["spent"]), "Planned events": "$900",
     }
     assert "1 of your events has passed and is in the statements." in answer.text, "it is in Spent by then, so it is not counted twice"
-    assert "waitline" not in answer.text and "pc-wait" not in answer.text
+    assert "waitline" not in answer.text and "sheetwait" not in answer.text
     assert f'class="sw spent" style="width: {position["spent"] / position["budget"] * 100:.2f}%"' in answer.text
     assert "2 events</b>, about <b>$950.00</b>" in answer.text
 
@@ -227,28 +232,26 @@ def test_a_past_event_stays_planned_until_the_next_statement_upload(visit, monke
     """Mason, 2026-12-23: he uploads at the start of each week, and the change from planned to spent waits for it."""
     day = date.today() - timedelta(days=2)
     _planned("Bowling Night", str(day), 320.0, semester=NOW)
-    _planned("Formal", str(date.today() + timedelta(days=1)), 900.0, semester=NOW)
+    _planned("Beach Day", str(date.today() + timedelta(days=1)), 900.0, semester=NOW)
     browser, position = visit("vp"), _position(NOW)
     for before in ([], [f"{day - timedelta(days=4)} 17:00:00"], [f"{day} 17:00:00"]):
         uploaded(monkeypatch, *before)
         data.forget()
-        page = browser.get(PAGE + f"?view=this&month={day:%Y-%m}").text
+        page = browser.get(PAGE + "?view=this").text
         assert _money(page)["Planned events"] == "$1,220"
         assert _money(page)["Left after your plan"] == _whole(position["budget"] - position["spent"] - 1220)
         assert "1 past event ($320) is waiting for the treasurer&#39;s transaction log, so it still counts as planned." in page
-        assert page.count('pc-wait">Waiting for transaction log<') == 2, "on Bowling Night alone: in the grid, and in a phone's list"
-        sheet = browser.get(PAGE + "?view=this&show=sheet").text
-        assert sheet.count('id="wait-0">Waiting for transaction log<') == 1 == sheet.count("sheetwait")
+        assert page.count('id="wait-0">Waiting for transaction log<') == 1 == page.count("sheetwait"), "on Bowling Night alone"
     # The upload after it: the estimate drops out, and nothing waits any more.
     uploaded(monkeypatch, f"{day + timedelta(days=1)} 17:00:00")
     data.forget()
-    page = browser.get(PAGE + f"?view=this&month={day:%Y-%m}").text
-    assert _money(page)["Planned events"] == "$900" and "waitline" not in page and "pc-wait" not in page
+    page = browser.get(PAGE + "?view=this").text
+    assert _money(page)["Planned events"] == "$900" and "waitline" not in page and "sheetwait" not in page
 
 
 def test_events_that_cost_more_than_the_budget_are_called_out(visit):
     position = _position(NOW)
-    _planned("Formal", str(date.today() + timedelta(days=1)), 9000.0, semester=NOW)
+    _planned("Beach Day", str(date.today() + timedelta(days=1)), 9000.0, semester=NOW)
     answer = visit("vp").get(PAGE)
     over = position["spent"] + 9000 - position["budget"]
     assert _money(answer.text)["Over the budget"] == _whole(over)
@@ -257,8 +260,26 @@ def test_events_that_cost_more_than_the_budget_are_called_out(visit):
             "Trim an event or its cost, or talk to the treasurer.") in html.unescape(answer.text)
 
 
+def test_formal_and_passport_are_planned_apart_from_the_budget(visit):
+    """Mason, 2026-12-26: what tickets or the ISOM department pay for never counts against the budget."""
+    soon = str(date.today() + timedelta(days=1))
+    _planned("Bowling Night", soon, 320.0, semester=NOW)
+    _planned("Spring Formal", soon, 9000.0, semester=NOW)
+    _planned("Passport: Pumpkins", soon, 150.0, semester=NOW)
+    browser, position = visit("vp"), _position(NOW)
+    page = browser.get(PAGE + "?view=this").text
+    assert _money(page)["Planned events"] == "$320"
+    assert _money(page)["Left after your plan"] == _whole(position["budget"] - position["spent"] - 320)
+    assert "$9,150.00 of that is kept out of the budget." in page
+    planner = browser.get(f"/events/plan?semester={NOW.replace(' ', '+')}").text
+    for shown in (page, planner):
+        table = shown.split('class="card apart"')[1].split("</section>")[0]
+        assert "$9,000.00" in table and "$150.00" in table and "ISOM department" in table
+    assert planner.count("not from the budget") >= 2 and "Kept out of the budget" in planner
+
+
 def test_with_no_budget_there_is_nothing_to_set_the_plan_against(visit, monkeypatch):
-    monkeypatch.setattr(page_module, "_budget", lambda s, semester: (0.0, 310.0, None))
+    monkeypatch.setattr(page_module, "_budget", lambda s, semester: (0.0, 310.0, None, False))
     answer = visit("vp").get(PAGE)
     assert _money(answer.text)["Budget"] == "$0" and _money(answer.text)["Left after your plan"] == "—"
     assert f"Membership has no budget for {NOW} yet, so there is nothing to set the plan against." in answer.text
@@ -277,7 +298,7 @@ def test_a_site_that_cannot_store_events_says_so(visit, monkeypatch, address):
     assert browser.post(SAVE, data=ONE).status_code == 409
 
 
-# --- The two views of the same events ----------------------------------------------------
+# --- The two tabs show the same events ----------------------------------------------------
 
 
 def test_the_calendar_and_the_spreadsheet_show_the_same_events(visit):
@@ -285,26 +306,13 @@ def test_the_calendar_and_the_spreadsheet_show_the_same_events(visit):
     _planned("Someday", None, 100.0)
     _planned("Consulting only", "2027-02-13", 77.0, committee=OTHER_COMMITTEE)
     browser = visit("vp")
-    month = browser.get(PAGE + "?view=next&month=2027-02").text
-    assert "February 2027" in month and month.count("<b>Bowling Night</b>") == 2, "in the grid, and in the list a phone gets"
-    assert "$320 · ~40 people" in month and "No date yet:" in month and ">Someday</a>" in month
-    # An event opens in the planner, and an empty day opens a new one there.
-    assert f"/events/plan?semester=Spring+2027&amp;open=p%3A{bowling}" in month
-    assert "/events/plan?semester=Spring+2027&amp;open=new%3A2027-02-10" in month
-    assert "view=next&amp;month=2027-01" in month and "view=next&amp;month=2027-03" in month
+    month = browser.get("/events/plan?semester=Spring+2027&month=2027-02").text
+    assert "February 2027" in month and "Bowling Night" in month and "$320" in month and f'data-id="p:{bowling}"' in month
     _, rows = _sheet(browser.get(NEXT_SHEET).text)
     assert rows[0] == {"id": str(bowling), "title": "Bowling Night", "day": "2027-02-12", "people": "40", "cost": "320.00",
                        "note": "Lanes for two hours", "remove": False}
     assert rows[1]["title"] == "Someday" and rows[1]["day"] == "" and len(rows) == 2 + page_module.BLANK_ROWS
     assert "Consulting only" not in month
-
-
-@pytest.mark.parametrize("asked", ["2031-01", "2027-13", "abc", "2027-1", "٢٠٢٧-02"])
-def test_a_month_outside_the_semester_is_never_shown(visit, asked):
-    answer = visit("vp").get(PAGE, params={"view": "next", "month": asked})
-    assert answer.status_code == 200
-    shown = re.search(r'class="monthname">(\w+) (\d{4})<', answer.text)
-    assert shown.group(2) == "2027"
 
 
 def test_the_charts_are_of_this_plan_and_this_semester(visit, monkeypatch):
@@ -347,7 +355,7 @@ def test_rows_typed_into_the_spreadsheet_become_planned_events(visit):
     answer = _save(browser, _type(
         {"title": "  Bowling   Night ", "day": "2027-02-12", "people": "40", "cost": "$1,320.50", "note": "Lanes"},
         {"title": "GBM #1"}))
-    assert (answer.status_code, answer.headers["location"]) == (303, "/committee/plan?view=next&show=sheet#events")
+    assert (answer.status_code, answer.headers["location"]) == (303, "/committee/plan?view=next#events")
     bowling, gbm = sorted(_plan(), key=lambda r: r["title"])
     assert (bowling["title"], str(bowling["event_date"])[:10], float(bowling["estimated_cost"]), int(bowling["expected_attendance"]),
             bowling["note"], bowling["source"]) == ("Bowling Night", "2027-02-12", 1320.5, 40, "Lanes", "manual")
@@ -451,7 +459,7 @@ def test_a_row_naming_another_committees_event_never_touches_it(visit):
 
 def test_the_semester_a_save_goes_to_is_never_read_from_the_form(visit):
     browser = visit("vp")
-    answer = _save(browser, _type({"title": "Bowling"}), address=PAGE + "?view=this&show=sheet", view="Fall 2024",
+    answer = _save(browser, _type({"title": "Bowling"}), address=PAGE + "?view=this", view="Fall 2024",
                    semester="Fall 2024", committee=str(OTHER_COMMITTEE))
     assert answer.status_code == 303
     assert [r["title"] for r in _plan(NOW)] == ["Bowling"] and _plan("Fall 2024") == [] and _plan(NOW, OTHER_COMMITTEE) == []
@@ -520,13 +528,6 @@ def test_no_vp_page_offers_or_mentions_a_request(visit, address):
         assert words not in page.text.lower(), f"{address} says {words!r}"
 
 
-def test_the_charges_banner_leads_to_events_charges(visit, monkeypatch):
-    monkeypatch.setattr(page_module, "nudge", lambda identity, committee, transactions: {
-        "lead": "2 charges need you.", "rest": "The app matched them to an event; confirm or correct the match ($80.00).", "href": "/events/charges"})
-    answer = visit("vp").get(PAGE)
-    assert "<b>2 charges need you.</b>" in answer.text and 'href="/events/charges"' in answer.text
-
-
 # --- Which view the page opens on --------------------------------------------------------------
 
 
@@ -552,12 +553,12 @@ def test_while_the_term_runs_the_page_opens_on_it(visit):
 
 
 def test_the_term_is_over_the_day_after_its_last_day(monkeypatch):
-    from routes import committee
+    import freshterm
 
     terms = repo.load_bundle().terms
     start, end = date_range_for_semester(terms, NOW)
-    real = committee.pace.term_clock
+    real = freshterm.pace.term_clock
     for day, over in ((pd.Timestamp(end) - pd.Timedelta(days=3), False), (pd.Timestamp(end) + pd.Timedelta(days=1), True)):
-        monkeypatch.setattr(committee.pace, "term_clock", lambda t, s, day=day: real(t, s, as_of=day))
-        assert committee.term_over(terms, NOW) is over, day
-    assert committee.term_over(terms, None) is False and committee.term_over(terms, "Spring 2099") is False
+        monkeypatch.setattr(freshterm.pace, "term_clock", lambda t, s, day=day: real(t, s, as_of=day))
+        assert freshterm.term_over(terms, NOW) is over, day
+    assert freshterm.term_over(terms, None) is False and freshterm.term_over(terms, "Spring 2099") is False

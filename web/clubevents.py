@@ -40,6 +40,7 @@ from ais_fmd.data import repositories as repo
 from ais_fmd.domain import events as events_domain
 from ais_fmd.domain.money import format_currency
 from ais_fmd.domain.terms import ordered_semesters, term_id_for_semester
+from freshterm import is_fresh, opens_on
 
 ROUTE = "/events"
 CAMPUS = ZoneInfo("America/New_York")
@@ -105,6 +106,7 @@ class Book:
     names: dict[int, str]
     money: pd.DataFrame          # the transactions this person may see money from
     today: date
+    fresh: str = ""              # a VP between terms: the semester their pages open on (freshterm.py)
 
     def event(self, event_id: int):
         hit = self.events[self.events["event_id"] == event_id]
@@ -143,8 +145,9 @@ def open_book(identity: Identity, today: date | None = None) -> Book:
     money = bundle.transactions
     if scope.scoped:
         money = money[pd.to_numeric(money["budget_category"], errors="coerce").isin(scope.lines)]
+    opens = opens_on(identity, bundle)
     return Book(
-        scope=scope, terms=bundle.terms, events=events, links=repo.load_event_links(), committees=committees,
+        scope=scope, fresh=opens if is_fresh(identity, bundle, opens) else "", terms=bundle.terms, events=events, links=repo.load_event_links(), committees=committees,
         names=dict(zip(committees["CommitteeID"].astype(int), committees["Committee_Name"])),
         money=money, today=today or date.today(),
     )
@@ -256,7 +259,9 @@ def semesters_with_events(book: Book) -> list[str]:
 
 
 def _current(book: Book, semesters: list[str]) -> str:
-    """The latest semester that has an event on or before today; with none, the last one."""
+    """The latest semester that has an event on or before today; with none, the last one. A VP between terms: the next one."""
+    if book.fresh in semesters:
+        return book.fresh
     days = pd.to_datetime(book.events["event_date"]).dt.date
     started = set(book.events.loc[days <= book.today, "term_id"])
     return next((s for s in reversed(semesters) if term_id_for_semester(book.terms, s) in started), semesters[-1])
@@ -291,7 +296,8 @@ def _month(book: Book, rows: pd.DataFrame, asked: Asked) -> dict | None:
         return None
     keys = [f"{year}-{month:02d}" for year, month in months]
     usual = f"{book.today.year}-{book.today.month:02d}"
-    chosen = asked.month if asked.month in keys else usual if usual in keys else keys[-1]
+    # This month, else the next one with an event, else the last.
+    chosen = asked.month if asked.month in keys else next((key for key in keys if key >= usual), keys[-1])
     year, month = months[keys.index(chosen)]
     chips: dict[date, list[dict]] = {}
     for _, event in rows.sort_values(["day", "start_time"], na_position="last").iterrows():

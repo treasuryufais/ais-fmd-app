@@ -39,13 +39,15 @@
     {% endfor %}
   </div>
 
-  {% if not rows %}
+  {% if fresh %}
+  <div class="empty"><p><b>No charges in {{ asked.semester }} yet</b></p><p>They show up here after the treasurer uploads the bank statement. Earlier semesters are in the Semester box above.</p></div>
+  {% elif not rows %}
   <div class="empty"><p><b>Nothing matches these filters</b></p><p>Try widening the search.</p></div>
   {% else %}
   <section class="card mytxn" aria-labelledby="mytxn-title">
     <div class="cardhead plain"><h2 id="mytxn-title">Charges and deposits</h2></div>
     <div class="countline">
-      <span>{{ "{:,}".format(total) }} of {{ "{:,}".format(of) }} transactions match.</span>
+      <span></span>
       <label class="toggle" title="Show the description exactly as the bank wrote it, if a name looks wrong.">
         <input type="checkbox" name="raw" value="1" form="mine-pick" {% if asked.raw %}checked{% endif %}> Bank text
       </label>

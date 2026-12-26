@@ -661,6 +661,11 @@ committee of whoever is signed in. The page passes the question on and draws wha
 
 ### My Committee: what differs from the Streamlit page
 
+- **Between terms a VP's pages open on the next one (2026-12-24, Mason; most VPs are new each semester).** The
+  shared rule is the latest term with a charge in it, so a VP stayed on the old semester until the first new
+  charge was imported. `web/freshterm.py`: once that term is over, My Committee, its report, My Transactions, My Plan
+  and Events open on the next term the treasurer has set up, without last semester's nudges, flag updates or
+  flagged charges. Everyone else keeps the shared rule, and so does the Assistant. Locking a term has no part in it.
 - Reimbursements are not on the page (2026-12-23, Mason).
 - The committee (for those who may pick one) and the semester live in the address:
   `/committee?committee=5&semester=Fall+2026`. A VP's address never needs the committee and cannot change it.
@@ -1248,7 +1253,8 @@ Streamlit page still reads it; nothing on this page reads or writes it.
 - The address holds the view (`/committee/plan?view=next&show=sheet&month=2027-02`), never the committee, and a
   save says "this" or "next" and the server works out which semester that is.
 - **Which view a bare address opens on goes by the date (2026-12-23).** This semester while the term runs, and
-  Next semester once its last day has passed.
+  Next semester once its last day has passed. When the next term is set up it becomes this semester instead
+  (`freshterm.py`, 2026-12-24).
 
 ### Roster: what differs from the Streamlit page
 

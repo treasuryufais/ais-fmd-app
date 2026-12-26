@@ -51,6 +51,10 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"potluck", "Potluck"),
     (r"bonfire", "Bonfire"),
 )
+# Kinds of event somebody other than the committee's budget pays for, by the purpose
+# their charges are booked under (domain/member_payments.py).
+_PAID_APART = {"semi-formal": "Formal", "formal": "Formal", "passport outing": "ISOM Passport", "merch": "Merch"}
+_MERCH = re.compile(r"\bmerch(andise)?\b", re.I)
 # Calendar notes, not events anyone spends on.
 _NOT_EVENTS = re.compile(
     r"apps (open|close)|commencement|graduation|\beaster\b|^orientation$|orientation\b(?!.*tab)", re.I
@@ -97,6 +101,15 @@ def event_kind(title: object) -> tuple[str | None, str]:
     head, tail = (split.group(1), split.group(2)) if split else (raw, "")
     kind = _clean(head)
     return (kind[:1].upper() + kind[1:]) if kind else None, _clean(tail)
+
+
+def paid_apart(kind: object, title: object) -> str | None:
+    """"Formal", "Merch" or "ISOM Passport" for a planned event that is not the budget's to pay for, else None."""
+    for name in (str(kind or ""), event_kind(title)[0] or ""):
+        found = _PAID_APART.get(name.strip().lower())
+        if found:
+            return found
+    return "Merch" if _MERCH.search(str(title or "")) else None
 
 
 def ideas(

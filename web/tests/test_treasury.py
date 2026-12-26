@@ -11,7 +11,7 @@ import pytest
 
 import data
 import treasury
-from ais_fmd.config.categories import BUDGETED_COMMITTEE_IDS, committee_name
+from ais_fmd.config.categories import BUDGET_LINE_IDS, line_label
 from ais_fmd.data import repositories as repo
 from ais_fmd.data.backend import UpdateResult
 
@@ -54,7 +54,7 @@ def _stored(term: str = TERM) -> dict[int, float]:
 
 def _form(term: str = TERM, **changes: str) -> dict[str, str]:
     stored = _stored(term)
-    fields = {"term": term, "buffer": "0"} | {f"budget-{cid}": f"{stored.get(cid, 0.0):.2f}" for cid in BUDGETED_COMMITTEE_IDS}
+    fields = {"term": term, "buffer": "0"} | {f"budget-{cid}": f"{stored.get(cid, 0.0):.2f}" for cid in BUDGET_LINE_IDS}
     return fields | {name.replace("_", "-"): value for name, value in changes.items()}
 
 
@@ -81,7 +81,7 @@ def test_the_president_reads_everything_and_saves_nothing(visit, never_written):
     browser = visit("president")
     body = browser.get(PAGE).text
     assert "this page is read-only for you" in body and 'action="/treasury/budgets"' not in body and "Save budgets" not in body
-    assert body.count(" disabled") >= len(BUDGETED_COMMITTEE_IDS) and _values(body) == _values(visit("treasurer").get(PAGE).text)
+    assert body.count(" disabled") >= len(BUDGET_LINE_IDS) and _values(body) == _values(visit("treasurer").get(PAGE).text)
     visit("president")
     assert browser.get(PAGE + "/terms").status_code == 200 and browser.get(PAGE + "/export").status_code == 200
     assert browser.get(PAGE + "/export/transactions.csv").status_code == 200
@@ -118,11 +118,11 @@ def test_budgets_opens_on_the_newest_term_with_what_is_stored(visit):
     newest = treasury.term_ids(terms)[0]
     assert re.search(rf'<option value="{newest}" selected>', body)
     stored = _stored(newest)
-    assert _values(body) == {cid: f"{stored.get(cid, 0.0):.2f}" for cid in BUDGETED_COMMITTEE_IDS}
+    assert _values(body) == {cid: f"{stored.get(cid, 0.0):.2f}" for cid in BUDGET_LINE_IDS}
     text = _text(body)
-    assert f"Total budgeted ${sum(stored.get(c, 0.0) for c in BUDGETED_COMMITTEE_IDS):,.2f}" in text
-    for cid in BUDGETED_COMMITTEE_IDS:
-        assert committee_name(cid) in text
+    assert f"Total budgeted ${sum(stored.get(c, 0.0) for c in BUDGET_LINE_IDS):,.2f}" in text
+    for cid in BUDGET_LINE_IDS:
+        assert line_label(cid) in text
     assert "Spent $" in text and "last term $" in text and "Save budgets" in text
 
 
@@ -141,10 +141,10 @@ def test_saving_sends_every_committees_amount_under_the_writers_name(visit, neve
     answer = browser.post(PAGE + "/budgets", data=_form(budget_9="$1,250.5", budget_8="999", extra="1"))
     assert answer.status_code == 303 and answer.headers["location"] == f"{PAGE}?term={TERM}"
     (term, sent, actor), = never_written
-    assert (term, actor) == (TERM, TREASURER) and set(sent) == set(BUDGETED_COMMITTEE_IDS), "a retired line is never sent"
+    assert (term, actor) == (TERM, TREASURER) and set(sent) == set(BUDGET_LINE_IDS), "a retired line is never sent"
     assert sent[9] == 1250.5 and sent[5] == _stored()[5]
     body = browser.get(f"{PAGE}?term={TERM}").text
-    assert f"Saved. 1 allocation(s) changed, {len(BUDGETED_COMMITTEE_IDS) - 1} already matched." in body
+    assert f"Saved. 1 allocation(s) changed, {len(BUDGET_LINE_IDS) - 1} already matched." in body
     assert "Saved." not in browser.get(PAGE).text, "said once"
 
 
@@ -204,11 +204,11 @@ def test_a_real_save_changes_one_allocation_and_audits_it(visit, fresh_sample):
     assert (entry["action"], entry["actor"], entry["field"]) == ("budget", TREASURER, f"{TERM}/committee 9")
     assert float(entry["old_value"]) == before[9] and float(entry["new_value"]) == 1000.0
     text = _text(browser.get(f"{PAGE}?term={TERM}").text)
-    assert "Saved. 1 allocation(s) changed, 6 already matched." in text
-    assert f"Total budgeted ${sum(after[c] for c in BUDGETED_COMMITTEE_IDS):,.2f}" in text
+    assert "Saved. 1 allocation(s) changed, 7 already matched." in text
+    assert f"Total budgeted ${sum(after[c] for c in BUDGET_LINE_IDS):,.2f}" in text
     # The same figures sent again change nothing.
     assert browser.post(PAGE + "/budgets", data=_form()).status_code == 303
-    assert "Saved. 0 allocation(s) changed, 7 already matched." in browser.get(PAGE).text
+    assert "Saved. 0 allocation(s) changed, 8 already matched." in browser.get(PAGE).text
 
 
 def test_budgets_are_the_treasurers_alone_to_set(visit):

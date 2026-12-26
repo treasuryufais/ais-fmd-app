@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import pandas as pd
 
-from ..config.categories import BUDGETED_COMMITTEE_IDS, committee_name
+from ..config.categories import BUDGET_LINE_IDS, line_label
+from .member_payments import net_charges, surplus
 from .money import safe_percent
 from .terms import attach_semester, prepare_terms
 
@@ -33,22 +34,30 @@ def is_transfer(df: pd.DataFrame) -> pd.Series:
 
 
 def _committee_names(series: pd.Series) -> pd.Series:
-    return series.map(committee_name)
+    return series.map(line_label)
 
 
 def spending_by_committee(
     df_transactions: pd.DataFrame,
     *,
     budgeted_only: bool = True,
+    net: bool = True,
 ) -> pd.DataFrame:
-    """Total expense per committee. Columns: Committee_Name, Spent."""
+    """
+    Total expense per committee. Columns: Committee_Name, Spent.
+
+    What members paid for formal and merch comes off it, and Passport is a line of
+    its own (`member_payments`), so pass every row and not only the money out.
+    `net=False` keeps the whole bill under the committee that ran it, for a screen
+    that shows the money coming in as well.
+    """
     empty = pd.DataFrame(columns=["Committee_Name", "Spent"])
     if df_transactions.empty:
         return empty
 
-    expenses = df_transactions[df_transactions["amount"] < 0].copy()
+    expenses = net_charges(df_transactions) if net else df_transactions[df_transactions["amount"] < 0].copy()
     if budgeted_only:
-        expenses = expenses[expenses["budget_category"].isin(BUDGETED_COMMITTEE_IDS)]
+        expenses = expenses[expenses["budget_category"].isin(BUDGET_LINE_IDS)]
     if expenses.empty:
         return empty
 
@@ -68,7 +77,10 @@ def budget_vs_actual(
     semester: str,
 ) -> pd.DataFrame:
     """
-    Budget, Spent, Remaining and % Spent for every budgeted committee.
+    Budget, Spent, Remaining and % Spent for every budgeted committee, and for Passport.
+
+    Budget is what the treasurer set plus Surplus, what members paid past the cost of
+    formal or merch. With no budget set there is nothing to add it to.
 
     Committees with a budget but no spend appear with Spent = 0; committees with
     spend but no budget appear with Budget = 0 and a null % Spent rather than an
@@ -93,7 +105,7 @@ def _budget_vs_actual_tagged(
     once per term on every re-run. Splitting the tagging out lets the caller
     hoist it out of its loop.
     """
-    columns = ["Committee_Name", "Budget", "Spent", "Remaining", "% Spent", "Status"]
+    columns = ["Committee_Name", "Budget", "Spent", "Remaining", "% Spent", "Status", "Surplus"]
     term_id = None
     if not df_terms.empty:
         match = df_terms[df_terms["Semester"] == semester]
@@ -103,7 +115,7 @@ def _budget_vs_actual_tagged(
     budgets = pd.DataFrame(columns=["Committee_Name", "Budget"])
     if term_id is not None and not df_budgets.empty:
         rows = df_budgets[df_budgets["termid"] == term_id].copy()
-        rows = rows[rows["committeeid"].isin(BUDGETED_COMMITTEE_IDS)]
+        rows = rows[rows["committeeid"].isin(BUDGET_LINE_IDS)]
         if not rows.empty:
             rows["Committee_Name"] = _committee_names(rows["committeeid"])
             budgets = rows.groupby("Committee_Name", as_index=False)["budget_amount"].sum()
@@ -118,6 +130,11 @@ def _budget_vs_actual_tagged(
 
     combined["Budget"] = combined["Budget"].fillna(0.0)
     combined["Spent"] = combined["Spent"].fillna(0.0)
+    extra = surplus(scoped)
+    by_name = extra.groupby(_committee_names(extra["budget_category"]))["surplus"].sum() if not extra.empty else {}
+    combined["Surplus"] = [float(by_name.get(name, 0.0)) if budget > 0 else 0.0
+                           for name, budget in zip(combined["Committee_Name"], combined["Budget"])]
+    combined["Budget"] = combined["Budget"] + combined["Surplus"]
     combined["Remaining"] = combined["Budget"] - combined["Spent"]
     combined["% Spent"] = [
         safe_percent(spent, budget)
@@ -195,6 +212,16 @@ def semester_totals_by_semester(
     return {semester: _totals_for(groups.get(semester, empty)) for semester in semesters}
 
 
+def _budgets_set(df_budgets: pd.DataFrame, df_terms: pd.DataFrame) -> set[tuple[str, int]]:
+    """(semester, line) for every budget above zero."""
+    if df_budgets.empty:
+        return set()
+    names = dict(zip(df_terms["TermID"], df_terms["Semester"]))
+    amounts = pd.to_numeric(df_budgets["budget_amount"], errors="coerce").fillna(0)
+    return {(names.get(term), int(line)) for term, line, amount in
+            zip(df_budgets["termid"], df_budgets["committeeid"], amounts) if amount > 0}
+
+
 def historical_budget_vs_actual(
     df_transactions: pd.DataFrame,
     df_budgets: pd.DataFrame,
@@ -221,7 +248,7 @@ def historical_budget_vs_actual(
     # Budget side: one row per (term, committee), summed per semester.
     budget_by_semester: dict[str, float] = {}
     if not df_budgets.empty:
-        rows = df_budgets[df_budgets["committeeid"].isin(BUDGETED_COMMITTEE_IDS)]
+        rows = df_budgets[df_budgets["committeeid"].isin(BUDGET_LINE_IDS)]
         if committee:
             rows = rows[_committee_names(rows["committeeid"]) == committee]
         if not rows.empty:
@@ -233,13 +260,20 @@ def historical_budget_vs_actual(
                 if term_id is not None:
                     budget_by_semester[semester] = float(per_term.get(term_id, 0.0))
 
-    # Spend side: budgeted expenses only, summed per semester.
+    # Spend side: budgeted expenses only, less what members paid toward them, per semester.
     spent_by_semester: dict[str, float] = {}
     tagged = attach_semester(df_transactions, df_terms)
     if not tagged.empty:
-        expenses = tagged[
-            (tagged["amount"] < 0) & tagged["budget_category"].isin(BUDGETED_COMMITTEE_IDS)
-        ]
+        # Spare ticket and merch money joins the budget it came from, as in `budget_vs_actual`.
+        extra = surplus(tagged)
+        if not extra.empty:
+            set_for = _budgets_set(df_budgets, df_terms)
+            for row in extra.to_dict("records"):
+                name, semester = line_label(row["budget_category"]), row["Semester"]
+                if (not committee or name == committee) and (semester, int(row["budget_category"])) in set_for:
+                    budget_by_semester[semester] = budget_by_semester.get(semester, 0.0) + float(row["surplus"])
+        expenses = net_charges(tagged)
+        expenses = expenses[expenses["budget_category"].isin(BUDGET_LINE_IDS)]
         if committee:
             expenses = expenses[_committee_names(expenses["budget_category"]) == committee]
         if not expenses.empty:

@@ -24,6 +24,7 @@ from ..config.categories import (
     ACCOUNT_VENMO,
     ACCOUNT_WELLS_FARGO,
     BUDGETED_COMMITTEE_IDS,
+    OWN_LINE_NAMES,
     current_booking,
     COMMITTEES,
 )
@@ -467,7 +468,8 @@ def seed(backend: SqliteBackend | None = None, *, reset: bool = True) -> dict:
         connection.executemany(
             "INSERT OR REPLACE INTO committees (CommitteeID, Committee_Name, Committee_Type) "
             "VALUES (?, ?, ?)",
-            [(c.id, c.name, "committee" if c.kind == "committee" else "ledger") for c in COMMITTEES],
+            [(c.id, c.name, "committee" if c.kind == "committee" else "ledger") for c in COMMITTEES]
+            + [(line, name, "general") for line, name in OWN_LINE_NAMES.items()],
         )
         # Terms treasury has confirmed carry their real rates and a verified
         # flag; the rest keep the seeded assumption and stay flagged, so a fresh
@@ -498,7 +500,7 @@ def seed(backend: SqliteBackend | None = None, *, reset: bool = True) -> dict:
         allocations = {
             committee_id: round(BUDGET_BASELINE.get(committee_id, 500.0) * rng.uniform(0.85, 1.25), 2)
             for committee_id in BUDGETED_COMMITTEE_IDS
-        }
+        } | {line: 500.0 for line in OWN_LINE_NAMES}
         backend.upsert_budgets(term_id, allocations, actor)
 
     raw = build_records()

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_apart.html" import apart %}
 {% from "_chart.html" import chart %}
 {% from "_tip.html" import tip %}
 {% block title %}My Plan{% endblock %}
@@ -6,39 +7,6 @@
 <h1>My Plan</h1>
 <p class="lede">The events your committee is planning, and whether the budget covers them.</p>
 {% endblock %}
-
-{# One planned event on the calendar: its name, what it should cost and who is coming. It opens in the planner. #}
-{% macro chip(e) %}
-<div class="pc-chip is-planned">{% if e.href %}<a class="pc-open" href="{{ e.href }}">{% endif %}<b>{{ e.title }}</b><span class="pc-meta">{% if not e.costed %}<span class="pc-dot" aria-hidden="true"></span>{% endif %}{{ e.meta }}</span>{% if e.waiting %}<span class="pc-meta pc-wait">{{ e.waiting }}</span>{% endif %}{% if e.href %}</a>{% endif %}</div>
-{% endmacro %}
-
-{% macro calendar(c) %}
-<div class="monthnav">
-  {% if c.earlier %}<a class="btn step" href="{{ c.earlier }}" aria-label="Earlier month"><span class="icon" aria-hidden="true">chevron_left</span></a>{% else %}<span></span>{% endif %}
-  <h3 class="monthname">{{ c.name }}</h3><span></span>
-  {% if c.later %}<a class="btn step" href="{{ c.later }}" aria-label="Later month"><span class="icon" aria-hidden="true">chevron_right</span></a>{% else %}<span></span>{% endif %}
-</div>
-<div class="pc-wrap plancal" role="group" aria-label="{{ c.name }}">
-  <div class="pc-grid">
-    {% for d in ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat") %}<div class="pc-dow" aria-hidden="true">{{ d }}</div>{% endfor %}
-    {% for week in c.weeks %}{% for d in week %}
-    <div class="pc-day{% if not d.inside %} out{% endif %}{% if d.today %} today{% endif %}{% if d.weekend %} we{% endif %}{% if d.inside and not d.events %} empty{% endif %}"{% if d.inside %} role="group" aria-label="{{ d.name }}"{% else %} aria-hidden="true"{% endif %}>
-      {% if d.inside %}{% if d.add %}<a class="pc-num" href="{{ d.add }}" title="Add an event on this day" aria-label="{{ d.number }}. Add an event on {{ d.name }}">{{ d.number }}</a>{% else %}<span class="pc-num">{{ d.number }}</span>{% endif %}
-      {% for e in d.events %}{{ chip(e) }}{% endfor %}{% endif %}
-    </div>
-    {% endfor %}{% endfor %}
-  </div>
-  <div class="pc-agenda">
-    {% for d in c.agenda %}
-    <div class="pc-agenda-day{% if d.today %} today{% endif %}" role="group" aria-label="{{ d.name }}">
-      <div class="pc-agenda-date" aria-hidden="true"><span>{{ d.dow }}</span><b>{{ d.number }}</b></div>
-      <div class="pc-agenda-items">{% for e in d.events %}{{ chip(e) }}{% endfor %}</div>
-    </div>
-    {% else %}<p class="pc-agenda-empty">Nothing planned in {{ c.name }}.</p>{% endfor %}
-  </div>
-</div>
-{% if c.undated %}<p class="caption">No date yet: {% for e in c.undated %}{% if e.href %}<a href="{{ e.href }}">{{ e.title }}</a>{% else %}{{ e.title }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
-{% endmacro %}
 
 {# The same events as cells to type in. The script below adds rows and keeps the total; without it the form still saves. #}
 {% macro sheet(t) %}
@@ -73,12 +41,6 @@
 {% elif state == "unassigned" %}
 <div class="empty"><p><b>No committee assigned to your account</b></p><p>Ask the treasurer to add your email under Officer Access.</p></div>
 {% else %}
-{% if nudge %}
-<div class="notice nudge">
-  <p><b>{{ nudge.lead }}</b> {{ nudge.rest }}</p>
-  {% if nudge.href %}<a class="btn small" href="{{ nudge.href }}"><span class="icon" aria-hidden="true">link</span> Review</a>{% endif %}
-</div>
-{% endif %}
 <p class="planfor"><b>Committee</b><br>{{ title }}</p>
 
 <nav class="tabs wraps" aria-label="Plan for">
@@ -108,23 +70,20 @@
   {% if m.none %}<p class="caption">{{ m.none }}</p>{% elif m.say %}<p class="caption">{{ m.say }}</p>{% endif %}
   {% if m.waiting %}<p class="caption waitline"><span class="icon" aria-hidden="true">schedule</span>{{ m.waiting }}</p>{% endif %}
 </section>
+{% if m.extra %}<p class="notice info">{{ m.extra }}</p>{% endif %}
 {% if m.over %}<p class="notice warn">{{ m.over }}</p>{% endif %}
+{% if b.apart %}{{ apart(b.apart) }}{% endif %}
 
 <section class="planevents" id="events" aria-labelledby="events-title">
   <div class="planhead">
     <h2 class="sectionhead" id="events-title">Events for {{ b.semester }}</h2>
-    {% if not b.unstored %}
-    <nav class="segs" aria-label="Show the events as">{% for x in shows %}<a href="{{ x.href }}" {% if x.current %}aria-current="page"{% endif %}><span class="icon" aria-hidden="true">{{ x.icon }}</span>{{ x.label }}</a>{% endfor %}</nav>
-    {% endif %}
   </div>
   {% if b.unstored %}
   <p class="notice info">{{ b.unstored }}</p>
   {% else %}
   <div class="planbarline">
-    <p class="caption">{% if b.any %}<b>{{ b.count }}</b>, about <b>{{ b.total }}</b>.{% if b.uncosted %} {{ b.uncosted }} {{ "has" if b.uncosted == 1 else "have" }} no cost yet.{% endif %}{% else %}Nothing planned yet. {{ "Pick a day to add an event." if show == "calendar" else "Type your events into the rows, then save." }}{% endif %}</p>
-    {% if b.planner %}<span class="planacts"><a class="btn small" href="{{ b.planner }}">Open the planner</a>{% if show == "calendar" %} <a class="btn small primary" href="{{ b.new }}"><span class="icon" aria-hidden="true">add</span>Add an event</a>{% endif %}</span>{% endif %}
+    <p class="caption">{% if b.any %}<b>{{ b.count }}</b>, about <b>{{ b.total }}</b>.{% if b.kept_out %} {{ b.kept_out }} of that is kept out of the budget.{% endif %}{% if b.uncosted %} {{ b.uncosted }} {{ "has" if b.uncosted == 1 else "have" }} no cost yet.{% endif %}{% else %}Nothing planned yet. Type your events into the rows, then save.{% endif %}</p>
   </div>
-  {% if b.calendar %}{{ calendar(b.calendar) }}{% endif %}
   {% if b.sheet %}{{ sheet(b.sheet) }}{% endif %}
   {% endif %}
 </section>

@@ -19,7 +19,7 @@ import data
 import nav
 import treasury
 from ais_fmd.auth import Role
-from ais_fmd.config.categories import BUDGETED_COMMITTEE_IDS, committee_name
+from ais_fmd.config.categories import BUDGET_LINE_IDS, committee_name
 from ais_fmd.data import repositories as repo
 from ais_fmd.data.backend import UpdateResult
 from ais_fmd.domain.budgets import budget_vs_actual
@@ -109,9 +109,12 @@ def test_the_real_budget_is_typed_and_the_vp_is_shown_it_less_the_buffer(visit, 
     # What is stored as the budget is what the VP sees; what was held back is kept apart, to the cent.
     shown, held = _stored(), _held()
     assert shown[MEMBERSHIP] == 4888.89 and held[MEMBERSHIP] == 543.21
-    for cid in BUDGETED_COMMITTEE_IDS:
+    for cid in BUDGET_LINE_IDS:
         if cid != MEMBERSHIP:
-            assert round(shown[cid] + held[cid], 2) == before[cid], "every other real budget is what it was"
+            assert round(shown[cid] + held.get(cid, 0.0), 2) == before[cid], "every other real budget is what it was"
+            if cid == 16:
+                assert cid not in held, "nothing is held back from Passport"
+                continue
             assert held[cid] == float((Decimal(str(before[cid])) * Decimal("0.1")).quantize(Decimal("0.01"), rounding="ROUND_HALF_UP"))
     entry = repo.load_audit(40)
     assert "budget buffer" in set(entry["action"]) and set(entry[entry["action"] == "budget buffer"]["actor"]) == {TREASURER}
@@ -122,15 +125,15 @@ def test_the_real_budget_is_typed_and_the_vp_is_shown_it_less_the_buffer(visit, 
     boxes = _boxes(page)
     assert boxes["buffer"] == "10" and boxes[f"budget-{MEMBERSHIP}"] == REAL
     assert "VPs see 10% less than the figures here." in text
-    real_total = sum(shown[c] + held[c] for c in BUDGETED_COMMITTEE_IDS)
-    seen_total = sum(shown[c] for c in BUDGETED_COMMITTEE_IDS)
+    real_total = sum(shown[c] + held.get(c, 0.0) for c in BUDGET_LINE_IDS)
+    seen_total = sum(shown[c] for c in BUDGET_LINE_IDS)
     assert f"Total budgeted ${real_total:,.2f}" in text and f"VPs see ${seen_total:,.2f}" in text
     assert f"VPs see ${seen_total:,.2f} in all, and ${real_total - seen_total:,.2f} is held back." in text
     assert re.search(rf'id="note-{MEMBERSHIP}">VP sees \${re.escape(SHOWN)} · ', page)
 
     # Saving the page as it stands changes nothing, so the figures do not creep.
     assert browser.post(PAGE + "/budgets", data=_boxes(page)).status_code == 303
-    assert "Saved. 0 allocation(s) changed, 7 already matched." in browser.get(PAGE).text
+    assert "Saved. 0 allocation(s) changed, 8 already matched." in browser.get(PAGE).text
     assert (_stored(), _held()) == (shown, held)
 
     # Back to 0: the VP sees the whole budget again, and nothing is held.
@@ -275,3 +278,9 @@ def test_without_its_table_budgets_work_as_before_and_the_page_says_why(visit, m
     assert sent[0][MEMBERSHIP] == 1234.56
     assert browser.get("/").status_code == 200
     assert "cannot be set" not in _switch(visit, "president").get(PAGE).text, "the President has nothing to set"
+
+
+def test_nothing_is_held_back_from_passport():
+    # The ISOM department is meant to pay for it, so its budget is shown whole.
+    shown, held = treasury.split({5: 100.0, 16: 500.0}, Decimal("10"))
+    assert shown == {5: 90.0, 16: 500.0} and held == {5: 10.0}

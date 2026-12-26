@@ -66,6 +66,33 @@ def _row(day: date, title: str, committee: int | None, term: str | None, **more)
                                source="upload: schedule.xlsx", **more).as_row()
 
 
+@pytest.fixture(autouse=True)
+def _a_vp_let_in(request, monkeypatch):
+    """
+    A VP has no Charges page (Mason, 2026-12-26): matching is the treasurer's weekly job. What a VP could
+    reach if that door were ever opened again is still held to their own committee, here and in the shared
+    repository, and most of this file is about those locks. So its tests open the door first, all but the
+    one that checks it is shut.
+    """
+    if request.node.originalname == "test_a_vp_has_no_charges_page":
+        return
+    import nav
+
+    real, tab = nav.tabs_for, next(t for t in nav.BY_KEY["events"].tabs if t.route == PAGE)
+    monkeypatch.setattr(nav, "tabs_for", lambda identity, page: real(identity, page) + (
+        [tab] if page.key == "events" and identity.committee_scoped else []))
+
+
+def test_a_vp_has_no_charges_page(visit, club):
+    browser, charge = visit("vp"), _charge(GROVE)
+    before = _links()
+    refused = browser.get(PAGE)
+    assert refused.status_code == 403 and "Charges is not part of a VP&#39;s pages." in refused.text and "data-charge" not in refused.text
+    for action in ("confirm", "link", "reject", "dispute", "file", "unfile", "event", "undo", "table", "unlink"):
+        assert _post(browser, action, charge=charge, event=club[PIZZA_NIGHT], note="Not ours at all.").status_code == 403, action
+    assert _links() == before
+
+
 @pytest.fixture
 def club() -> dict[str, int]:
     """Membership's and Consulting's events around the end of October; the answer is each event's id by its title."""

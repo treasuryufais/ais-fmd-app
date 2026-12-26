@@ -218,7 +218,9 @@ def test_officers_and_up_open_the_plan(visit, history, person):
     assert "rough budget for Fall 2027" in text and "GBM #1" in text and "Suggestions · 7" in text
     for label in ("Rough budget", "Spent", "Planned", "Left"):
         assert f"{label}</dt>" in text
-    assert 'aria-current="page">Plan</a>' in answer.text
+    # A view of Events, or for a VP the first half of My Plan.
+    assert f'aria-current="page">{"Planner" if person == "vp" else "Plan"}</a>' in answer.text
+    assert ("<h1>My Plan</h1>" in answer.text) == (person == "vp")
 
 
 def test_a_member_does_not_open_it(visit):

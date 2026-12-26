@@ -1,7 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Plan{% endblock %}
+{% from "_apart.html" import apart %}
+{% block title %}{{ "My Plan" if scope.scoped else "Plan" }}{% endblock %}
 {% block heading %}
-<h1>Plan</h1>
+<h1>{{ "My Plan" if scope.scoped else "Plan" }}</h1>
 <p class="lede">{% if scope.scoped and plan_title %}Plan {{ plan_title }}'s events for the semester and see what the budget leaves.{% else %}Plan a committee's events for the semester and see what the budget leaves.{% endif %}</p>
 {% if scope.read_only %}<p class="viewonly"><span class="pill muted">View only</span></p>{% endif %}
 {% endblock %}
@@ -28,7 +29,7 @@
 {# One kind of event: its dates, how sure the page is, then Add, Edit and Skip. #}
 {% macro card(c) %}
 <article class="sg-card{% if c.over %} over{% endif %}">
-  <header><b>{{ c.kind }}{% if not c.single %} · {{ c.count }} this semester{% endif %}</b><span class="pill {{ 'ontrack' if c.fits else 'over' }}">{{ "fits" if c.fits else "over budget" }}</span></header>
+  <header><b>{{ c.kind }}{% if not c.single %} · {{ c.count }} this semester{% endif %}</b>{% if c.apart %}<span class="pill muted">not from the budget</span>{% else %}<span class="pill {{ 'ontrack' if c.fits else 'over' }}">{{ "fits" if c.fits else "over budget" }}</span>{% endif %}</header>
   <div class="sg-dates">{% for d in c.dates %}<span>{{ d }}</span>{% endfor %}</div>
   <p class="sg-line">{{ c.happens }}</p>
   <p class="sg-line">{{ c.cost }}</p>
@@ -120,7 +121,7 @@
     </div>
     <div class="planbar-tick" aria-hidden="true" style="left:{{ top.bar.tick }}%"></div>
   </div>
-  <p class="plansay">{{ top.say }}</p>
+  <p class="plansay">{{ top.say }}{% if top.extra %} {{ top.extra }}{% endif %}</p>
   <p class="caption small">A past event stays under Planned until the treasurer uploads the statements that hold its charges. Then those count under Spent. {{ top.kept }} {{ top.source }}</p>
   {% else %}
   <p class="plansay">{{ top.empty }}</p>
@@ -150,6 +151,8 @@
     <p class="caption small">{{ top.share_says }}. The rest is kept for charges nobody planned.</p>
   </details>
 </section>
+
+{% if v.apart %}{{ apart(v.apart) }}{% endif %}
 
 <nav class="segs planviews" aria-label="Show">{% for w in v.views %}<a href="{{ w.href }}" {% if w.on %}aria-current="page"{% endif %}>{{ w.label }}</a>{% endfor %}</nav>
 
@@ -229,12 +232,12 @@
             <td data-label="Event"><span><b>{{ r.title }}</b>{% if r.origin %} <span class="mute">· {{ r.origin }}</span>{% endif %}</span></td>
             <td data-label="Date"><span>{{ r.day }}{% if r.waiting %}<br><span class="mute">{{ r.waiting }}</span>{% endif %}</span></td>
             <td data-label="People" class="num">{{ r.people or "—" }}</td>
-            <td data-label="Cost" class="num">{% if r.cost %}<span>{{ r.cost }}{% if r.itemized %} <span class="mute">({{ r.itemized }})</span>{% endif %}</span>{% else %}<span><span class="pc-dot" aria-hidden="true"></span>No cost yet</span>{% endif %}</td>
+            <td data-label="Cost" class="num">{% if r.cost %}<span>{{ r.cost }}{% if r.itemized %} <span class="mute">({{ r.itemized }})</span>{% endif %}{% if r.apart %}<br><span class="mute">not from the budget</span>{% endif %}</span>{% else %}<span><span class="pc-dot" aria-hidden="true"></span>No cost yet</span>{% endif %}</td>
             <td data-label="" class="acts"><a class="btn small" href="{{ r.href }}" data-opens-panel aria-label="{{ 'Edit' if scope.can_edit else 'View' }} {{ r.title }}">{{ "Edit" if scope.can_edit else "View" }}</a></td>
           </tr>
           {% endfor %}
         </tbody>
-        <tfoot><tr class="sum"><th scope="row">Total</th><td></td><td class="num">{% if mine.people %}~{{ mine.people }} people{% endif %}</td><td class="num">{{ mine.total }}</td><td></td></tr></tfoot>
+        <tfoot>{% if mine.away %}<tr><th scope="row">From the budget</th><td></td><td></td><td class="num">{{ mine.own }}</td><td></td></tr><tr><th scope="row">Kept out of the budget</th><td></td><td></td><td class="num">{{ mine.away }}</td><td></td></tr>{% endif %}<tr class="sum"><th scope="row">Total</th><td></td><td class="num">{% if mine.people %}~{{ mine.people }} people{% endif %}</td><td class="num">{{ mine.total }}</td><td></td></tr></tfoot>
       </table>
     </div>
     {% endif %}

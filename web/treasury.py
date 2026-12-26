@@ -11,7 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 import pandas as pd
 
-from ais_fmd.config.categories import BUDGETED_COMMITTEE_IDS, committee_name
+from ais_fmd.config.categories import BUDGET_LINE_IDS, BUDGETED_COMMITTEE_IDS, OWN_LINE_NAMES, OWN_LINES, committee_name, line_label
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import dues, sponsorship
 from ais_fmd.domain.budgets import budget_vs_actual
@@ -73,22 +73,25 @@ def budgets(terms: pd.DataFrame, term: str, typed: dict[int, str] | None = None)
     kept = buffer(term)
     held = kept["held"]
     before = buffer(ids[ids.index(term) + 1])["held"] if previous else {}
-    shown_total = sum(_money(v) for k, v in current.items() if k in BUDGETED_COMMITTEE_IDS)
+    shown_total = sum(_money(v) for k, v in current.items() if k in BUDGET_LINE_IDS)
     held_total = sum(held.values())
     saved_total = shown_total + held_total
-    previous_total = sum(_money(v) for k, v in previous.items() if k in BUDGETED_COMMITTEE_IDS) + sum(before.values())
-    spent_total = sum(_money(spent.get(committee_name(c))) for c in BUDGETED_COMMITTEE_IDS)
+    previous_total = sum(_money(v) for k, v in previous.items() if k in BUDGET_LINE_IDS) + sum(before.values())
+    spent_total = sum(_money(spent.get(line_label(c))) for c in BUDGET_LINE_IDS)
     change = saved_total - previous_total
 
+    payers = {line.line_id: line.payer for line in OWN_LINES.values()}
     rows = []
-    for cid in BUDGETED_COMMITTEE_IDS:
+    for cid in BUDGET_LINE_IDS:
         last = previous.get(cid)
         note = f"VP sees ${_money(current.get(cid)):,.2f} · " if held.get(cid) else ""
-        note += f"Spent ${_money(spent.get(committee_name(cid))):,.0f}"
+        note += f"Spent ${_money(spent.get(line_label(cid))):,.0f}"
         if last is not None:
             note += f" · last term ${_money(last) + before.get(cid, 0.0):,.0f}"
+        if cid in payers:
+            note += f" · meant to be paid by {payers[cid]}"
         rows.append({
-            "id": cid, "name": committee_name(cid), "note": note,
+            "id": cid, "name": line_label(cid), "note": note,
             "value": typed[cid] if typed and cid in typed else f"{_money(current.get(cid)) + held.get(cid, 0.0):.2f}",
         })
     return {
@@ -171,11 +174,17 @@ def read_buffer(posted: dict[str, str]) -> tuple[Decimal, str, str]:
 
 
 def split(real: dict[int, float], percent: Decimal) -> tuple[dict[int, float], dict[int, float]]:
-    """Each real budget as what the VP sees and what is held back. The two always add up to the cent."""
+    """
+    Each real budget as what the VP sees and what is held back. The two always add up to the cent.
+    Nothing is held back from Passport: it is the ISOM department's money, not the club's.
+    """
     shown, held = {}, {}
     for cid, amount in real.items():
         whole = Decimal(str(amount)).quantize(CENT)
         back = (whole * percent / 100).quantize(CENT, rounding=ROUND_HALF_UP)
+        if cid in OWN_LINE_NAMES:
+            shown[cid] = float(whole)
+            continue
         shown[cid], held[cid] = float(whole - back), float(back)
     return shown, held
 
@@ -240,7 +249,7 @@ def read_budgets(posted: dict[str, str]) -> tuple[dict[int, float], dict[int, st
     amounts: dict[int, float] = {}
     typed: dict[int, str] = {}
     problems: dict[int, str] = {}
-    for cid in BUDGETED_COMMITTEE_IDS:
+    for cid in BUDGET_LINE_IDS:
         raw = posted.get(f"budget-{cid}")
         if raw is None:
             problems[cid] = "This amount was not sent. Reload the page and try again."

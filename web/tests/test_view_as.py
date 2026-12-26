@@ -80,7 +80,7 @@ def test_a_vps_view_is_a_vps_access_and_says_so_on_every_page(signed_in, person)
     browser = signed_in(person)
     vp = Identity(PEOPLE[person].email, Role.OFFICER, OWN_COMMITTEE)
     assert _borrow(browser, VP_VIEW).headers["location"] == nav.landing(vp) == "/committee"
-    for path in ("/committee", "/events", "/events/charges"):
+    for path in ("/committee", "/events", "/events/plan"):
         answer = browser.get(path)
         assert answer.status_code == 200 and STRIP.format(VP_VIEW) in html.unescape(answer.text)
         assert 'name="person" value="">Back to my view</button>' in answer.text
@@ -90,7 +90,7 @@ def test_a_vps_view_is_a_vps_access_and_says_so_on_every_page(signed_in, person)
     refused = browser.get("/treasury")
     assert refused.status_code == 403 and STRIP.format(VP_VIEW) in html.unescape(refused.text), "the way back is on the refusal too"
     assert browser.get(f"/committee?committee={OTHER_COMMITTEE}").status_code == 403
-    assert browser.get(f"/events/charges?committee={OTHER_COMMITTEE}").status_code == 403
+    assert browser.get(f"/events/plan?committee={OTHER_COMMITTEE}").status_code == 403
     assert browser.post("/transactions/import/balance", data={"balance": "100"}).status_code == 403
 
 

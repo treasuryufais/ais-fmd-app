@@ -44,10 +44,11 @@ from typing import Callable
 
 import pandas as pd
 
-from ..config.categories import BUDGETED_COMMITTEE_IDS, committee_name
+from ..config.categories import BUDGET_LINE_IDS, BUDGETED_COMMITTEE_IDS, committee_name, line_label
 from . import assistant_pages as pages
 from . import budgets as budget_domain
 from . import dues as dues_domain
+from .member_payments import net_charges, sentence
 from .money import format_currency
 from .terms import attach_semester, date_range_for_semester, ordered_semesters
 
@@ -176,7 +177,7 @@ def _scoped_rows(context: Context, args: dict) -> pd.DataFrame:
 
 
 def _committee_rows(frame: pd.DataFrame, committee: str) -> pd.DataFrame:
-    return frame[frame["budget_category"].map(committee_name) == committee]
+    return frame[frame["budget_category"].map(line_label) == committee]
 
 
 def _expenses(frame: pd.DataFrame) -> pd.DataFrame:
@@ -227,13 +228,21 @@ def _committee_page(context: Context) -> str:
 # Answer. Permission checks happen in `run_tool` before any tool is called.
 
 def tool_committee_spending(args: dict, context: Context) -> Answer:
-    rows = _expenses(_scoped_rows(context, args))
+    # Every row, not only the money out: what members paid comes off what it paid for,
+    # a semester at a time, so this agrees with the committee's page.
+    scoped = _scoped_rows(context, args)
+    if "Semester" not in scoped.columns:
+        scoped = attach_semester(scoped, context.terms)
+    rows = _expenses(net_charges(scoped))
     window = _window_label(args)
     committee = args.get("committee")
 
     if committee:
         total = float(_committee_rows(rows, committee)["amount"].abs().sum())
         text = f"**{committee}** spent **{format_currency(total)}**{window}."
+        paid = sentence(_committee_rows(scoped, committee)) if args.get("semester") else ""
+        if paid:
+            text += f" {paid}"
         semester = args.get("semester")
         if semester and not (args.get("start") or args.get("end")):
             summary = budget_domain.budget_vs_actual(context.transactions, context.budgets, context.terms, semester)
@@ -243,13 +252,13 @@ def tool_committee_spending(args: dict, context: Context) -> Answer:
                 text += f" Its budget is {format_currency(allocated)} ({total / allocated * 100:.1f}% used)."
         return Answer(text=text, chart_hint="committee_spending", source=_committee_page(context))
 
-    budgeted = rows[rows["budget_category"].isin(BUDGETED_COMMITTEE_IDS)]
+    budgeted = rows[rows["budget_category"].isin(BUDGET_LINE_IDS)]
     total = float(budgeted["amount"].abs().sum())
     text = f"Total committee spending{window} was **{format_currency(total)}**."
     if not context.scope.sees_every_committee:
         return Answer(text=text, source=_verify_page(context, "Dashboard"))
 
-    spending = budget_domain.spending_by_committee(budgeted)
+    spending = budget_domain.spending_by_committee(scoped)
     if not spending.empty:
         leader = spending.iloc[0]
         text += f" The largest was **{leader['Committee_Name']}** at {format_currency(leader['Spent'])}."
@@ -288,7 +297,7 @@ def tool_budget_status(args: dict, context: Context) -> Answer:
             f"**{committee}** {position} its {semester} budget: "
             f"{format_currency(spent)} spent of {format_currency(budget)} ({spent / budget * 100:.1f}% used)."
         )
-        return Answer(text=text, table=match, chart_hint="budget", source=_committee_page(context))
+        return Answer(text=text, table=match.drop(columns="Surplus", errors="ignore"), chart_hint="budget", source=_committee_page(context))
 
     total_budget = float(summary["Budget"].sum())
     total_spent = float(summary["Spent"].sum())
@@ -307,7 +316,7 @@ def tool_budget_status(args: dict, context: Context) -> Answer:
         text += f" {len(approaching)} approaching the limit: {', '.join(approaching['Committee_Name'])}."
     if not len(over) and not len(approaching):
         text += " Every committee is within budget."
-    return Answer(text=text, table=summary, chart_hint="budget", source=_verify_page(context, "Dashboard"))
+    return Answer(text=text, table=summary.drop(columns="Surplus", errors="ignore"), chart_hint="budget", source=_verify_page(context, "Dashboard"))
 
 
 def tool_committee_briefing(args: dict, context: Context) -> Answer:

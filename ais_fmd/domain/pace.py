@@ -16,8 +16,9 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from ..config.categories import BUDGETED_COMMITTEE_IDS, normalize_account
+from ..config.categories import BUDGET_LINE_IDS, BUDGETED_COMMITTEE_IDS, normalize_account
 from .budgets import INCOME, budget_vs_actual, burn_rate_projection, categorize_flow, is_transfer, spending_by_committee
+from .member_payments import net_spent, offsets
 from .sponsorship import sponsorship_transactions
 from .terms import (
     attach_semester,
@@ -121,17 +122,19 @@ def _totals(scoped: pd.DataFrame) -> dict[str, float]:
     if scoped is not None and not scoped.empty:
         scoped = _without_transfers(scoped)
     if scoped is None or scoped.empty:
-        return {"income": 0.0, "expenses": 0.0, "net": 0.0, "count": 0, "budgeted_spent": 0.0}
+        return {"income": 0.0, "expenses": 0.0, "net": 0.0, "count": 0, "budgeted_spent": 0.0, "member_paid": 0.0}
     amounts = _amounts(scoped)
     income = float(amounts[amounts > 0].sum())
     expenses = float(-amounts[amounts < 0].sum())
-    budgeted = scoped["budget_category"].isin(BUDGETED_COMMITTEE_IDS) & (amounts < 0)
+    budgeted = scoped[scoped["budget_category"].isin(BUDGETED_COMMITTEE_IDS).fillna(False).astype(bool)]
     return {
         "income": income,
         "expenses": expenses,
         "net": income - expenses,
         "count": int(len(scoped)),
-        "budgeted_spent": float(-amounts[budgeted].sum()),
+        "budgeted_spent": net_spent(budgeted),
+        # Already taken off `budgeted_spent`, and still inside `income`.
+        "member_paid": float(offsets(budgeted)["offset"].sum()),
     }
 
 
@@ -139,7 +142,7 @@ def budget_totals(df_budgets: pd.DataFrame | None, df_terms: pd.DataFrame) -> di
     """Total budgeted-committee allocation per semester."""
     if df_budgets is None or df_budgets.empty or df_terms.empty:
         return {}
-    rows = df_budgets[df_budgets["committeeid"].isin(BUDGETED_COMMITTEE_IDS)]
+    rows = df_budgets[df_budgets["committeeid"].isin(BUDGET_LINE_IDS)]
     per_term = rows.groupby("termid")["budget_amount"].sum()
     term_ids = df_terms.drop_duplicates(subset=["Semester"]).set_index("Semester")["TermID"]
     return {semester: float(per_term.get(term_id, 0.0)) for semester, term_id in term_ids.items()}
@@ -369,7 +372,10 @@ def cash_runway(
     if prior:
         at_day = same_day_history(df_transactions, df_terms, [prior], clock.day, df_budgets)[prior]
         whole = same_day_history(df_transactions, df_terms, [prior], None, df_budgets)[prior]
-        income_to_come = max(whole["income"] - at_day["income"], 0.0)
+        # Tickets and merch still to be sold pay for costs the budget no longer counts,
+        # so they are not extra money at the end.
+        member_paid = whole["member_paid"] - at_day["member_paid"]
+        income_to_come = max(whole["income"] - at_day["income"] - member_paid, 0.0)
         if expected is not None:
             income_to_come = max(income_to_come - _sponsorship_after(df_transactions, df_terms, prior, clock.day), 0.0)
         if whole["budget"]:
@@ -431,7 +437,8 @@ def flow_steps(
 
     amounts = _amounts(scoped)
     total_spent = float(-amounts[amounts < 0].sum())
-    spending = spending_by_committee(scoped, budgeted_only=True).head(top_spend)
+    # The whole bill: what members paid toward it is already among the income steps.
+    spending = spending_by_committee(scoped, budgeted_only=True, net=False).head(top_spend)
     for _, row in spending.iterrows():
         steps.append((str(row["Committee_Name"]), -float(row["Spent"]), "out"))
     other_spent = total_spent - float(spending["Spent"].sum()) if not spending.empty else total_spent
