@@ -649,7 +649,7 @@ progress.neutral::-moz-progress-bar { background: var(--ink); }
 .tile.tone-ok { background: var(--positive-tint); }      .tile.tone-ok .metric-value { color: var(--positive); }
 .tile.tone-warn { background: var(--warning-tint); }     .tile.tone-warn .metric-value { color: var(--warning); }
 .tile.tone-over { background: var(--attention-tint); }      .tile.tone-over .metric-value { color: var(--attention-ink); }
-.budgetcard { margin-top: 16px; }
+.budgetcard, .card.apart { margin-top: 16px; }
 .budgettop { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 48px; }
 .budgetleft { display: flex; flex-direction: column; gap: 4px; }
 .budgetleft .pill { margin-left: 8px; }

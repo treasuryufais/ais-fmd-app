@@ -29,6 +29,7 @@ import pandas as pd
 
 from ..config.categories import committee_name
 from . import vp_metrics
+from .member_payments import net_spent, without_own_lines
 from .money import safe_percent
 from .terms import date_range_for_semester, ordered_semesters
 
@@ -57,11 +58,12 @@ def _season(semester: str) -> str:
     return parts[0].title() if parts else ""
 
 
-def _spent_between(expenses: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp) -> float:
-    if expenses.empty:
+def _spent_between(rows: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp) -> float:
+    """Spent between two days, less what members had paid toward it by then."""
+    if rows.empty:
         return 0.0
-    dates = pd.to_datetime(expenses["transaction_date"], errors="coerce").dt.normalize()
-    return float(expenses.loc[dates.between(start.normalize(), end.normalize()), "amount"].abs().sum())
+    dates = pd.to_datetime(rows["transaction_date"], errors="coerce").dt.normalize()
+    return net_spent(without_own_lines(rows[dates.between(start.normalize(), end.normalize())]))
 
 
 def same_point_in_past_terms(
@@ -103,10 +105,9 @@ def same_point_in_past_terms(
         if df_transactions.empty
         else df_transactions[df_transactions["budget_category"].isin(line_ids)]
     )
-    expenses = mine[mine["amount"] < 0] if not mine.empty else mine
 
     current_start, _ = window
-    current_spent = _spent_between(expenses, current_start, as_of)
+    current_spent = _spent_between(mine, current_start, as_of)
     current_budget = float(history.loc[semester, "Budget"]) if semester in history.index else 0.0
     current_percent = safe_percent(current_spent, current_budget)
 
@@ -129,7 +130,7 @@ def same_point_in_past_terms(
             continue
 
         point = start + pd.Timedelta(days=round(elapsed / 100 * (end - start).days))
-        by_point = _spent_between(expenses, start, point)
+        by_point = _spent_between(mine, start, point)
         rows.append(
             {
                 "Semester": past,

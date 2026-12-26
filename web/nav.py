@@ -79,8 +79,10 @@ PAGES: tuple[Page, ...] = (
           Tab("Needs attention", "/transactions/review", "ReviewQueue.py", Role.TREASURER, built=True)),
     _page("events", "Events", "calendar_month", Role.MEMBER, "EventsHub.py",
           Tab("Calendar", "/events", "Events.py", built=True),
-          Tab("Plan", "/events/plan", "EventPlan.py", Role.OFFICER, built=True),
-          Tab("Charges", "/events/charges", "EventCharges.py", Role.OFFICER, built=True)),
+          # A VP has the planner under My Plan, so Events is the club calendar for them. Matching charges to
+          # events is the treasurer's weekly job, not a VP's (Mason, 2026-12-26).
+          Tab("Plan", "/events/plan", "EventPlan.py", Role.OFFICER, for_vp=False, built=True),
+          Tab("Charges", "/events/charges", "EventCharges.py", Role.OFFICER, for_vp=False, built=True)),
     _page("planner", "Planner", "insights", Role.TREASURER, "Planner.py",
           Tab("Planner", "/planner", "Planner.py", Role.TREASURER, built=True)),
     _page("assistant", "Assistant", "smart_toy", Role.MEMBER, "AssistantHub.py",
@@ -109,7 +111,9 @@ VP_ONLY: tuple[Page, ...] = (
     _page("my-transactions", "My Transactions", "table_rows", Role.OFFICER, "MyTransactions.py",
           Tab("My Transactions", "/committee/transactions", "MyTransactions.py", Role.OFFICER, built=True)),
     _page("my-plan", "My Plan", "event_note", Role.OFFICER, "MyPlan.py",
-          Tab("My Plan", "/committee/plan", "MyPlan.py", Role.OFFICER, built=True)),
+          # One plan, two ways to work on it: the planner's calendar, and the same events as a spreadsheet.
+          Tab("Planner", "/events/plan", "EventPlan.py", Role.OFFICER, built=True),
+          Tab("Spreadsheet", "/committee/plan", "MyPlan.py", Role.OFFICER, built=True)),
 )
 
 BY_KEY: dict[str, Page] = {page.key: page for page in PAGES + VP_ONLY}

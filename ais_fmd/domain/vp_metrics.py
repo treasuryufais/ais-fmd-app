@@ -1,8 +1,7 @@
 """
 The numbers on a VP's committee page.
 
-A VP's committee can own several budget lines (Membership owns Membership and
-Passport), so the page adds them together and shows how far through the term
+A VP's committee can own several budget lines, so the page adds them together and shows how far through the term
 they are. Everything here takes plain DataFrames and numbers and returns plain
 values -- no Streamlit import, so it can be tested without a browser.
 """
@@ -15,6 +14,7 @@ import pandas as pd
 
 from . import budgets as budget_domain
 from .categorize.merchants import merchant_key
+from .member_payments import running_spent, without_own_lines
 from .money import safe_percent
 from .terms import date_range_for_semester
 
@@ -39,6 +39,9 @@ def rollup(summary: pd.DataFrame, names: list[str]) -> dict:
         "spent": spent,
         "remaining": budget - spent,
         "percent": safe_percent(spent, budget),
+        # `budget` is what the treasurer set plus what formal or merch made past its cost.
+        "surplus": (extra := float(rows["Surplus"].sum()) if "Surplus" in rows.columns else 0.0),
+        "allotted": budget - extra,
     }
 
 
@@ -203,7 +206,7 @@ def cumulative_spend(
     Running total of money spent, one point per day from `start` to the last day
     the data reaches. Columns: date, spent.
 
-    Only expenses (negative amounts) count, matching "Spent" everywhere else, and
+    Expenses less what members paid toward them, matching "Spent" everywhere else, and
     only rows dated inside [start, end]. The line stops at `through` rather than
     running flat to the end of the term: a flat tail would read as "spent nothing
     since", when the truth is "we don't know yet".
@@ -222,11 +225,8 @@ def cumulative_spend(
         return pd.DataFrame({"date": days, "spent": 0.0})
 
     dates = pd.to_datetime(df_transactions["transaction_date"], errors="coerce").dt.normalize()
-    expenses = df_transactions[(df_transactions["amount"] < 0) & dates.between(first, last)]
-    daily = (
-        expenses["amount"].abs().groupby(dates[expenses.index]).sum().reindex(days, fill_value=0.0)
-    )
-    return pd.DataFrame({"date": days, "spent": daily.cumsum().to_numpy()})
+    inside = without_own_lines(df_transactions[dates.between(first, last)])
+    return pd.DataFrame({"date": days, "spent": running_spent(inside, dates, days).to_numpy()})
 
 
 def pace_sentence(position: dict, elapsed: float | None, semester: str) -> str | None:

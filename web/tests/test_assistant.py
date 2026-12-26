@@ -224,7 +224,7 @@ def test_those_who_see_everything_get_any_committees_figures(visit, person):
 def test_those_who_see_everything_get_every_committees_budget(visit, person):
     turn = _turn(_ask(visit(person), "Which committees are over budget?"))
     committees = _cells(turn, "Committee")
-    assert {"Consulting", "Membership", "Marketing"} <= set(committees) and len(committees) == 7
+    assert {"Consulting", "Membership", "Marketing"} <= set(committees) and len(committees) == 8, "seven committees and Passport"
     assert all(cell.startswith("$") or cell.startswith("-$") for cell in _cells(turn, "Budget") + _cells(turn, "Remaining"))
     assert all(cell.endswith("%") for cell in _cells(turn, "% spent"))
     assert 'class="chart"' in turn and turn.count('<script type="application/json"') == 2      # drawn light and dark

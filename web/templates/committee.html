@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_chart.html" import chart %}
 {% from "_tip.html" import tip %}
+{% from "_apart.html" import apart %}
 {% block title %}My Committee{% endblock %}
 {% block heading %}
 <h1>My Committee</h1>
@@ -26,12 +27,6 @@
 </form>
 
 <div id="committee-body" aria-live="polite">
-{% if b.nudge %}
-<div class="notice nudge">
-  <p><b>{{ b.nudge.lead }}</b> {{ b.nudge.rest }}</p>
-  {% if b.nudge.href %}<a class="btn small" href="{{ b.nudge.href }}"><span class="icon" aria-hidden="true">link</span> Review</a>{% endif %}
-</div>
-{% endif %}
 {# Between terms: the term on this page is over, so the two jobs for the next one lead. In order, so numbered. #}
 {% if b.ahead %}
 <section class="card aheadcard" aria-labelledby="ahead-title">
@@ -81,7 +76,9 @@
   </div>
 </section>
 
+{% if b.extra %}<p class="notice info">{{ b.extra }}</p>{% endif %}
 {% if b.over %}<p class="notice warn">{{ b.over }}</p>{% endif %}
+{% if b.apart %}{{ apart(b.apart) }}{% endif %}
 
 <hr class="rule">
 
@@ -95,7 +92,7 @@
     {% endif %}
   </section>
   <section class="card" aria-labelledby="pace-title">
-    <div class="cardhead"><h2 class="big" id="pace-title">Spending pace</h2>{% if b.pace %}{{ tip("Spending pace", "Solid: what you have spent. Dashed: an even spend across the term, so above it means ahead of pace.") }}{% endif %}</div>
+    <div class="cardhead"><h2 class="big" id="pace-title">Spending pace</h2>{% if b.pace %}{{ tip("Spending pace", "Solid: what you have spent. Dashed: an even spend across the term, so above it means ahead of pace." ~ (" The line drops on days members paid the club back." if b.paid else "")) }}{% endif %}</div>
     {% if not b.pace %}
     <div class="empty"><p><b>No term dates on record</b></p><p>{{ b.semester }} has no start and end dates set.</p></div>
     {% else %}

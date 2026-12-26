@@ -33,13 +33,14 @@ import hashlib
 import inspect
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+import apart
 import boot  # noqa: F401
 import identity as who
 import memo
@@ -130,6 +131,19 @@ def _prof(rec, name: str, default=None):
 
 def no_cost(rec) -> bool:
     return rec.estimated_cost <= 0 or bool(getattr(rec, "excluded_from_total", False))
+
+
+def _apart(rec, committee_id: int) -> bool:
+    """Whether a suggestion is for something the budget does not pay for (apart.py)."""
+    return apart.of({"kind": rec.kind, "title": rec.title}, committee_id) is not None
+
+
+def to_come(planned: pd.DataFrame, opens: date) -> pd.DataFrame:
+    """The planned events whose charges are not in the books yet, undated ones included."""
+    if planned.empty:
+        return planned
+    days = pd.to_datetime(planned["event_date"], errors="coerce")
+    return planned[days.isna() | (days >= pd.Timestamp(opens))]
 
 
 def stays_out(rec) -> bool:
@@ -385,7 +399,10 @@ class Book:
     window: tuple[date, date] | None = None
     budget: float = 0.0              # the committee's own budget for the semester (0: none set)
     spent: float = 0.0               # what is already booked to the committee in the semester
-    ahead: float = 0.0               # what the planned events not in the books yet should cost
+    ahead: float = 0.0               # what the planned events not in the books yet should cost, of the budget's own
+    allotted: float = 0.0            # the budget as the treasurer set it, before money left over from formal or merch
+    extra: str = ""                  # the sentence about that money
+    apart: dict | None = None        # formal, merch and Passport, which the budget does not pay for (apart.py)
     fallback: tuple[str, float] | None = None
     planning_budget: float = 0.0
     saved_share: float = DEFAULT_SHARE
@@ -526,22 +543,22 @@ def open_book(identity: Identity, asked: Asked, session: dict | None = None, tod
         book.club = all_events[inside].copy()
         book.club["day"] = days[book.club.index]
 
-    def position(name: str) -> tuple[float, float]:
-        """The committee's budget for a semester and what it has already spent of it."""
-        return memo.kept(("plan.position", committee_id, name), lambda: worked_out(name))
+    def position(name: str) -> tuple[float, float, float]:
+        """The committee's budget for a semester, what it has already spent of it, and what the treasurer set."""
+        return memo.kept(("plan.position", committee_id, name, today), lambda: worked_out(name))
 
-    def worked_out(name: str) -> tuple[float, float]:
+    def worked_out(name: str) -> tuple[float, float, float]:
         try:
             summary = budget_domain.budget_vs_actual(bundle.transactions, bundle.budgets, bundle.terms, name)
             found = vp_metrics.rollup(summary, line_names)
-            return float(found["budget"] or 0.0), float(found["spent"] or 0.0)
+            return float(found["budget"] or 0.0), float(found["spent"] or 0.0), float(found["allotted"] or 0.0)
         except Exception:  # noqa: BLE001 - a semester with no terms row has no budget
-            return 0.0, 0.0
+            return 0.0, 0.0, 0.0
 
     def budget_for(name: str) -> float:
-        return position(name)[0]
+        return position(name)[2]        # a rough budget is what was set, not what a past formal made
 
-    book.budget, book.spent = position(semester)
+    book.budget, book.spent, book.allotted = position(semester)
     if book.budget <= 0:
         book.fallback = rough.latest(bundle.terms, semester, budget_for)
 
@@ -550,7 +567,10 @@ def open_book(identity: Identity, asked: Asked, session: dict | None = None, tod
     book.planned_cost = float(sum(float(r.get("estimated_cost") or 0) for r in book.rows))
     # Events still to come, and past ones until the treasurer uploads the statements holding their charges.
     book.opens = statements.open_from(today)
-    book.ahead = float(event_ideas.projection(book.budget, book.spent, planned, today=book.opens)["ahead"])
+    ours, away = apart.split(planned, committee_id)
+    book.ahead = float(event_ideas.projection(book.budget, book.spent, ours, today=book.opens)["ahead"])
+    book.apart = apart.table(bundle, line_ids, committee_id, semester, to_come(away, book.opens))
+    book.extra = apart.extra(apart.charges(bundle, line_ids, semester)) if book.budget > book.allotted else ""
     settings = _load(repo.load_event_plan_settings, committee_id, semester) or {}
     book.saved_share = float(settings.get("budget_share", DEFAULT_SHARE))
     book.dismissed = {str(k) for k in settings.get("dismissed_keys") or []}
@@ -583,8 +603,12 @@ def open_book(identity: Identity, asked: Asked, session: dict | None = None, tod
             dismissed=frozenset(book.dismissed), club_events=book.club if not book.club.empty else None, **extra)
     book.edits = edits_for(session or {}, book.owner)
     recs = [_edited(r, book.edits.get(wk(r.key), {}), book.window) for r in recs]
+    # Suggestions for the formal, merch or Passport are not the budget's to fit.
+    away_recs = [r for r in recs if _apart(r, committee_id)]
+    recs = [r for r in recs if not _apart(r, committee_id)]
     book.fit = recommender.fit_to_budget(recs, book.planning_budget, book.saved_share, planned_cost=book.spent + book.ahead)
-    book.recs = sorted(book.fit.recommendations or recs, key=lambda r: (r.event_date, r.title))
+    away_recs = [replace(r, within_budget=True) for r in away_recs]
+    book.recs = sorted([*(book.fit.recommendations or recs), *away_recs], key=lambda r: (r.event_date, r.title))
     book.by_wk = {wk(r.key): r for r in book.recs}
     book.explainer = event_explain.available()
 
@@ -619,7 +643,7 @@ def _top(book: Book) -> dict:
             {"label": "Spent", "amount": whole(spent), "swatch": "spent",
              "tip": f"Charges already booked to {book.title} in {book.semester}."},
             {"label": "Planned", "amount": whole(ahead), "swatch": "ahead",
-             "tip": "What the planned events should cost. A past event stays here until the treasurer uploads the "
+             "tip": "What the planned events should cost, without formal, merch and Passport. A past event stays here until the treasurer uploads the "
                     "statements that hold its charges. Then those count under Spent instead."},
             {"label": "Left" if left >= 0 else "Over budget", "amount": whole(abs(left)), "swatch": "left", "big": True,
              "warn": left < 0, "tip": "Budget, less what is spent and what is planned."},
@@ -643,13 +667,13 @@ def _top(book: Book) -> dict:
     missing = sum(1 for r in book.rows if float(r.get("estimated_cost") or 0) <= 0)
     return {
         "heading": f"{whose[0].upper()}{whose[1:]} {word} for {book.semester}", "figures": figures, "bar": bar, "say": say,
-        "source": source if total > 0 else "",
+        "source": source if total > 0 else "", "extra": book.extra,
         "kept": f"Plans stop at {share:.0%} of the budget, so {1 - share:.0%} is kept for charges nobody planned.",
         "empty": "" if total > 0 else "Type a budget under Budget settings to see how much you can plan.",
         "notes": (f"{plural(missing, 'planned event')} {'has' if missing == 1 else 'have'} no cost yet, so Planned is low."
                   if missing else ""),
         "settings_open": total <= 0 and assumed,
-        "budget_set": (f"{book.title}'s budget for {book.semester} is {format_currency(book.budget)}, set by the treasurer."
+        "budget_set": (f"{book.title}'s budget for {book.semester} is {format_currency(book.allotted)}, set by the treasurer. {book.extra}".strip()
                        if book.budget > 0 else ""),
         "assumed": f"{total:.2f}" if assumed else "",
         "share": int(round(share * 100)),
@@ -862,10 +886,13 @@ def _plan_list(book: Book, asked: Asked) -> dict:
             "waiting": statements.WAITING if pd.notna(day) and statements.waiting(day.date(), book.today, book.opens) else "",
             "people": f"~{int(row['expected_attendance'])} people" if row.get("expected_attendance") else "",
             "cost": format_currency(cost) if cost > 0 else "",
+            "apart": apart.of(row, book.committee_id) is not None,
             "href": asked.href(open=f"p:{int(row['planned_event_id'])}", step="", addall=False),
         })
     missing = sum(1 for r in book.rows if float(r.get("estimated_cost") or 0) <= 0)
+    away = sum(float(r.get("estimated_cost") or 0) for r in book.rows if apart.of(r, book.committee_id))
     return {
+        "own": format_currency(book.planned_cost - away), "away": format_currency(away) if away else "",
         "count": plural(len(book.rows), "event"), "total": format_currency(book.planned_cost), "rows": rows,
         "missing": f"{plural(missing, 'event')} {'has' if missing == 1 else 'have'} no cost yet, so this total is low." if missing else "",
         "new": asked.href(open="new", step="", addall=False) if book.scope.can_edit else "",
@@ -901,7 +928,7 @@ def _card(kind: str, group: list, tier: str, over: bool, book: Book, asked: Aske
     check = next((str(_prof(r, "check_reason")) for r in group if _prof(r, "check_reason")), "")
     single = len(group) == 1
     return {
-        "kind": kind, "count": len(group), "single": single, "fits": all(r.within_budget for r in group),
+        "kind": kind, "count": len(group), "single": single, "apart": _apart(lead, book.committee_id), "fits": all(r.within_budget for r in group),
         "dates": ["Date TBA" if getattr(r, "date_tba", False) else f"{r.event_date:%b} {r.event_date.day}" for r in group],
         "happens": f"Happens: {happens(lead)} · {_when(lead)}", "cost": _cost_line(lead), "check": check,
         "about": ("" if not costed else f"About {format_currency(total)}" + (" in all" if not single else "")
@@ -924,9 +951,11 @@ def _by_kind(rows: list) -> list[tuple[str, list]]:
 def addable(book: Book) -> tuple[list, str]:
     """What "Add all that fit" adds, and one honest sentence about what it leaves out."""
     fitting = [r for r in book.recs if r.within_budget]
-    take, without_cost, to_check, rare = [], 0, 0, 0
+    take, without_cost, to_check, rare, away = [], 0, 0, 0, 0
     for r in fitting:
-        if no_cost(r):
+        if _apart(r, book.committee_id):
+            away += 1
+        elif no_cost(r):
             without_cost += 1
         elif _prof(r, "check_reason"):
             to_check += 1
@@ -935,7 +964,7 @@ def addable(book: Book) -> tuple[list, str]:
         else:
             take.append(r)
     left = ([f"{without_cost} with no cost"] if without_cost else []) + ([f"{to_check} to check"] if to_check else []) \
-        + ([f"{rare} tried once or twice"] if rare else [])
+        + ([f"{rare} tried once or twice"] if rare else []) + ([f"{away} the budget doesn't pay for"] if away else [])
     return take, ("Leaves out " + " and ".join([", ".join(left[:-1]), left[-1]] if len(left) > 1 else left) + "." if left else "")
 
 
@@ -1164,7 +1193,7 @@ def view(book: Book, typed: dict | None = None) -> dict:
     month, asked = _calendar(book, book.asked)
     book.asked = asked
     return {
-        "asked": asked, "top": _top(book), "cal": month, "plan": _plan_list(book, asked), "side": _suggestions(book, asked),
+        "asked": asked, "top": _top(book), "apart": book.apart, "cal": month, "plan": _plan_list(book, asked), "side": _suggestions(book, asked),
         "editor": editor(book, asked, typed), "semesters": book.semesters, "committees": [] if book.scope.scoped else
         [{"id": cid, "name": name} for cid, name in committees().items()],
         "here": asked.href(), "closed": asked.closed(),

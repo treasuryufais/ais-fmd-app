@@ -36,7 +36,7 @@ import identity as who
 import render
 import treasury
 from ais_fmd.auth import Identity
-from ais_fmd.config.categories import BUDGETED_COMMITTEE_IDS
+from ais_fmd.config.categories import BUDGET_LINE_IDS
 from ais_fmd.data import repositories as repo
 from ais_fmd.ui import charts
 
@@ -72,7 +72,7 @@ def budgets(request: Request, identity: Identity = Depends(_gate)):
 
 async def _fields(request: Request) -> dict[str, str]:
     try:
-        form = await request.form(max_fields=len(BUDGETED_COMMITTEE_IDS) + 4)
+        form = await request.form(max_fields=len(BUDGET_LINE_IDS) + 4)
     except FormRefused:
         raise who.Refused("That is not a form from this page.", "Nothing was saved.", status=400) from None
     return {name: value.strip() for name, value in form.multi_items() if isinstance(value, str)}

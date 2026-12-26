@@ -85,17 +85,16 @@ def test_closing_the_fall_changes_nothing_a_vp_opens_on(spring):
 
 def test_my_committee_opens_clean_on_the_spring(visit, spring, monkeypatch):
     from routes import committee
-    monkeypatch.setattr(committee, "nudge", lambda *_: {"lead": "2 charges need you.", "rest": "", "href": "/events/charges"})
     monkeypatch.setattr(committee, "_updates", lambda *_: {"rows": [], "more": "", "count": 3})
     page = visit("vp").get("/committee").text
     assert _chosen(page) == SPRING
     assert "Start here: Spring 2027" in page and "Spring 2027 starts Jan 1. Nothing is spent yet." in page
     assert 'href="/events/plan?semester=Spring+2027"' in page
     assert "Rough budget" in page and re.search(r"<dt>Spent</dt><dd>\$0</dd>", page)
-    assert "charges need you" not in page and "Updates on flagged charges" not in page
+    assert "Updates on flagged charges" not in page
     # The fall is one pick away, with everything that was left on it.
     fall = visit("vp").get("/committee", params={"semester": FALL}).text
-    assert _chosen(fall) == FALL and "Next: Spring 2027" in fall and "2 charges need you." in fall and "Updates on flagged charges (3)" in fall
+    assert _chosen(fall) == FALL and "Next: Spring 2027" in fall and "Updates on flagged charges (3)" in fall
     report = visit("vp").get("/committee/report")
     assert "Spring_2027" in report.headers["content-disposition"] or "spring" in report.headers["content-disposition"].lower()
 

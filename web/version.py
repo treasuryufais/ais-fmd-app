@@ -32,6 +32,12 @@ class Update:
 
 
 UPDATES = (
+    Update(102, date(2026, 12, 26), "What pays for itself", (
+        "Formal and merch: only what tickets or sales don't cover counts against the budget. Money left over is added to it "
+        "for other events, and the page says so.",
+        "Passport has its own budget, apart from Membership's.",
+        "My Plan is the one place a VP plans, as a planner or a spreadsheet. Matching charges to events is the treasurer's job.",
+    )),
     Update(101, date(2026, 12, 24), "A fresh start each semester", (
         "Once a semester ends, a VP's pages open on the next one: no charges yet, and the events to plan first. "
         "Earlier semesters are still in the Semester box.",

@@ -61,7 +61,7 @@ from ais_fmd.domain import event_explain, event_ideas, game_schedule, plan_costs
 
 router = APIRouter()
 ROUTE = eventplan.ROUTE
-_gate = who.tab("events", ROUTE)
+_gate = who.planner(ROUTE)
 
 MOST_FIELDS = 400       # "Add all that fit" names every suggestion it was shown; the games form, every row
 MOST_GAMES = 40
