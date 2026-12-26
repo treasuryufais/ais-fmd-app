@@ -1,0 +1,15 @@
+{# Costs the budget does not pay for: formal, merch and Passport (web/apart.py). #}
+{% macro apart(t) %}
+<section class="card apart" aria-labelledby="apart-title">
+  <h2 id="apart-title">Kept out of the budget</h2>
+  <p class="caption small">{{ t.why }}</p>
+  <div class="grid plain"><table>
+    <thead><tr><th scope="col">For</th>{% if t.planned %}<th scope="col" class="num">Planned</th>{% endif %}<th scope="col" class="num">Cost so far</th><th scope="col" class="num">Paid back</th><th scope="col">Where it stands</th></tr></thead>
+    <tbody>
+      {% for r in t.rows %}
+      <tr><th scope="row" data-label="For">{{ r.name }}</th>{% if t.planned %}<td class="num" data-label="Planned">{{ r.planned or "$0.00" }}</td>{% endif %}<td class="num" data-label="Cost so far">{{ r.cost or "$0.00" }}</td><td class="num" data-label="Paid back">{{ r.paid or "$0.00" }}</td><td data-label="Where it stands">{{ r.say }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endmacro %}

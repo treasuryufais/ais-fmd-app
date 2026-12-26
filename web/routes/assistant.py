@@ -72,7 +72,7 @@ PLACES = {
     "Import": ("transactions", "/transactions/import"), "Events": ("events", "/events"), "Planner": ("planner", "/planner"),
     "Assistant": ("assistant", "/assistant"), "Help": ("assistant", "/assistant/help"),
     "My Committee": ("committee", "/committee"), "My Transactions": ("my-transactions", "/committee/transactions"),
-    "My Plan": ("my-plan", "/committee/plan"), "Reconciliation": ("reconciliation", "/reconciliation"),
+    "My Plan": ("my-plan", "/events/plan"), "Reconciliation": ("reconciliation", "/reconciliation"),
     "Alerts & Reports": ("alerts", "/alerts"), "Data Quality": ("alerts", "/alerts/data-quality"),
     "Treasury": ("treasury", "/treasury"), "Audit Log": ("settings", "/settings/audit"),
 }

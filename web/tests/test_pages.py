@@ -325,24 +325,24 @@ def test_my_plan_keeps_what_it_worked_out_but_never_a_refused_save(visit, monkey
     monkeypatch.setattr(memo, "KEEP_SECONDS", 120.0)
     built = []
     real = my_plan._body
-    monkeypatch.setattr(my_plan, "_body", lambda who_, s, view, show, month, typed:
-                        built.append((s.committee_id, view, show, month)) or real(who_, s, view, show, month, typed))
+    monkeypatch.setattr(my_plan, "_body", lambda who_, s, view, typed:
+                        built.append((s.committee_id, view)) or real(who_, s, view, typed))
     vp = visit("vp")
-    first = vp.get("/committee/plan?view=this&show=sheet").text
-    assert vp.get("/committee/plan?view=this&show=sheet").text == first and built == [(OWN_COMMITTEE, "this", "sheet", None)]
-    # The other semester, the calendar and another of its months are other pages.
-    for address in ("view=next", "view=next", "view=next&month=2027-02"):
+    first = vp.get("/committee/plan?view=this").text
+    assert vp.get("/committee/plan?view=this").text == first and built == [(OWN_COMMITTEE, "this")]
+    # The other semester is another page.
+    for address in ("view=next", "view=next"):
         vp.get(f"/committee/plan?{address}")
-    assert built[1:] == [(OWN_COMMITTEE, "next", "calendar", None), (OWN_COMMITTEE, "next", "calendar", (2027, 2))]
+    assert built[1:] == [(OWN_COMMITTEE, "next")]
     # A save that is refused comes back with what was typed. That is worked out for that answer alone,
     # and the next plain visit is given the kept page, not the refused one.
     refused = vp.post("/committee/plan/sheet", data={"view": "this", "seen": "stale", "title-0": "Bowling"})
-    assert refused.status_code == 409 and len(built) == 4 and "Not saved" in refused.text and 'value="Bowling"' in refused.text
-    after = vp.get("/committee/plan?view=this&show=sheet").text
-    assert after == first and "Not saved" not in after and len(built) == 4
+    assert refused.status_code == 409 and len(built) == 3 and "Not saved" in refused.text and 'value="Bowling"' in refused.text
+    after = vp.get("/committee/plan?view=this").text
+    assert after == first and "Not saved" not in after and len(built) == 3
     data.forget()                                             # a save
-    vp.get("/committee/plan?view=this&show=sheet")
-    assert len(built) == 5
+    vp.get("/committee/plan?view=this")
+    assert len(built) == 4
 
 def test_a_table_this_database_lacks_is_asked_for_once_not_on_every_visit(visit, monkeypatch):
     """FMD Staging had no buffer table: every visit to Treasury asked for it twice and was refused twice."""

@@ -279,6 +279,17 @@ def tab(key: str, route: str):
     return gate
 
 
+def planner(route: str):
+    """The event planner's gate: it is a view of My Plan for a VP, and of Events for everyone else."""
+    gates = {key: (page(key), tab(key, route)) for key in ("my-plan", "events")}
+
+    async def gate(request: Request, identity: Identity = Depends(current)) -> Identity:
+        may_open, may_view = gates["my-plan" if identity.committee_scoped else "events"]
+        return await may_view(request, await may_open(request, identity))
+
+    return gate
+
+
 async def writer(identity: Identity = Depends(current)) -> Identity:
     """For routes that change data: the Treasurer or Admin, never the read-only President."""
     if identity.can_write:

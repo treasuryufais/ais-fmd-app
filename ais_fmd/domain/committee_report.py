@@ -23,7 +23,7 @@ import pandas as pd
 from ..config import vp_committees
 from ..config.categories import committee_name
 from . import budgets as budget_domain
-from . import vp_metrics
+from . import member_payments, vp_metrics
 from .money import format_currency
 from .terms import attach_semester
 
@@ -156,6 +156,8 @@ def build_for_committee(
         else ""
     )
     pace_html = f"<p>{_esc(pace)}</p>" if pace else ""
+    paid = " ".join(s for s in (member_payments.sentence(scoped), member_payments.own_line_sentence(scoped)) if s)
+    paid_html = f"<p>{_esc(paid)} The lists below show every charge and payment in full.</p>" if paid else ""
     covers = ", ".join(names)
 
     return f"""<!doctype html>
@@ -205,6 +207,7 @@ def build_for_committee(
 
 <div class="metrics">{metrics}</div>
 {pace_html}
+{paid_html}
 
 <h2>By budget line</h2>
 {_table(["Budget line", "Budget", "Spent", "Remaining", "% spent", "Status"], line_rows,

@@ -18,7 +18,7 @@ import pandas as pd
 from ..config.categories import BUDGETED_COMMITTEE_IDS, committee_name
 from . import budgets as budget_domain
 from . import dues as dues_domain
-from .terms import ordered_semesters, previous_semester
+from .terms import attach_semester, ordered_semesters, previous_semester
 
 
 @dataclass
@@ -54,7 +54,11 @@ def build_baseline(
     totals = budget_domain.semester_totals(df_transactions, df_terms, semester)
     dues = dues_domain.summarize(df_transactions, df_terms, semester)
 
-    summary = budget_domain.budget_vs_actual(df_transactions, df_budgets, df_terms, semester)
+    # The whole bill, not less what members paid toward it: their payments are in
+    # `income` here, and taking them off again would count them twice.
+    tagged = attach_semester(df_transactions, df_terms)
+    summary = budget_domain.spending_by_committee(tagged[tagged["Semester"] == semester], net=False) \
+        if not tagged.empty else tagged
     spend: dict[int, float] = {}
     if not summary.empty:
         by_name = dict(zip(summary["Committee_Name"], summary["Spent"]))

@@ -49,8 +49,24 @@ def test_every_vp_page_has_a_route():
 
 
 def test_routes_are_unique():
-    routes = [tab.route for page in nav.PAGES + nav.VP_ONLY for tab in page.tabs]
-    assert len(routes) == len(set(routes))
+    # Everyone's pages, then a VP's: the planner is the one address in both, under Events or under My Plan,
+    # and nobody is offered it twice.
+    for person in PEOPLE.values():
+        routes = [tab.route for pages in nav.visible(person).values() for page in pages for tab in nav.tabs_for(person, page)]
+        assert len(routes) == len(set(routes))
+    everyone = [tab.route for page in nav.PAGES for tab in page.tabs]
+    vps = [tab.route for page in nav.VP_ONLY for tab in page.tabs]
+    assert len(everyone) == len(set(everyone)) and set(everyone) & set(vps) == {"/events/plan"}
+
+
+def test_a_vp_plans_in_one_place_and_matches_no_charges():
+    """Mason, 2026-12-26: a VP plans events and stays under budget; matching charges to events is the treasurer's."""
+    vp = PEOPLE["vp"]
+    assert [t.label for t in nav.tabs_for(vp, nav.BY_KEY["events"])] == ["Calendar"]
+    assert [(t.label, t.route) for t in nav.tabs_for(vp, nav.BY_KEY["my-plan"])] == [
+        ("Planner", "/events/plan"), ("Spreadsheet", "/committee/plan")]
+    for person in ("treasurer", "president"):
+        assert [t.label for t in nav.tabs_for(PEOPLE[person], nav.BY_KEY["events"])] == ["Calendar", "Plan", "Charges"]
 
 
 def _titles(person: str, section: str = "") -> list[str]:

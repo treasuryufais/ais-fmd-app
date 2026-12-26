@@ -9,7 +9,8 @@ the screens the same picture 017 would, without writing anything:
 
 - a transaction on a retired line reads as its committee, and the line's name
   fills a blank purpose ("Meeting Food");
-- budgets on retired lines are added to their committee's budget for the term.
+- budgets on retired lines are added to their committee's budget for the term,
+  except a line with a budget of its own (Passport, config/categories OWN_LINES).
 
 Stored rows are never changed here. After 017 runs there are no retired IDs
 left and both functions return their input unchanged.
@@ -19,14 +20,20 @@ from __future__ import annotations
 
 import pandas as pd
 
-from ..config.categories import RETIRED_LINES, current_committee_id, retired_purpose
+from ..config.categories import OWN_LINE_NAMES, RETIRED_LINES, current_committee_id, retired_purpose
 
 RETIRED_IDS: frozenset[int] = frozenset(RETIRED_LINES)
+# Retired as a place to book charges, but its budget still stands by itself.
+FOLDED_BUDGET_IDS: frozenset[int] = RETIRED_IDS - frozenset(OWN_LINE_NAMES)
 
 
 def _retired_mask(series: pd.Series) -> pd.Series:
     numeric = pd.to_numeric(series, errors="coerce")
     return numeric.isin(RETIRED_IDS)
+
+
+def _folded_budget_mask(series: pd.Series) -> pd.Series:
+    return pd.to_numeric(series, errors="coerce").isin(FOLDED_BUDGET_IDS)
 
 
 def fold_transactions(frame: pd.DataFrame) -> pd.DataFrame:
@@ -57,12 +64,12 @@ def fold_budgets(frame: pd.DataFrame) -> pd.DataFrame:
     """
     if frame is None or frame.empty or not {"termid", "committeeid", "budget_amount"} <= set(frame.columns):
         return frame
-    retired = _retired_mask(frame["committeeid"])
+    retired = _folded_budget_mask(frame["committeeid"])
     if not retired.any():
         return frame
 
     out = frame.copy()
-    out["committeeid"] = out["committeeid"].map(current_committee_id)
+    out["committeeid"] = out["committeeid"].where(~retired, out["committeeid"].map(current_committee_id))
     out["budget_amount"] = pd.to_numeric(out["budget_amount"], errors="coerce")
     # Keep the committee's own row first, so its other columns (its row ID)
     # survive the merge rather than a retired line's.
@@ -88,7 +95,7 @@ def retired_budgets_to_clear(
     """
     if stored is None or stored.empty or not {"termid", "committeeid", "budget_amount"} <= set(stored.columns):
         return {}
-    rows = stored[(stored["termid"] == term_id) & _retired_mask(stored["committeeid"])]
+    rows = stored[(stored["termid"] == term_id) & _folded_budget_mask(stored["committeeid"])]
     clear: dict[int, float] = {}
     for _, row in rows.iterrows():
         line = int(row["committeeid"])

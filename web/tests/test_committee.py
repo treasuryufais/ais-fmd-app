@@ -213,31 +213,15 @@ def test_small_kinds_of_spending_fold_into_one_bar_and_a_table_lists_them_all(vi
         assert "kinds of spending</summary>" in fold and fold.count("<tr>") >= 4, "a heading row and three kinds or more"
 
 
-# --- Charges waiting on a VP -------------------------------------------------------------
+# --- Matching charges is not a VP's job -----------------------------------------------------
 
 
-def test_charges_waiting_counts_only_this_committees_unconfirmed_matches(monkeypatch):
-    transactions = pd.DataFrame({
-        "transactionid": [1, 2, 3, 4],
-        "budget_category": [OWN_COMMITTEE, OWN_COMMITTEE, OTHER_COMMITTEE, OWN_COMMITTEE],
-        "amount": [-40.0, -10.0, -99.0, -5.0],
-    })
-    links = pd.DataFrame({"transaction_id": [1, 2, 3, 4], "status": ["inferred", "confirmed", "inferred", "inferred"]})
-    monkeypatch.setattr(committee.repo, "load_event_links", lambda: links)
-    assert committee._waiting(OWN_COMMITTEE, transactions) == (2, 45.0)
-    assert committee._waiting(None, transactions) == (0, 0.0)
-    monkeypatch.setattr(committee.repo, "load_event_links", lambda: (_ for _ in ()).throw(RuntimeError("no such table")))
-    assert committee._waiting(OWN_COMMITTEE, transactions) == (0, 0.0)
-
-
-def test_a_vp_is_nudged_about_charges_waiting_and_nobody_else_is(visit, monkeypatch):
-    monkeypatch.setattr(committee, "_waiting", lambda committee_id, transactions: (2, 45.0))
-    page = visit("vp").get("/committee").text
-    assert "<b>2 charges need you.</b>" in page and "($45.00)" in page
-    assert 'href="/events/charges"' in page.split("charges need you")[1][:400]
-    assert "charges need you" not in visit("treasurer").get("/committee", params={"committee": OWN_COMMITTEE}).text
-    monkeypatch.setattr(committee, "_waiting", lambda committee_id, transactions: (1, 9.5))
-    assert "<b>1 charge needs you.</b>" in visit("vp").get("/committee").text
+@pytest.mark.parametrize("address", ["/committee", "/committee/plan", "/events/plan", "/events", "/committee/transactions"])
+def test_no_vp_page_asks_them_to_match_charges(visit, address):
+    """Mason, 2026-12-26: he uploads and matches charges each week. A VP plans events and watches the budget."""
+    page = visit("vp").get(address)
+    assert page.status_code == 200
+    assert "charges need you" not in page.text and "charge needs you" not in page.text and "/events/charges" not in page.text
 
 
 # --- Flag updates ------------------------------------------------------
@@ -351,3 +335,28 @@ def test_the_next_semester_card_leaves_out_what_this_site_cannot_store(visit, mo
     monkeypatch.setattr(committee, "term_over", lambda terms, semester: True)
     monkeypatch.setattr(committee.repo, "load_planned_events", missing)
     assert not _ahead(visit("vp").get("/committee").text)
+
+
+def test_costs_the_budget_does_not_pay_for_are_listed_apart(visit):
+    """Mason, 2026-12-26: formal, merch and Passport stand apart, and money left over joins the budget."""
+    import apart
+    import data
+    from ais_fmd.data import repositories as repo
+    from ais_fmd.domain import budgets
+    from ais_fmd.domain.terms import ordered_semesters
+
+    data.backend()
+    bundle = repo.load_bundle()
+    told = extra = 0
+    for semester in ordered_semesters(bundle.terms):
+        table = apart.table(bundle, (5,), 5, semester)
+        page = visit("treasurer").get("/committee", params={"committee": 5, "semester": semester}).text
+        assert ("Kept out of the budget" in page) == (table is not None)
+        for row in table["rows"] if table else []:
+            told += 1
+            assert row["say"].replace("'", "&#39;") in page
+        row = budgets.budget_vs_actual(bundle.transactions, bundle.budgets, bundle.terms, semester).set_index("Committee_Name").loc["Membership"]
+        assert f"${row['Spent']:,.0f}" in page and f"${row['Budget']:,.0f}" in page
+        assert ("can be used for other events" in page) == bool(row["Surplus"])
+        extra += bool(row["Surplus"])
+    assert told, "the sample ledger has no formal or Passport to show"

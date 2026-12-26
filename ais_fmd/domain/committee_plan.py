@@ -22,6 +22,7 @@ import re
 import pandas as pd
 
 from ..config.categories import PURPOSES
+from .member_payments import net_charges, without_own_lines
 
 MAX_NOTE_LENGTH = 200
 MAX_AMOUNT = 100_000.0
@@ -188,13 +189,15 @@ def merge_lines(existing: list[dict], incoming: list[dict]) -> list[dict]:
 def spending_by_purpose(charges: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
     """
     Purpose | Amount: money out between `start` and `end` (inclusive), by purpose,
-    largest first. Charges with no purpose (or one the app no longer uses) are
+    less what members paid toward it, largest first. Charges with no purpose (or one the app no longer uses) are
     counted under `FALLBACK_PURPOSE`, so every dollar lands in some category.
     """
     columns = ["Purpose", "Amount"]
     if charges is None or charges.empty:
         return pd.DataFrame(columns=columns)
     dates = pd.to_datetime(charges["transaction_date"], errors="coerce")
+    charges = net_charges(without_own_lines(charges[(dates >= start.normalize()) & (dates <= end.normalize())]))
+    dates = dates[charges.index]
     amounts = pd.to_numeric(charges["amount"], errors="coerce").fillna(0)
     inside = (dates >= start.normalize()) & (dates <= end.normalize()) & (amounts < 0)
     if not inside.any():
