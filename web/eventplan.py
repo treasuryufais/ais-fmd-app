@@ -491,6 +491,31 @@ def keep_undo(session: dict, owner: str, kind: str, label: str, **more) -> bool:
     return True
 
 
+def reread() -> None:
+    """
+    Read the plan from the database the next time it is asked for. Two VPs may share a plan, and the
+    host may answer each from its own copy of the site, whose memory of the plan can be a minute old.
+    """
+    for kept in (repo._planned_events, repo._event_plan_settings):  # noqa: SLF001 - only the plan, not every table
+        kept.clear()
+
+
+def stamp(row: dict | None) -> str:
+    """A fingerprint of a planned event as it was drawn, so a save over somebody else's change is noticed."""
+    if row is None:
+        return ""
+    said = {k: row.get(k) for k in ROW_FIELDS} | {"event_date": text(row.get("event_date"))[:10]}
+    # A whole number reads as 20 or 20.0 by what the other rows hold.
+    said |= {k: float(said[k] or 0) for k in ("estimated_cost", "expected_attendance", "fixed_cost", "per_head_cost")}
+    return hashlib.sha256(json.dumps(said, default=str, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def by_other(row: dict, email: str) -> str:
+    """Who last changed this event, when that is not the person asking."""
+    by = text(row.get("updated_by"))
+    return "" if by and by == email else (by or "Someone else")
+
+
 def open_book(identity: Identity, asked: Asked, session: dict | None = None, today: date | None = None) -> Book:
     today = today or date.today()
     scope = scope_of(identity)
@@ -517,6 +542,7 @@ def open_book(identity: Identity, asked: Asked, session: dict | None = None, tod
     if book.window is None:
         book.state = "no-window"
         return book
+    reread()
     planned = _load(repo.load_planned_events, (committee_id,), semester)
     if planned is None:
         book.state = "cannot-save"
@@ -1111,7 +1137,7 @@ def editor(book: Book, asked: Asked, typed: dict | None = None) -> dict | None:
               "game": "Add an event", "club": "Event" if locked else "Add costs to this event"}
     ref = f"p:{int(row['planned_event_id'])}" if row is not None else asked.open
     out = {"mode": mode, "ref": ref, "heading": titles[mode], "locked": locked, "missing": False, "suggestion": "", "club": "",
-           "low": book.window[0].isoformat(), "high": book.window[1].isoformat(), "asking": False, "no_date": False,
+           "low": book.window[0].isoformat(), "high": book.window[1].isoformat(), "asking": False, "no_date": False, "seen": stamp(row),
            "label": "Save changes" if mode == "planned" else "Add to plan"}
     if ((mode == "planned" and row is None) or (mode == "suggested" and rec is None) or (mode == "club" and club is None)
             or (mode == "game" and game is None) or (mode in ("new", "game") and locked)):

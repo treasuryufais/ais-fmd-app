@@ -32,6 +32,10 @@ class Update:
 
 
 UPDATES = (
+    Update(104, date(2026, 12, 26), "Two people, one plan", (
+        "My Plan: two VPs can work on the plan at the same time. Changes to different events are all kept.",
+        "If someone changed the same thing after you opened it, the page tells you who and what before it saves over it.",
+    )),
     Update(102, date(2026, 12, 26), "What pays for itself", (
         "Formal and merch: only what tickets or sales don't cover counts against the budget. Money left over is added to it "
         "for other events, and the page says so.",

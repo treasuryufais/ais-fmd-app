@@ -27,6 +27,7 @@ refuses any other whatever the route passed it.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from dataclasses import dataclass, replace
 from datetime import date
@@ -68,10 +69,9 @@ BLANK_ROWS = 4          # empty rows under the plan, for typing new events in
 MOST_EXTRAS = 12        # past this many, "room for about N more" is left unsaid
 MOST_ROWS = 80          # rows one save may carry; a semester's plan has twenty or so
 NO_PLANS = "Event plans can't be saved on this site yet. The treasurer has to switch the feature on first."
-CHANGED = ("This plan was changed somewhere else after you opened it. What you typed is still below. "
-           "Check it, then save again.")
-CELLS = ("id", "title", "day", "people", "cost", "note", "remove")
-_FIELD = re.compile(r"^(id|title|day|people|cost|note|remove)-(\d{1,3})$")
+CELLS = ("id", "was", "title", "day", "people", "cost", "note", "remove")
+_FIELD = re.compile(r"^(id|was|title|day|people|cost|note|remove)-(\d{1,3})$")
+SAID = {"title": "name", "day": "date", "people": "people", "cost": "cost", "note": "note"}     # a cell, in words
 
 
 @dataclass(frozen=True)
@@ -284,21 +284,74 @@ def _rows(planned: pd.DataFrame) -> list[dict]:
             "note": str(row.get("note") or ""), "kind": row.get("kind"),
             # A cost made of items is the sum of its items: it is changed in the planner, where they are.
             "items": eventplan.plural(len(items), "item") if items else "", "remove": False,
+            "by": str(row.get("updated_by") or ""),
         })
     return sorted(rows, key=lambda r: (r["day"] or "9999", r["title"].lower(), r["id"]))
 
 
-def _seen(rows: list[dict]) -> str:
-    """A fingerprint of the plan as it was drawn, so a save over somebody else's change is noticed."""
-    said = "\x1e".join("\x1f".join(str(r[k]) for k in ("id", "title", "day", "people", "cost", "note", "items")) for r in rows)
-    return hashlib.sha256(said.encode()).hexdigest()[:16]
+def _was(row: dict) -> str:
+    """A row's cells as they were drawn, sent back with it: what differs is what this person changed."""
+    return json.dumps([row[k] for k in (*SAID, "items")]) if row["id"] else ""
+
+
+def _as_drawn(said: str) -> dict | None:
+    try:
+        cells = json.loads(said)
+    except ValueError:
+        return None
+    if not isinstance(cells, list) or len(cells) != len(SAID) + 1 or not all(isinstance(c, str) for c in cells):
+        return None
+    return dict(zip((*SAID, "items"), cells, strict=True))
+
+
+def _together(typed: list[dict], stored: dict[str, dict], me: str) -> tuple[list[dict], list[str]]:
+    """
+    What was typed, laid over the plan as it is stored now: (the rows, what to ask about).
+
+    Two VPs may have the plan open. A cell this person left alone takes the other's change. A cell both
+    changed is asked about once: the row comes back holding what was typed and what is stored now, so
+    the next save means it.
+    """
+    rows, asked = [], []
+    for row in typed:
+        now, drawn = stored.get(row["id"]), _as_drawn(row["was"])
+        mine = {k for k in SAID if drawn and not (k == "cost" and drawn["items"])
+                and " ".join(row[k].split()) != " ".join(drawn[k].split())}
+        if now is None:
+            # Not in this plan. Drawn from it, it was taken off since; otherwise it is a new event.
+            if drawn and (row["remove"] or not mine):
+                continue
+            if drawn:
+                asked.append(f"{drawn['title']} was taken off the plan after you opened this page. What you typed is still below. "
+                             "Save again to add it back, or clear its row.")
+                row["cost"] = row["cost"] or drawn["cost"]
+            rows.append(row | {"id": "", "was": "", "items": ""})
+            continue
+        if drawn:
+            theirs = [k for k in SAID if now[k] != drawn[k]]
+            who_by = eventplan.by_other({"updated_by": now["by"]}, me) or "You"
+            clash = theirs if row["remove"] else [k for k in theirs if k in mine and row[k] != now[k]]
+            if "cost" in mine and now["items"]:
+                asked.append(f"{now['title']}: {who_by} listed what its cost is made of after you opened this page, so its cost is "
+                             "changed in the planner. The cost you typed was not kept.")
+                clash = [k for k in clash if k != "cost"]
+            if clash:
+                shown = [f"the {SAID[k]} to {format_currency(now['amount']) if k == 'cost' else now[k] or 'nothing'}" for k in clash]
+                asked.append(f"{now['title']}: {who_by} changed {' and '.join(shown)} after you opened this page. "
+                             + ("Save again to remove it anyway." if row["remove"] else "What you typed is still below. Save again to use it."))
+            row = row | {k: now[k] for k in SAID if k not in mine}
+        if now["items"]:
+            row["cost"] = now["cost"]
+        rows.append(row | {"was": _was(now), "items": now["items"]})
+    return rows, asked
 
 
 def _sheet(rows: list[dict], window: tuple[date, date], planner, typed: list[dict] | None) -> dict:
     """The plan as a spreadsheet to type in. After a refused save the rows are the ones that were typed."""
     shown = [dict(r) for r in (rows if typed is None else typed)]
     if typed is None:
-        shown += [{"id": "", "title": "", "day": "", "people": "", "cost": "", "note": "", "items": "", "remove": False}
+        shown = [r | {"was": _was(r)} for r in shown]
+        shown += [{"id": "", "was": "", "title": "", "day": "", "people": "", "cost": "", "note": "", "items": "", "remove": False}
                   for _ in range(BLANK_ROWS)]
     today = date.today()
     opens = statements.open_from(today)
@@ -307,7 +360,7 @@ def _sheet(rows: list[dict], window: tuple[date, date], planner, typed: list[dic
         row["href"] = planner(f"p:{row['id']}") if row["id"] else ""
         row["waiting"] = statements.WAITING if row["id"] in held else ""
     total = sum(float(r["amount"]) for r in rows)
-    return {"rows": shown, "seen": _seen(rows), "most_rows": MOST_ROWS, "low": window[0].isoformat(), "high": window[1].isoformat(),
+    return {"rows": shown, "most_rows": MOST_ROWS, "low": window[0].isoformat(), "high": window[1].isoformat(),
             "total": format_currency(total), "most_title": event_ideas.MAX_TITLE, "most_note": event_ideas.MAX_NOTE,
             "itemized": any(r.get("items") for r in shown)}
 
@@ -414,8 +467,12 @@ def _page(request: Request, identity: Identity, committee: int | None, *, view: 
     else:
         # Two charts and a term's figures, the same until the data or the day changes: kept by whose page it is and
         # what its address names (`memo`). The role is in the key for the links to the planner.
+        # The plan itself is read each time: the other VP may have changed it a moment ago.
+        eventplan.reread()
+        planned = _or_none(repo.load_planned_events, s.own, s.semester(view)) if s.semester(view) else None
+        drawn = None if planned is None else hashlib.sha256(json.dumps(_rows(planned), default=str).encode()).hexdigest()
         context["b"] = memo.kept(
-            ("my-plan.body", identity.role, identity.committee_id, s.committee_id, view, date.today()),
+            ("my-plan.body", identity.role, identity.committee_id, s.committee_id, view, date.today(), drawn),
             lambda: _body(identity, s, view, None))
     return render.page(request, "my_plan.html", context, status=code)
 
@@ -556,23 +613,24 @@ def save_sheet(request: Request, form: FormData = Depends(_form(MOST_ROWS * len(
     if window is None:
         raise who.Refused("Can't tell which semester comes next.", f"'{s.current}' isn't named like 'Fall 2026'.", status=409)
     typed = read_sheet(form)
+    eventplan.reread()
     planned = _or_none(repo.load_planned_events, s.own, semester)
     if planned is None:
         raise who.Refused("This plan can't be saved.", NO_PLANS, status=409)
     rows = _rows(planned)
     stored = {r["id"]: r for r in rows}
-    for row in typed:
-        # Only a row of this committee's own plan for this semester keeps its number. Any other is a new event.
-        row["id"] = row["id"] if row["id"] in stored else ""
-        if row["id"]:
-            row["items"] = stored[row["id"]]["items"]
-            row["cost"] = stored[row["id"]]["cost"] if row["items"] else row["cost"]
+    # Only a row of this committee's own plan for this semester keeps its number. Any other is a new event.
+    typed, asked = _together(typed, stored, identity.email)
 
     def again(problems: list[str], code: int):
-        return _page(request, identity, committee, view=view, typed=typed, problems=tuple(problems), code=code)
+        # With what somebody else has added since, so the page shown is the whole plan.
+        there = {r["id"] for r in typed}
+        since = [r | {"was": _was(r)} for r in rows if r["id"] not in there]
+        at = next((n for n, r in enumerate(typed) if not any(r[k] for k in ("id", *SAID))), len(typed))     # above the empty rows
+        return _page(request, identity, committee, view=view, typed=typed[:at] + since + typed[at:], problems=tuple(problems), code=code)
 
-    if _said(form, "seen") != _seen(rows):
-        return again([CHANGED], 409)
+    if asked:
+        return again(asked, 409)
     saves, problems, gone = _checked(typed, stored, window, semester)
     if problems:
         return again(problems, 422)
