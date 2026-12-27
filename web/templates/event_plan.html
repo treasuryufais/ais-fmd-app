@@ -375,7 +375,7 @@
   {% if e.suggestion %}<p class="caption small">{{ e.suggestion }}</p>{% endif %}
   {% if e.club %}<p class="caption small">{{ e.club }}</p>{% endif %}
   <form method="post" action="/events/plan/save" id="editform">
-    <input type="hidden" name="back" value="{{ closed }}"><input type="hidden" name="ref" value="{{ e.ref }}">
+    <input type="hidden" name="back" value="{{ closed }}"><input type="hidden" name="ref" value="{{ e.ref }}"><input type="hidden" name="seen" value="{{ e.seen }}">
     <fieldset class="editfields"{% if e.locked or e.asking %} disabled{% endif %}>
       <legend class="sr">{{ e.heading }}</legend>
       <label class="field"><span>Event name</span><input class="control" type="text" name="title" maxlength="120" required value="{{ e.v.title }}"{% if not e.locked and not e.asking and e.mode != "planned" %} autofocus{% endif %}></label>

@@ -903,10 +903,13 @@ New on this site; the Streamlit page has the month only.
   changed by you on Tue Dec 22", or the other person's sign-in address). Nothing about a saved event is per
   person. A suggestion someone has dragged but not added is still theirs alone until they add it, as on
   Streamlit.
-- Two people editing at once: each change is one event's row, checked against the plan as it is stored at
-  that moment, so the later change to the same event wins and a change to an event the other person has
-  deleted is refused ("The plan has changed since you opened it"). There is no live update; the other
-  person's change shows on the next page load.
+- Two people editing at once (Membership and Consulting have two VPs each): every save rereads the plan first
+  (`eventplan.reread`), since the host may answer each person from a different copy of the site. The planner's
+  editor and each spreadsheet row carry what they were drawn from. In the spreadsheet a cell only one person
+  changed is kept, whoever saved last. A cell both changed, or an event the other changed while it was open in the
+  editor, is asked about once, naming who and what; the second save goes through. Undo leaves an event alone if
+  someone else has changed it since. There is no live update; the other person's change shows on the next page
+  load. Two saves in the same fraction of a second are not caught: the later one wins.
 - Phone: the semester is one list of the days that have something, with a heading for each month; a week
   is the same list for seven days. There is no dragging on a phone; the editor's date field moves an event
   to any day of the term.
