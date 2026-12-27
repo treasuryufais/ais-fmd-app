@@ -58,6 +58,7 @@ import render
 from ais_fmd.auth import Identity
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import event_explain, event_ideas, game_schedule, plan_costs
+from ais_fmd.domain.money import format_currency
 
 router = APIRouter()
 ROUTE = eventplan.ROUTE
@@ -219,6 +220,15 @@ def _items(form: FormData) -> tuple[list[dict], list[dict], bool]:
     return typed, plan_costs.clean_items(read), fine
 
 
+def _changed_since(row: dict, identity: Identity) -> str:
+    """What the event in the editor says now, when it is not what the editor was opened on."""
+    day = pd.to_datetime(row.get("event_date"), errors="coerce")
+    now = [str(row["title"]), eventplan.fmt(day.date()) if pd.notna(day) else "no date",
+           format_currency(float(row.get("estimated_cost") or 0))]
+    return (f"Not saved yet. {eventplan.by_other(row, identity.email) or 'You'} changed this event after you opened it. "
+            f"It now says {', '.join(now)}. What you typed is still below. Save again to use it.")
+
+
 @router.post(ROUTE + "/save")
 async def save(request: Request, identity: Identity = Depends(_gate)):
     form = await _form(request)
@@ -273,6 +283,10 @@ async def save(request: Request, identity: Identity = Depends(_gate)):
         problems = list(dict.fromkeys(found)) if found else ([] if cleaned else ["Every event needs a name."])
     if problems:
         return _page(request, identity, book.asked, typed=typed, problems=tuple(problems), code=422)
+
+    if "seen" in form and str(form.get("seen")) != eventplan.stamp(row):
+        # Two VPs may have the same event open. Shown again with the plan's own stamp, so a second save is meant.
+        return _page(request, identity, book.asked, typed=typed, problems=(_changed_since(row, identity),), code=409)
 
     values = {**cleaned[0], "start_time": start, "end_time": end, "location": typed["place"].strip() or None,
               "cost_items": items, "fixed_cost": total, "per_head_cost": 0.0}
@@ -466,6 +480,12 @@ async def undo(request: Request, identity: Identity = Depends(_gate)):
     if slot is None:
         raise _NO_UNDO
     request.session.pop(eventplan.UNDO, None)
+    touched = {"revert": [slot.get("pid")], "added": slot.get("pids") or []}.get(slot["kind"], [])
+    for row in book.rows:
+        other = eventplan.by_other(row, identity.email) if row["planned_event_id"] in touched else ""
+        if other:
+            render.flash(request, "warn", f"{other} has changed {row['title']} since, so it was left as it is.")
+            return _back(book, focus=f"p:{int(row['planned_event_id'])}")
     kind, ok, focus, day = slot["kind"], True, "", None
     edits = dict(book.edits)
     try:

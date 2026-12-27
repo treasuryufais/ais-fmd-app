@@ -110,6 +110,10 @@ changes in the other. Your plan is your own estimate. It doesn't move or reserve
 - It saves as you go. There is no Submit. **Undo last change** takes back the last thing you did.
 - There is **one plan per committee per semester**. You and the treasurer both see it and can both
   change it, and the page says who changed it last.
+- **Two VPs can plan at the same time.** Changes to different events are all kept, in the Planner and the
+  Spreadsheet. If you both change the same thing, the second person to save is told who changed it and what it
+  says now. Nothing is saved over until they press save again. The page doesn't update by itself, so reload it to
+  see what the other person has added.
 
 - **Formal, merch and Passport** events are planned apart. Their cost is under **Kept out of the budget**, not in
   Planned. The site goes by the event's kind or name, so call a formal a formal.

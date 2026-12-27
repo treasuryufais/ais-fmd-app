@@ -179,11 +179,11 @@ def _games(semester: str = FALL) -> list[tuple]:
 
 
 def _planned(title: str = "Trivia night", day: str = "2027-09-14", cost: float = 120.0, committee: int = OWN_COMMITTEE,
-             semester: str = FALL) -> int:
+             semester: str = FALL, by: str = "tests") -> int:
     """An event already in a committee's plan."""
     result, planned_id = repo.save_planned_event(
         committee, semester, {"title": title, "event_date": day, "estimated_cost": cost, "fixed_cost": cost, "per_head_cost": 0,
-                              "expected_attendance": 20, "source": "manual"}, (committee,), "tests")
+                              "expected_attendance": 20, "source": "manual"}, (committee,), by)
     assert not result.error, result.error
     data.forget()
     return int(planned_id)
@@ -800,7 +800,7 @@ def _with_undo(client, person: str, slot: dict) -> None:
 
 
 def test_an_undo_is_for_whoever_made_the_change_on_that_plan(client, history):
-    planned = _planned()
+    planned = _planned(by=PEOPLE["treasurer"].email)
     slot = {"for": f"{PEOPLE['treasurer'].email}|{OWN_COMMITTEE}|{FALL}", "kind": "added", "label": "added Trivia night", "pids": [planned], "edits": {}}
     _with_undo(client, "vp", slot)                                   # the same browser, now someone else
     assert 'title="Nothing to undo yet."' in client.get(_here("vp")).text

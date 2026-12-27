@@ -336,8 +336,8 @@ def test_my_plan_keeps_what_it_worked_out_but_never_a_refused_save(visit, monkey
     assert built[1:] == [(OWN_COMMITTEE, "next")]
     # A save that is refused comes back with what was typed. That is worked out for that answer alone,
     # and the next plain visit is given the kept page, not the refused one.
-    refused = vp.post("/committee/plan/sheet", data={"view": "this", "seen": "stale", "title-0": "Bowling"})
-    assert refused.status_code == 409 and len(built) == 3 and "Not saved" in refused.text and 'value="Bowling"' in refused.text
+    refused = vp.post("/committee/plan/sheet", data={"view": "this", "title-0": "Bowling", "cost-0": "a lot"})
+    assert refused.status_code == 422 and len(built) == 3 and "Not saved" in refused.text and 'value="Bowling"' in refused.text
     after = vp.get("/committee/plan?view=this").text
     assert after == first and "Not saved" not in after and len(built) == 3
     data.forget()                                             # a save

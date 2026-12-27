@@ -97,8 +97,8 @@ def _money(text: str) -> dict[str, str]:
     return {left.group(1): left.group(2)} | dict(figures)
 
 
-def _sheet(text: str) -> tuple[str, list[dict]]:
-    """The spreadsheet as it was drawn: its fingerprint, and what is in each row's cells."""
+def _sheet(text: str) -> list[dict]:
+    """The spreadsheet as it was drawn: what is in each row's cells, and what it says they were."""
     form = text[text.index('id="sheet"'):].split("</form>")[0]
     rows = []
     for row in re.findall(r"<tr>\s*(<td.*?)</tr>", form.split("<tbody>")[1].split("</tbody>")[0], re.S):
@@ -108,14 +108,14 @@ def _sheet(text: str) -> tuple[str, list[dict]]:
             value = re.search(r' value="([^"]*)"', box).group(1)
             cells[name] = "checked" in box if name == "remove" else html.unescape(value)
         rows.append(cells)
-    return re.search(r'name="seen" value="(\w+)"', form).group(1), rows
+    return rows
 
 
 def _save(browser, change=lambda rows: None, address: str = NEXT_SHEET, view: str = "next", **more):
     """Open the spreadsheet, let `change` type into its rows, and send it as the page would."""
-    seen, rows = _sheet(browser.get(address).text)
+    rows = _sheet(browser.get(address).text)
     change(rows)
-    fields = {"view": view, "seen": seen}
+    fields = {"view": view}
     for at, row in enumerate(rows):
         fields |= {f"{name}-{at}": value for name, value in row.items() if name != "remove"}
         if row.get("remove"):
@@ -308,8 +308,8 @@ def test_the_calendar_and_the_spreadsheet_show_the_same_events(visit):
     browser = visit("vp")
     month = browser.get("/events/plan?semester=Spring+2027&month=2027-02").text
     assert "February 2027" in month and "Bowling Night" in month and "$320" in month and f'data-id="p:{bowling}"' in month
-    _, rows = _sheet(browser.get(NEXT_SHEET).text)
-    assert rows[0] == {"id": str(bowling), "title": "Bowling Night", "day": "2027-02-12", "people": "40", "cost": "320.00",
+    rows = _sheet(browser.get(NEXT_SHEET).text)
+    assert rows[0].pop("was") and rows[0] == {"id": str(bowling), "title": "Bowling Night", "day": "2027-02-12", "people": "40", "cost": "320.00",
                        "note": "Lanes for two hours", "remove": False}
     assert rows[1]["title"] == "Someday" and rows[1]["day"] == "" and len(rows) == 2 + page_module.BLANK_ROWS
     assert "Consulting only" not in month
@@ -394,7 +394,7 @@ def test_an_event_priced_by_its_items_keeps_them(visit):
     _planned("GBM #1", "2027-01-19", total, cost_items=clean)
     browser = visit("vp")
     page = browser.get(NEXT_SHEET).text
-    _, rows = _sheet(page)
+    rows = _sheet(page)
     assert "cost" not in rows[0] and "2 items</a>" in page and f"{format_currency(total)}" in page
 
     def change(rows):
@@ -422,7 +422,7 @@ def test_a_spreadsheet_that_will_not_do_is_refused_whole_and_kept_as_typed(visit
     assert answer.status_code == 422
     assert "Not saved" in answer.text and says in html.unescape(answer.text)
     assert _nothing_stored()
-    _, drawn = _sheet(answer.text)
+    drawn = _sheet(answer.text)
     assert (drawn[0]["title"], drawn[0]["cost"]) == ("Fine", "12")
     assert {name: drawn[1][name] for name in cells} == cells
 
@@ -444,7 +444,7 @@ def test_a_plan_changed_somewhere_else_is_not_written_over(visit):
                                                       "estimated_cost": 500.0}, (OWN_COMMITTEE,), "tests")
         data.forget()
     answer = _save(browser, change)
-    assert answer.status_code == 409 and "changed somewhere else" in answer.text and 'value="10"' in answer.text
+    assert answer.status_code == 409 and "tests changed the cost to $500.00 after you opened this page" in answer.text and 'value="10"' in answer.text
     assert float(_plan()[0]["estimated_cost"]) == 500.0
 
 
@@ -466,7 +466,7 @@ def test_the_semester_a_save_goes_to_is_never_read_from_the_form(visit):
 
 
 def test_a_form_with_too_many_rows_is_refused(visit):
-    fields = {"view": "next", "seen": "x"} | {f"title-{n}": f"Event {n}" for n in range(page_module.MOST_ROWS + 1)}
+    fields = {"view": "next"} | {f"title-{n}": f"Event {n}" for n in range(page_module.MOST_ROWS + 1)}
     assert visit("vp").post(SAVE, data=fields).status_code == 400
     assert _nothing_stored()
 
