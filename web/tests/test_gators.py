@@ -60,11 +60,14 @@ def test_ranks_come_from_the_sites_own_list(calendar):
     assert game.opponent == own["opponent"] and game.rank == own["rank"] and game.time == "21:00"
 
 
-def test_the_treasurers_football_list_stands_and_takes_the_announced_time(calendar):
+def test_the_treasurers_football_list_stands_and_the_calendar_fills_it_in(calendar):
     saved = pd.DataFrame([{"game_date": "2027-09-04", "opponent": "Texas A&M", "venue": "home", "sport": "football"},
-                          {"game_date": None, "opponent": "Kentucky", "venue": "away", "sport": "football"}])
+                          {"game_date": None, "opponent": "Kentucky", "venue": "away", "sport": "football"},
+                          {"game_date": None, "opponent": "Tennessee", "venue": "away", "sport": "football"}])
     found = gators.schedule(FALL, "Fall 2027", saved)
-    assert [(g.opponent, g.time, g.day) for g in found.of("football")] == [("Texas A&M", "19:30", date(2027, 9, 4)), ("Kentucky", None, None)]
+    assert [(g.opponent, g.time, g.day) for g in found.of("football")] == [
+        ("Texas A&M", "19:30", date(2027, 9, 4)), ("Tennessee", None, date(2027, 10, 9)), ("Georgia", None, date(2027, 10, 30)),
+        ("Kentucky", None, None)], "each game once, with the day it was saved without"
     assert found.football_saved and not gators.schedule(FALL, "Fall 2027", None).football_saved
     assert len(gators.schedule(FALL, "Fall 2027", None).of("football")) == 3
 
@@ -122,6 +125,7 @@ def test_football_home_and_away_are_separate(visit, history, calendar):
     text = _open(browser, **ask)
     assert "Football home (1)" in text and "Football away (2)" in text and "Game: Football at Tennessee" in text
     assert "Fetch with AI" not in text, "the calendar has it already"
+    assert "UF's own schedule comes back by itself" in text
     assert "Game: Football at Tennessee" not in _open(browser, **ask, sports="fh")
 
 

@@ -283,7 +283,7 @@
     </form>{% endif %}
     <form method="post" action="/events/plan/games" class="gameform">
       <input type="hidden" name="back" value="{{ closed }}">
-      <p class="caption small">Fix or add games. Leave the date empty when it isn't announced yet; clear an opponent to take a game off.</p>
+      <p class="caption small">Fix or add games. Leave the date empty when it isn't announced yet; clear an opponent to take a game off.{% if side.games.live %} A game on UF's own schedule comes back by itself.{% endif %}</p>
       {% for g in side.games.rows %}
       <fieldset class="gamerow"><legend class="sr">Game {{ loop.index }}</legend>
         <label class="field"><span>Date</span><input class="control" type="date" name="date" min="{{ cal.low }}" max="{{ cal.high }}" value="{{ g.date }}"></label>

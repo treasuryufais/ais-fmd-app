@@ -176,6 +176,23 @@ def _saved_football(frame: pd.DataFrame | None) -> list[Game]:
     return out
 
 
+def _joined(saved: list[Game], live: list[Game]) -> list[Game]:
+    """
+    The treasurer's list with the published one filling it in: each saved game takes its time from the published game on
+    that day, or its day too when it was saved without one, and published games nobody typed in are added.
+    """
+    left, out = list(live), []
+    for game in saved:
+        match = next((g for g in left if (g.day == game.day if game.day else g.opponent.lower() == game.opponent.lower())), None)
+        if match:
+            left.remove(match)
+            game = replace(game, day=match.day, time=match.time, place=match.place, tv=match.tv)
+        out.append(game)
+    # Saved on a day the game has since moved from: the same opponent in the same place is the same game.
+    moved = {(g.opponent.lower(), g.venue) for g in saved}
+    return out + [g for g in left if (g.opponent.lower(), g.venue) not in moved]
+
+
 def schedule(window: tuple[date, date], semester: str, saved: pd.DataFrame | None) -> Schedule:
     low, high = window
     found = published()
@@ -191,12 +208,8 @@ def schedule(window: tuple[date, date], semester: str, saved: pd.DataFrame | Non
         own = known.get((game.day, game.opponent.lower()))
         hoops.append(replace(game, rank=own.rank, tv=game.tv or own.tv, time=game.time or own.time) if own else game)
 
-    football, times = [], {g.day: g for g in live if g.sport == "football"}
-    if game_schedule.is_football_semester(semester):
-        football = _saved_football(saved)
-        for n, game in enumerate(football):
-            if game.day in times:
-                football[n] = replace(game, time=times[game.day].time, place=times[game.day].place, tv=times[game.day].tv)
-    kept = bool(football)
-    games = [*(football or times.values()), *hoops, *(g for g in live if g.sport == "baseball")]
+    saved_games = _saved_football(saved) if game_schedule.is_football_semester(semester) else []
+    football = _joined(saved_games, [g for g in live if g.sport == "football"])
+    kept = bool(saved_games)
+    games = [*football, *hoops, *(g for g in live if g.sport == "baseball")]
     return Schedule(tuple(sorted(games, key=lambda g: (g.day is None, g.day or date.max, g.sport, g.opponent))), found is not None, kept)
