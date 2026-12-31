@@ -28,6 +28,7 @@ import boot  # noqa: F401
 import clubevents
 import identity as who
 import memo
+import timing
 from ais_fmd.auth import Identity
 from ais_fmd.config import categories, vp_committees
 from ais_fmd.data import repositories as repo
@@ -257,11 +258,12 @@ def may_reject(scope: Scope, charge: cl.ChargeItem) -> bool:
 
 
 def link_choices(book: Book, charge: cl.ChargeItem) -> list[int]:
-    """Events within a month of the charge that this person may book it to, closest first."""
+    """Events within a month of the charge that this person may book it to, closest first; any already over when it was bought come last."""
     days = pd.to_datetime(book.events["event_date"], errors="coerce").dt.date
     near = book.events[(days >= charge.day - timedelta(days=30)) & (days <= charge.day + timedelta(days=30))]
     found = [int(e) for e in near["event_id"] if book.money_ok(int(e)) and int(e) != charge.event_id]
-    return sorted(found, key=lambda e: (abs((book.event_day(e) - charge.day).days), e))
+    over = {e: book.event_day(e) < charge.day and not timing.fit(charge.details, charge.day, book.event_day(e)).ok for e in found}
+    return sorted(found, key=lambda e: (over[e], abs((book.event_day(e) - charge.day).days), e))
 
 
 def alternatives(book: Book, charge: cl.ChargeItem, limit: int = 3) -> list[tuple[int, float]]:

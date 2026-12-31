@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% from "_tip.html" import tip %}
+{% block title %}Pair charges{% endblock %}
+{% block heading %}
+<h1>Pair charges</h1>
+<p class="lede">One charge at a time: which event was it for? <a href="/events/charges">Back to the month view</a></p>
+{% endblock %}
+
+{% macro about() %}<input type="hidden" name="semester" value="{{ asked.semester }}"><input type="hidden" name="charge" value="{{ c.id }}"><input type="hidden" name="was" value="{{ c.state }}">{% endmacro %}
+
+{% block body %}
+{% if state == "no-events" %}
+<div class="empty"><p><b>No events yet</b></p><p>Sync the event schedule on the <a href="/events">Events calendar</a>, then come back to match charges to events.</p></div>
+{% else %}
+
+<section class="card pairtop" aria-labelledby="pair-title">
+  <div class="cardhead">
+    <h2 class="big" id="pair-title">{{ m.done }} of {{ m.total }} settled</h2>
+    {{ tip("this count", "Every charge appears once. It leaves the pile when you match it to an event or say it needed none. Matched charges are what the site uses to say what an event costs, and to suggest costs for new plans.") }}
+    <form class="pairpick" method="get" action="/events/charges/pair" onchange="this.submit()">
+      <label class="field"><span class="sr">Semester</span>
+        <select class="control" name="semester" aria-label="Semester"><option value="">Since {{ since }}</option>{% for name in semesters | reverse %}<option {% if name == asked.semester %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+      <noscript><button class="btn" type="submit">Show</button></noscript>
+    </form>
+  </div>
+  <div class="cm-strip">
+    <div class="bar" role="img" aria-label="{% for p in m.parts %}{{ p.name }}: {{ p.count }}{{ '; ' if not loop.last }}{% endfor %}">{% for p in m.parts %}<span class="s-{{ p.key }}" style="flex: {{ p.count }} 1 0"></span>{% endfor %}</div>
+    <ul>{% for p in m.parts %}<li><i class="s-{{ p.key }}"></i>{{ p.name }} <b>{{ p.count }}</b></li>{% endfor %}</ul>
+  </div>
+  {% if strong and not bulk %}<p class="pairbulk"><a class="btn" href="{{ bulk_href }}">Check {{ strong }} strong {{ "match" if strong == 1 else "matches" }} at once</a></p>{% endif %}
+</section>
+
+{% if last %}<p class="notice info pairlast" role="status"><span>{{ last.text }}</span>{% if last.back %} <a href="{{ last.back }}">Change it</a>{% endif %}</p>{% endif %}
+
+{% if bulk %}
+<form class="card" method="post" action="/events/charges/pair/confirm" aria-labelledby="bulk-title">
+  <input type="hidden" name="semester" value="{{ asked.semester }}">
+  <div class="cardhead"><h2 class="big" id="bulk-title">Strong matches</h2>{{ tip("strong matches", "The site is sure of these and the days agree. Untick any that look wrong: they stay in the pile for you to answer one at a time.") }}</div>
+  <ul class="bulklist">
+    {% for r in bulk %}
+    <li><label><input type="checkbox" name="charge" value="{{ r.id }}" checked><span><b>{{ r.label }}</b><small>{{ r.amount }}, {{ r.day }}</small></span><span><b>{{ r.event }}</b><small>{{ r.event_day }}. {{ r.says }}</small></span></label><input type="hidden" name="event-{{ r.id }}" value="{{ r.event_id }}"></li>
+    {% endfor %}
+  </ul>
+  <div class="actrow"><button class="btn primary" type="submit">Confirm the ticked matches</button><a class="btn" href="{{ closed }}">Cancel</a></div>
+</form>
+{% elif c %}
+<div class="pairgrid" data-pair>
+  <section class="card paircharge" aria-labelledby="charge-title">
+    <h2 class="big" id="charge-title">{{ c.label }}</h2>
+    <p class="pairamt">{{ c.amount }}</p>
+    <p class="pairwhen">{{ c.day }}<br>{{ c.category }}</p>
+    {% if c.details %}<details class="pairbank"><summary>Bank text</summary><p>{{ c.details }}</p></details>{% endif %}
+    {% if c.settled %}<p class="notice info">{{ c.settled }}</p>{% endif %}
+    <div class="pairacts">
+    {% if c.skip %}<a class="btn" href="{{ c.skip }}" data-key="s">Skip <kbd aria-hidden="true">S</kbd></a>{% endif %}
+    <details class="pairnone"{% if problem %} open{% endif %}>
+      <summary class="btn" data-key="n">Not for an event <kbd aria-hidden="true">N</kbd></summary>
+      <form method="post" action="/events/charges/pair/answer">
+        {{ about() }}
+        <label class="field"><span>What was it?</span>
+          <select class="control" name="label">{% for l in c.labels %}<option {% if l == (typed.label or c.label_first) %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+        <label class="field{% if problem %} bad{% endif %}"><span>Note (optional, needed for Other)</span>
+          <input class="control" name="note" value="{{ typed.note if typed.note is defined else c.note }}" maxlength="200" autocomplete="off"{% if problem %} aria-invalid="true" aria-describedby="note-wrong"{% endif %}></label>
+        {% if problem %}<p class="fielderr" id="note-wrong">{{ problem }}</p>{% endif %}
+        <button class="btn" type="submit">Save as no event</button>
+      </form>
+    </details>
+    </div>
+  </section>
+
+  <section class="card pairevents" aria-labelledby="events-title">
+    <div class="cardhead"><h2 class="big" id="events-title">Which event was it for?</h2>{{ tip("these events", "Only events this can have paid for: food bought the day of or the day before, a venue on the day, a bar that night. A charge with no purchase day from the bank may post a few days late. If one charge covered several events, pick the main one.") }}</div>
+    {% if c.strip %}
+    <ol class="pairstrip" style="--days: {{ c.strip | length }}" aria-hidden="true">
+      {% for d in c.strip %}<li class="{{ 'e' if d.events }}{{ ' c' if d.charge }}"><small>{{ d.letter }}</small><b>{{ d.number }}</b><span>{% for n in d.events %}<i>{{ n }}</i>{% endfor %}</span></li>{% endfor %}
+    </ol>
+    <p class="pairkey" aria-hidden="true"><span><i class="c"></i>This charge</span><span><i class="e"></i>An event below</span></p>
+    {% endif %}
+    {% if c.events %}
+    <form method="post" action="/events/charges/pair/answer" class="cands">
+      {{ about() }}
+      {% for e in c.events %}
+      <button class="cand{% if e.best %} best{% endif %}" type="submit" name="event" value="{{ e.id }}" data-key="{{ loop.index }}">
+        <kbd aria-hidden="true">{{ loop.index }}</kbd>
+        <span><b>{{ e.title }}</b><small>{{ e.day }}{% if e.committee %}, {{ e.committee }}{% endif %}</small><small>{{ e.says }}</small></span>
+        {% if e.best %}<span class="pill ontrack">Best match</span>{% endif %}
+      </button>
+      {% endfor %}
+    </form>
+    {% else %}
+    <p class="notice info">No event fits this charge's day. Look below, or choose "Not for an event".</p>
+    {% endif %}
+    {% if c.others %}
+    <form method="post" action="/events/charges/pair/answer" class="pairother">
+      {{ about() }}
+      <label class="field"><span>Another event</span>
+        <select class="control" name="event" required><option value="">Events within a month</option>
+          {% for g in c.others %}<optgroup label="{{ g.label }}">{% for e in g.events %}<option value="{{ e.id }}">{{ e.name }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
+      <button class="btn" type="submit">Match to this</button>
+    </form>
+    {% endif %}
+  </section>
+</div>
+{% else %}
+<div class="empty"><p><b>Every charge is settled</b></p><p>New ones appear here after your next statement upload.</p></div>
+{% endif %}
+{% endif %}
+{% endblock %}
+{% block after %}{% if state == "pair" and c and not bulk %}<script src="{{ static('pairing.js') }}"></script>{% endif %}{% endblock %}
