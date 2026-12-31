@@ -103,7 +103,11 @@ changes in the other. Your plan is your own estimate. It doesn't move or reserve
   what you will buy (Pizza, 10 at $15); the list adds itself up and its total becomes the cost. The
   buttons under Rough cost fill in what that kind of event cost before.
 - Events **already on the club calendar** show in grey. Open one to give it a cost; it then counts in
-  your plan. **Game days** lists the men's basketball home games; pick one to plan something around it.
+  your plan. The switches above the calendar show the
+  Gators' games on it: football home, football away, men's basketball and baseball. Each stays the way you leave it, and
+  only sports with games that semester are listed. Pick a game to plan something around it. Dates and times come from
+  floridagators.com and change here as they are announced. **Download** saves the club calendar and your plan as a
+  spreadsheet laid out like the club's event schedule, with a sheet for each semester: put a copy in the Drive as a backup.
 - The top of the page keeps score with four figures. **Budget** is what the treasurer set for that
   semester. If they have not set one yet it says **Rough budget** instead: what your committee had in
   the same season last year. **Spent** is what the bank has reported. **Planned** is the cost of your events still to

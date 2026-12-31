@@ -43,6 +43,7 @@ import pandas as pd
 import apart
 import attendance
 import boot  # noqa: F401
+import gators
 import identity as who
 import memo
 import rough
@@ -68,6 +69,7 @@ SPANS = (("month", "Month"), ("semester", "Semester"), ("week", "Week"))
 CAMPUS = ZoneInfo("America/New_York")
 TIERS = (("reliable", "Staples"), ("occasional", "Occasional"), ("rare", "Tried once or twice"))
 PLANNED, SUGGESTED, SUGGESTED_OVER, CLUB = "planned", "suggested", "suggested_over_budget", "club"
+SPORTS_KEY = "plan_sports"     # which games this person has switched on, kept in their session
 _ORDER = {PLANNED: 0, SUGGESTED: 1, SUGGESTED_OVER: 2, CLUB: 3}
 _LEAD = {PLANNED: "Planned", SUGGESTED: "Suggested", SUGGESTED_OVER: "Suggested, over budget", CLUB: "On the club calendar"}
 MOST_PEOPLE, MOST_PER_HEAD, MOST_PLACE = 5000, 1000.0, 120
@@ -257,7 +259,7 @@ class Asked:
     tier: str = "reliable"           # which group of suggestions is showing
     view: str = "calendar"           # on a narrow screen: the calendar or the suggestions
     open: str = ""                   # "p:<id>", "s:<suggestion>", "c:<club event>", "new", "new:<date>",
-                                     # "game:<date>", "idea:<n>": the editor
+                                     # "game:<date>", "game:<sport>:<date>", "idea:<n>": the editor
     suggest: bool = False            # the suggestions drawn on the calendar; off until asked for
     step: str = ""                   # "delete": the open planned event, asking first
     one_offs: bool = False
@@ -351,7 +353,7 @@ def read(params, identity: Identity) -> Asked:
     view = str(params.get("view") or "calendar")
     span = str(params.get("span") or "month")
     opened = str(params.get("open") or "")[:60]
-    if not re.fullmatch(r"p:\d{1,9}|s:[0-9a-f]{10}|c:\d{1,9}|new|(new|game):\d{4}-\d{2}-\d{2}|idea:\d{1,3}", opened):
+    if not re.fullmatch(r"p:\d{1,9}|s:[0-9a-f]{10}|c:\d{1,9}|new|new:\d{4}-\d{2}-\d{2}|idea:\d{1,3}|" + gators.REF, opened):
         opened = ""
     budget = _amount(params.get("budget"), 1_000_000.0) if params.get("budget") not in (None, "") else None
     return Asked(
@@ -417,7 +419,8 @@ class Book:
     fit: object = None
     club: pd.DataFrame = field(default_factory=pd.DataFrame)
     games: pd.DataFrame = field(default_factory=pd.DataFrame)
-    hoops: list[dict] = field(default_factory=list)      # men's basketball at home inside the semester
+    schedule: gators.Schedule = field(default_factory=gators.Schedule)     # every sport's games inside the semester
+    sports: tuple[str, ...] = gators.USUAL               # which of them this person has switched on
     ideas: list[str] = field(default_factory=list)
     edits: dict = field(default_factory=dict)            # where this person dragged suggestions to, by short name
     explainer: bool = False
@@ -607,13 +610,10 @@ def open_book(identity: Identity, asked: Asked, session: dict | None = None, tod
         book.planning_budget = asked.budget if asked.budget is not None else float(book.fallback[1]) if book.fallback else 0.0
     games = _load(repo.load_game_schedule, semester)
     book.games = games if games is not None else pd.DataFrame()
-    book.hoops = game_schedule.basketball_home_games(*book.window)
-    game_list = []
-    for row in book.games.to_dict("records"):
-        when = pd.to_datetime(row.get("game_date"), errors="coerce")
-        if str(row.get("sport") or "football") != "football":
-            continue                    # tailgates and watch parties are football's
-        game_list.append({"date": when.date() if pd.notna(when) else None, "opponent": row.get("opponent"), "venue": row.get("venue")})
+    book.schedule = gators.schedule(book.window, semester, book.games)
+    book.sports = gators.picked((session or {}).get(SPORTS_KEY))
+    # Tailgates and watch parties are football's.
+    game_list = [{"date": g.day, "opponent": g.opponent, "venue": g.venue} for g in book.schedule.of("football")]
 
     accepted = inspect.signature(recommender.recommend).parameters
     extra: dict = {}
@@ -822,6 +822,13 @@ def _calendar(book: Book, asked: Asked) -> tuple[dict, Asked]:
         rows = calendar.Calendar(firstweekday=calendar.SUNDAY).monthdatescalendar(*month)
         shown = lambda day: day.month == month[1]  # noqa: E731
 
+    # A game already in the plan has its own chip, so its line would say it twice.
+    games: dict[date, list[dict]] = {}
+    for game in book.schedule.shown(book.sports):
+        line = _game_line(book, asked, game)
+        if not line["planned"]:
+            games.setdefault(game.day, []).append(line)
+
     weeks, labelled = [], set()
     for row in rows:
         cells = []
@@ -834,7 +841,7 @@ def _calendar(book: Book, asked: Asked) -> tuple[dict, Asked]:
                 labelled.add((day.year, day.month))
             cells.append({
                 "date": day.isoformat(), "inside": inside, "today": day == book.today,
-                "weekend": day.weekday() >= 5, "empty": inside and not chips, "chips": chips,
+                "weekend": day.weekday() >= 5, "empty": inside and not chips, "chips": chips, "games": games.get(day, []) if inside else [],
                 "name": f"{day:%A}, {day:%B} {day.day}" + (", today" if day == book.today else ""),
                 "month": f"{day:%b}" if starts_month or (span == "week" and inside) else "",
                 "odd": span == "semester" and (day.year * 12 + day.month) % 2 == 1,
@@ -850,11 +857,11 @@ def _calendar(book: Book, asked: Asked) -> tuple[dict, Asked]:
     listed = {"semester": lambda day: True, "week": lambda day: week <= day <= week + timedelta(days=6),
               "month": lambda day: (day.year, day.month) == month}[span]
     agenda, last = [], None
-    for day in sorted(by_day):
+    for day in sorted({*by_day, *games}):
         if not listed(day):
             continue
         agenda.append({"dow": f"{day:%a}", "number": day.day, "date": day.isoformat(), "today": day == book.today,
-                       "name": f"{day:%A}, {day:%B} {day.day}", "chips": [_chip(i, book, asked) for i in by_day[day]],
+                       "name": f"{day:%A}, {day:%B} {day.day}", "chips": [_chip(i, book, asked) for i in by_day.get(day, [])], "games": games.get(day, []),
                        "heading": f"{day:%B %Y}" if span == "semester" and (day.year, day.month) != last else ""})
         last = (day.year, day.month)
 
@@ -884,7 +891,7 @@ def _calendar(book: Book, asked: Asked) -> tuple[dict, Asked]:
         "earlier": earlier, "later": later, "today": today, "step": "week" if span == "week" else "month",
         "says": says + (": drag a chip to move it, or use the arrow keys to move between days and Alt plus arrow to move an event"
                         if scope.can_edit else ""),
-        "low": low.isoformat(), "high": high.isoformat(),
+        "low": low.isoformat(), "high": high.isoformat(), "sports": _switches(book, asked),
         "suggest": {"on": asked.suggest, "count": len(book.recs),
                     "href": asked.href(suggest=not asked.suggest, open="", addall=False) if book.recs or asked.suggest else ""},
         "nothing": {"semester": f"Nothing on {book.semester} yet.", "week": "Nothing on this week.", "month": "Nothing on this month."}[span],
@@ -997,49 +1004,63 @@ def addable(book: Book) -> tuple[list, str]:
     return take, ("Leaves out " + " and ".join([", ".join(left[:-1]), left[-1]] if len(left) > 1 else left) + "." if left else "")
 
 
-def _hoops(book: Book, asked: Asked) -> list[dict]:
-    """Men's basketball at home against the SEC or a ranked team: each one starts an event on that day."""
+def _game_line(book: Book, asked: Asked, game: gators.Game) -> dict:
+    """One game: a link that starts an event on that day, or opens the one already planned around it."""
+    planned = book.planned_for(game.ref) if game.day else None
+    if planned is not None:
+        href = asked.href(open=f"p:{int(planned['planned_event_id'])}", step="", addall=False)
+    else:
+        href = asked.href(open=game.ref, step="", addall=False) if book.scope.can_edit and game.day else ""
+    side = "at " if game.venue == "away" else ""
+    return {"day": fmt(game.day) if game.day else "Date TBA", "rank": f"No. {game.rank}" if game.rank else "", "side": side,
+            "opponent": game.opponent, "at": _clock12(game.time) or "", "planned": planned is not None, "href": href,
+            "sport": game.sport, "title": game.title, "where": {"home": "Home", "away": "Away"}.get(game.venue, "Neutral site"),
+            "says": "In your plan. Open it to edit." if planned is not None else "Plan something around this game."}
+
+
+def _switches(book: Book, asked: Asked) -> list[dict]:
+    """A switch for each kind of game. What is on is remembered for this person (`SPORTS_KEY`), not kept in every address."""
     out = []
-    for game in book.hoops:
-        ref = f"game:{game['date'].isoformat()}"
-        planned = book.planned_for(ref)
-        if planned is not None:
-            href = asked.href(open=f"p:{int(planned['planned_event_id'])}", step="", addall=False)
-        else:
-            href = asked.href(open=ref, step="", addall=False) if book.scope.can_edit else ""
-        out.append({"day": fmt(game["date"]), "rank": f"No. {game['rank']}" if game["rank"] else "",
-                    "opponent": str(game["opponent"]), "at": _clock12(game["time"]) or "", "planned": planned is not None,
-                    "href": href, "says": "In your plan. Open it to edit." if planned is not None
-                    else "Plan something around this game."})
+    for key, label in gators.SWITCHES:
+        after = [k for k, _ in gators.SWITCHES if (k in book.sports) != (k == key)]
+        count = sum(1 for g in book.schedule.games if g.switch == key)
+        if not count:
+            continue                    # football in a spring: nothing to switch
+        way = asked.href(open="", step="", addall=False)
+        out.append({"label": label, "on": key in book.sports, "count": count,
+                    "href": way + ("&" if "?" in way else "?") + "sports=" + (",".join(after) or "none")})
     return out
 
 
 def _games(book: Book, asked: Asked) -> dict:
-    """The semester's games. Football ones decide where tailgates and watch parties go; the treasurer keeps those."""
+    """The semester's games. Football ones decide where tailgates and watch parties go; the treasurer can correct those."""
     frame, football = book.games, game_schedule.is_football_semester(book.semester)
-    hoops = _hoops(book, asked)
-    rows, sources, fetched = [], "", ""
-    if football and not frame.empty:
-        where = {"home": "Home", "away": "Away", "neutral": "Neutral site"}
-        for row in frame.to_dict("records"):
-            when = pd.to_datetime(row.get("game_date"), errors="coerce")
-            venue = str(row.get("venue") or "home")
-            rows.append({"day": fmt(when.date()) if pd.notna(when) else "Date TBA", "date": when.date().isoformat() if pd.notna(when) else "",
-                         "opponent": text(row.get("opponent")), "where": where.get(venue, "Home"), "venue": venue if venue in where else "home"})
+    listed = book.schedule.of("football") if football else []
+    rows = [_game_line(book, asked, g) | {"date": g.day.isoformat() if g.day else "", "venue": g.venue} for g in listed]
+    caption = ""
+    if rows and book.schedule.football_saved:
         how = {"ai": "fetched with AI", "seed": "loaded with the sandbox data", "manual": "typed in"}
         sources = " and ".join(sorted({how.get(str(s), str(s)) for s in frame["source"]}))
         latest = pd.to_datetime(frame["fetched_at"], errors="coerce").max() if "fetched_at" in frame else pd.NaT
-        fetched = f", {latest:%b} {latest.day}" if pd.notna(latest) else ""
-    count = len(rows) if football else len(hoops)
+        caption = f"Schedule {sources}{f', {latest:%b} {latest.day}' if pd.notna(latest) else ''}."
+    elif rows:
+        caption = "Schedule from floridagators.com."
+    on, groups = [g for g in book.schedule.games if g.switch in book.sports], []
+    for sport, label in (("football", "Football"), ("basketball", "Men's basketball"), ("baseball", "Baseball")):
+        lines = [_game_line(book, asked, g) for g in on if g.sport == sport]
+        if lines:
+            groups.append({"name": label, "lines": lines})
     return {
-        "label": f"Game days · {count}" if count else "Game days", "football": football,
-        "open": (not rows) if football else bool(hoops),
-        "hoops": hoops, "hoops_note": game_schedule.basketball_note() if hoops else "",
-        "rows": rows, "blank": range(3), "can_edit": book.scope.can_games,
-        "none": ("No games listed for this semester yet." if not football
+        "label": f"Game days · {len(on)}" if on else "Game days", "football": football,
+        "open": (football and not rows) or bool(on), "groups": groups,
+        "rows": rows, "blank": range(3), "can_edit": book.scope.can_games, "live": book.schedule.live,
+        "source": ("Dates and times are from floridagators.com and update as they are announced." if book.schedule.live
+                   else "floridagators.com couldn't be read just now, so this is the site's own list. " + game_schedule.basketball_note()),
+        "none": ("No games to show. Switch a sport on above the calendar." if book.schedule.games
+                 else "No games listed for this semester yet." if not football
                  else "No game schedule yet. Ask the treasurer to fetch it." if not book.scope.can_games
                  else "No game schedule yet. Fetch it once with AI, or type the games in below."),
-        "caption": f"Tailgates go on home games and watch parties on away games. Schedule {sources}{fetched}." if rows else "",
+        "caption": f"Tailgates go on home games and watch parties on away games. {caption}" if rows else "",
     }
 
 
@@ -1125,7 +1146,7 @@ def target(book: Book, ref: str) -> tuple[str, dict | None, object, dict | None,
         return ("planned" if row is not None else "club"), row, None, club, None
     if head == "game":
         row = book.planned_for(ref)
-        game = None if row is not None else next((g for g in book.hoops if g["date"].isoformat() == key), None)
+        game = None if row is not None else book.schedule.find(ref)
         return ("planned" if row is not None else "game"), row, None, None, game
     return "new", None, None, None, None
 
@@ -1168,10 +1189,12 @@ def editor(book: Book, asked: Asked, typed: dict | None = None) -> dict | None:
                 "cost": 0.0, "items": [], "note": ""}
         out["club"] = "Already on the club calendar. What you save here stays in your plan; the club calendar isn't changed."
     elif game is not None:
-        rank = f"No. {game['rank']} " if game["rank"] else ""
-        base = {"title": f"Basketball vs {game['opponent']}", "day": game["date"], "start": _hhmm(game["time"]), "end": "",
-                "place": "O'Connell Center", "people": 0, "cost": 0.0, "items": [],
-                "note": f"Home game against {rank}{game['opponent']}" + (f", on {game['tv']}" if game["tv"] else "")}
+        rank = f"No. {game.rank} " if game.rank else ""
+        # An away game is watched from here, so its place is left to fill in.
+        base = {"title": game.title[:event_ideas.MAX_TITLE], "day": game.day, "start": _hhmm(game.time), "end": "",
+                "place": game.place[:MOST_PLACE], "people": 0, "cost": 0.0, "items": [],
+                "note": {"home": "Home game against", "away": "Away game at"}.get(game.venue, "Neutral-site game against")
+                + f" {rank}{game.opponent}" + (f", on {game.tv}" if game.tv else "")}
     else:
         idea, day = "", None
         head, _, key = asked.open.partition(":")

@@ -69,6 +69,8 @@ The tests use sample data in a temporary file and never read `web/.env`. CI runs
 | `routes/reconciliation.py` | Reconciliation: the ledger against the statement balances, and recording a statement period |
 | `routes/my_transactions.py` | A VP's My Transactions: their own committee's ledger (filtered, sorted and paged on the server), its CSV, and flagging a charge for the treasurer. Only a VP opens it, and only their own committee's rows are ever read |
 | `routes/event_calendar.py`, `clubevents.py` | Events > Calendar: the club's events by month or as a table, one event's panel, linking purchases to events (the treasurer only), and syncing a schedule workbook or calendar file. Everyone opens it; a VP sees money for their own committee only |
+| `gators.py` | The Gators' games on the plan's calendar, from the public calendar on floridagators.com, with the site's own lists behind it. Sample mode and tests never go to the internet; to see real games in the sample, save that calendar as `web/.sandbox/gators.ics` |
+| `schedulebook.py` | `/events/schedule.xlsx`: every event as a spreadsheet laid out like the club's event schedule |
 | `planpace.py` | The dashed line on Home's and My Committee's pace charts: where the term ends if the planned events cost what the plans say |
 | `routes/event_pair.py`, `pairing.py`, `timing.py`, `static/pairing.js` | Events > Charges > Pair one at a time (the treasurer): one charge, the events it can have paid for, and the rule for which days those are |
 | `routes/attendance.py`, `attendance.py`, `static/attendance.js` | Events > Attendance: how many came to each event held, counted or typed on a phone; a VP's own committee's, the treasurer's all of them |

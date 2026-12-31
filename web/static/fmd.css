@@ -1687,7 +1687,18 @@ a.pc-num:hover { text-decoration: underline; }
 .idealist { list-style: none; padding: 0; display: grid; gap: 6px; }
 .gamehead { margin: 4px 16px 6px; font-size: 13.5px; font-weight: 600; }
 .gamelist { margin: 0 16px 8px; }
+.gamelist { max-height: 320px; overflow-y: auto; padding: 2px; }
 .gamelist .btn { gap: 6px; }
+.sportbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin: 4px 0 8px; }
+.pc-game { display: flex; align-items: flex-start; gap: 4px; padding: 2px 3px; border-radius: 6px; font-size: 11.5px; line-height: 1.25; color: var(--ink-soft); text-decoration: none; }
+.pc-game .icon { font-size: 14px; flex: none; }
+.pc-game > span:last-child { min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.pc-game small { font-size: 11px; white-space: nowrap; }
+a.pc-game:hover { color: var(--action-ink); text-decoration: underline; }
+.pc-game:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.pc-agenda .pc-game { font-size: 14px; align-items: center; min-height: 44px; gap: 8px; }
+.pc-agenda .pc-game .icon { font-size: 18px; }
+.pc-agenda .pc-game small { font-size: 13px; }
 .gamelist .gameline { display: block; padding: 6px 2px; font-size: 14px; }
 .plangames > .caption.small { margin: 0 16px 12px; }
 .idealist .btn { width: 100%; justify-content: flex-start; height: auto; min-height: 36px; white-space: normal; text-align: left; }

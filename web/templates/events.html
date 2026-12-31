@@ -5,6 +5,7 @@
 {% block heading %}
 <h1>Events</h1>
 <p class="lede">{% if scope.scoped %}The club calendar, and what {{ scope.title or "your committee" }}'s events cost.{% else %}The club calendar next to the money: what happened when, who came, and what each event cost.{% endif %}</p>
+{% if state == "calendar" %}<p class="pairlink"><a class="btn" href="/events/schedule.xlsx?semester={{ v.semester | urlencode }}" download title="Every semester's events, laid out like the club's event schedule. Keep a copy in the Drive."><span class="icon" aria-hidden="true">download</span>Download spreadsheet</a></p>{% endif %}
 {% endblock %}
 
 {% macro chip(c) %}

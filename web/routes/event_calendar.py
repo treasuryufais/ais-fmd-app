@@ -27,11 +27,13 @@ is handed the budget lines this person may link and refuses any pair outside the
 
 from __future__ import annotations
 
+from datetime import datetime
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from starlette.datastructures import FormData, QueryParams, UploadFile
 from starlette.exceptions import HTTPException as FormRefused
 
@@ -39,12 +41,17 @@ import attendance
 import clubevents
 import data
 import identity as who
+import nav
 import render
+import schedulebook
 from ais_fmd.auth import Identity
+from ais_fmd.config import vp_committees
 from ais_fmd.data import repositories as repo
 
 router = APIRouter()
 ROUTE = clubevents.ROUTE
+SHEET, PLAN = "/events/schedule.xlsx", "/events/plan"
+CAMPUS = ZoneInfo("America/New_York")
 _gate = who.tab("events", ROUTE)
 
 MOST_FIELDS = 2500      # the matching table sends three fields a row
@@ -102,6 +109,22 @@ def _page(request: Request, identity: Identity, asked: clubevents.Asked, *, stag
 @router.get(ROUTE)
 def events(request: Request, identity: Identity = Depends(_gate)):
     return _page(request, identity, clubevents.read(request.query_params, identity))
+
+
+@router.get(SHEET)
+def schedule_sheet(request: Request, identity: Identity = Depends(_gate)):
+    """The events as a spreadsheet to keep: the club calendar, with the plans this person may open (schedulebook.py)."""
+    data.backend()
+    if identity.committee_scoped and identity.committee_id is None:
+        raise who.Refused("No committee assigned to your account.", "Ask the treasurer to add your email under Officer Access.")
+    own = tuple(vp_committees.budget_ids_for(identity.committee_id)) if identity.committee_scoped else None
+    plans = own is not None or any(t.route == PLAN for t in nav.tabs_for(identity, nav.BY_KEY["events"]))
+    made = schedulebook.build(own, plans=plans, opens_on=str(request.query_params.get("semester") or ""))
+    if made is None:
+        raise who.Refused("There are no events to download.", "Sync a schedule or add events to a plan first.", status=404)
+    name = f"{schedulebook.NAME} {datetime.now(CAMPUS):%Y-%m-%d}.xlsx"
+    return Response(made, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
 
 # --- Forms -------------------------------------------------------------------------------
