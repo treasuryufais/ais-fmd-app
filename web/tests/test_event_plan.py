@@ -303,7 +303,7 @@ def test_a_spring_has_no_football_and_lists_basketball_at_home(visit, history):
     text = _text(visit("treasurer").get(_here(semester=SPRING)))
     assert 'action="/events/plan/games"' not in text and "Fetch with AI" not in text
     games = game_schedule.basketball_home_games(date(2027, 1, 1), date(2027, 5, 31))
-    assert games and f"Men's basketball at home ({len(games)})" in text and f"Game days · {len(games)}" in text
+    assert games and f"Men's basketball ({len(games)})" in text and f"Game days · {len(games)}" in text
     assert f'open=game%3A{games[0]["date"].isoformat()}' in text and games[0]["opponent"] in text
     assert "No games listed for this semester yet." in _text(visit("treasurer").get(_here(semester="Spring 2028")))
 
@@ -1305,7 +1305,7 @@ def test_the_president_sees_the_games_and_cannot_start_an_event_from_one(visit, 
     game = game_schedule.basketball_home_games(date(2027, 1, 1), date(2027, 5, 31))[0]
     browser = visit("president")
     text = _text(browser.get(_here("president", semester=SPRING)))
-    assert "Men's basketball at home" in text and game["opponent"] in text and "open=game" not in text
+    assert "Men's basketball (" in text and game["opponent"] in text and "open=game" not in text
     assert "This event is no longer in the plan." in _text(browser.get(_here("president", semester=SPRING, open=f"game:{game['date'].isoformat()}")))
 
 

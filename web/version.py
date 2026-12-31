@@ -32,6 +32,11 @@ class Update:
 
 
 UPDATES = (
+    Update(109, date(2026, 12, 31), "Gators games and a spreadsheet copy", (
+        "The plan's calendar shows football, men's basketball and baseball games. Switch each one on or off.",
+        "Game times come from floridagators.com and update as they are announced.",
+        "Events and My Plan have a Download button that saves every event as a spreadsheet.",
+    )),
     Update(108, date(2026, 12, 31), "See where the term will end", (
         "The spending pace charts on Home and My Committee add your planned events, as a dashed blue line.",
         "The line moves when an event is added or its cost changes in the plan.",

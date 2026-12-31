@@ -8,7 +8,7 @@ from what it did before.
                                  &suggest=1          draw the suggestions on the calendar (off until asked for)
                                  &tier=reliable|occasional|rare &one_offs=1 &free=1
                                  &budget=<dollars>   a budget to plan against when none is set (never saved)
-                                 &open=p:<id>|s:<suggestion>|c:<club event>|new|new:<date>|game:<date>|idea:<n>
+                                 &open=p:<id>|s:<suggestion>|c:<club event>|new|new:<date>|game:<date>|game:<sport>:<date>|idea:<n>
                                        [&step=delete]   the editor
                                  &addall=1           "Add all that fit", asking first
   POST /events/plan/save         the editor: a new event, a suggestion added with changes, a club calendar event
@@ -53,6 +53,7 @@ from starlette.exceptions import HTTPException as FormRefused
 
 import data
 import eventplan
+import gators
 import identity as who
 import render
 from ais_fmd.auth import Identity
@@ -105,6 +106,8 @@ def _page(request: Request, identity: Identity, asked: eventplan.Asked, *, typed
 
 @router.get(ROUTE)
 def plan(request: Request, identity: Identity = Depends(_gate)):
+    if "sports" in request.query_params:        # a sport switched on or off: remembered from here on
+        request.session[eventplan.SPORTS_KEY] = ",".join(gators.picked(request.query_params["sports"]))
     return _page(request, identity, eventplan.read(request.query_params, identity))
 
 

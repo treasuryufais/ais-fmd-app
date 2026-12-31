@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_tip.html" import tip %}
 {% from "_apart.html" import apart %}
 {% block title %}{{ "My Plan" if scope.scoped else "Plan" }}{% endblock %}
 {% block heading %}
@@ -16,6 +17,13 @@
   {% if c.more %}<span class="pc-meta pc-more">{{ c.more }}</span>{% endif %}
   {% if c.pick %}<a class="pc-pick" href="{{ c.pick }}" data-opens-panel draggable="false" title="Open it filled in, ready to add" aria-label="Open {{ c.title }} filled in, ready to add to the plan">+</a>{% endif %}
 </div>
+{% endmacro %}
+
+{# A game on the calendar: a quiet line under the day's number, not an event. #}
+{% macro gameline(g) %}
+{% set what %}<span class="icon" aria-hidden="true">sports_{{ g.sport }}</span><span>{{ g.side or "vs " }}{% if g.rank %}{{ g.rank }} {% endif %}{{ g.opponent }}{% if g.at %} <small>{{ g.at }}</small>{% endif %}</span>{% endset %}
+{% if g.href %}<a class="pc-game" href="{{ g.href }}" data-opens-panel draggable="false" title="{{ g.title }}. {{ g.says }}" aria-label="Game: {{ g.title }}{% if g.at %}, {{ g.at }}{% endif %}. {{ g.says }}">{{ what }}</a>
+{% else %}<span class="pc-game" title="{{ g.title }}">{{ what }}</span>{% endif %}
 {% endmacro %}
 
 {# A form that adds or skips the suggestions it names. #}
@@ -171,6 +179,10 @@
     </form>
     {% endif %}
   </div>
+  {% if cal.sports %}<div class="sportbar" role="group" aria-label="Gators games on the calendar">
+    {% for w in cal.sports %}<a class="switch" role="switch" aria-checked="{{ 'true' if w.on else 'false' }}" href="{{ w.href }}"><i aria-hidden="true"></i>{{ w.label }} ({{ w.count }})</a>{% endfor %}
+    {{ tip("Gators games", side.games.source ~ (" Open a game to plan something around it." if scope.can_edit else "")) }}
+  </div>{% endif %}
   {% if scope.can_edit %}<p class="caption small" id="plantip">Drag to move{% if cal.span == "semester" %}, across months too{% endif %} · click to edit · click a day to add · Alt+arrows move with the keyboard <button type="button" class="linkbtn" data-hides-tip hidden>Hide tip</button></p>{% endif %}
   <div class="legend planlegend">
     <span><i class="l-planned"></i>Planned</span>{% if cal.suggest.on %}<span><i class="l-suggested"></i>Suggested, not planned yet</span><span><i class="l-over"></i>Over budget</span>{% endif %}<span><i class="l-club"></i>Club calendar</span><span><i class="l-dot"></i>No cost yet</span>
@@ -197,7 +209,7 @@
       <div class="pc-day{% if not d.inside %} out{% endif %}{% if d.near %} near{% endif %}{% if d.odd %} odd{% endif %}{% if d.today %} today{% endif %}{% if d.weekend %} we{% endif %}{% if d.empty %} empty{% endif %}" data-date="{{ d.date }}"{% if d.drop %} data-drop{% endif %}{% if d.inside %} role="group" aria-label="{{ d.name }}"{% else %} aria-hidden="true"{% endif %}>
         {% if d.inside %}{% if d.add %}<a class="pc-num pc-add" href="{{ d.add }}" data-opens-panel draggable="false" title="Add an event on this day" aria-label="{{ d.number }}. Add an event on {{ d.name }}">{% if d.month %}<span class="pc-mon">{{ d.month }}</span> {% endif %}{{ d.number }}</a>{% else %}<span class="pc-num">{% if d.month %}<span class="pc-mon">{{ d.month }}</span> {% endif %}{{ d.number }}</span>{% endif %}
         {% elif d.near %}<span class="pc-num" title="Drop an event here to move it to {{ d.name }}">{{ d.number }}</span>{% endif %}
-        {% for c in d.chips %}{{ chip(c) }}{% endfor %}
+        {% for c in d.chips %}{{ chip(c) }}{% endfor %}{% for g in d.games %}{{ gameline(g) }}{% endfor %}
       </div>
       {% endfor %}{% endfor %}
     </div>
@@ -206,7 +218,7 @@
       {% if d.heading %}<h3 class="pc-agenda-month">{{ d.heading }}</h3>{% endif %}
       <div class="pc-agenda-day{% if d.today %} today{% endif %}" data-date="{{ d.date }}" role="group" aria-label="{{ d.name }}">
         <div class="pc-agenda-date" aria-hidden="true"><span>{{ d.dow }}</span><b>{{ d.number }}</b></div>
-        <div class="pc-agenda-items">{% for c in d.chips %}{{ chip(c) }}{% endfor %}</div>
+        <div class="pc-agenda-items">{% for c in d.chips %}{{ chip(c) }}{% endfor %}{% for g in d.games %}{{ gameline(g) }}{% endfor %}</div>
       </div>
       {% else %}<p class="pc-agenda-empty">{{ cal.nothing }}</p>
       {% endfor %}
@@ -217,7 +229,8 @@
   <section class="yourplan" id="yourplan">
     <header>
       <h2 class="sectionhead small">Your plan · {{ mine.count }}, {{ mine.total }}</h2>
-      {% if mine.new %}<a class="btn small" href="{{ mine.new }}" data-opens-panel><span class="icon" aria-hidden="true">add</span>Add event</a>{% endif %}
+      <span class="actrow"><a class="btn small" href="/events/schedule.xlsx?semester={{ semester | urlencode }}" download title="The club calendar and {{ 'your plan' if scope.scoped else 'every plan' }} as a spreadsheet, to keep in the Drive."><span class="icon" aria-hidden="true">download</span>Download</a>
+      {% if mine.new %}<a class="btn small" href="{{ mine.new }}" data-opens-panel><span class="icon" aria-hidden="true">add</span>Add event</a>{% endif %}</span>
     </header>
     <p class="caption small planshared">{{ mine.shared }}{% if mine.changed %} {{ mine.changed }}{% endif %}</p>
     {% if mine.missing %}<p class="plannote"><span class="pc-dot" aria-hidden="true"></span>{{ mine.missing }}</p>{% endif %}
@@ -248,35 +261,26 @@
 <div class="plancol planside" id="suggestions">
   <details class="payfold plangames" id="games"{% if side.games.open %} open{% endif %}>
     <summary>{{ side.games.label }}</summary>
-    {% if side.games.hoops %}
-    <h3 class="gamehead">Men's basketball at home ({{ side.games.hoops | length }})</h3>
-    <ul class="idealist gamelist">
-      {% for g in side.games.hoops %}
+    {% for sport in side.games.groups %}
+    <h3 class="gamehead">{{ sport.name }} ({{ sport.lines | length }})</h3>
+    <ul class="idealist gamelist" tabindex="0" aria-label="{{ sport.name }} games">
+      {% for g in sport.lines %}
       <li>{% if g.href %}<a class="btn small" href="{{ g.href }}" data-opens-panel title="{{ g.says }}">{% else %}<span class="gameline">{% endif %}
-        {%- if g.planned %}<span class="icon" aria-hidden="true">check</span><span class="sr">In your plan: </span>{% endif %}{{ g.day }} · {% if g.rank %}<b>{{ g.rank }} {{ g.opponent }}</b>{% else %}{{ g.opponent }}{% endif %}{% if g.at %} · {{ g.at }}{% endif %}
+        {%- if g.planned %}<span class="icon" aria-hidden="true">check</span><span class="sr">In your plan: </span>{% endif %}{{ g.day }} · {{ g.side }}{% if g.rank %}<b>{{ g.rank }} {{ g.opponent }}</b>{% else %}{{ g.opponent }}{% endif %}{% if g.where == "Neutral site" %} (neutral site){% endif %}{% if g.at %} · {{ g.at }}{% endif %}
         {%- if g.href %}</a>{% else %}</span>{% endif %}</li>
       {% endfor %}
     </ul>
-    <p class="caption small">{% if scope.can_edit %}Pick a game to plan something around it. {% endif %}{{ side.games.hoops_note }}</p>
-    {% endif %}
-    {% if not side.games.football %}{% if not side.games.hoops %}<p class="caption small">{{ side.games.none }}</p>{% endif %}
     {% else %}
-    {% if side.games.hoops %}<h3 class="gamehead">Football</h3>{% endif %}
-    {% if not side.games.rows %}<p class="caption small">{{ side.games.none }}</p>
-    {% else %}
-    <div class="grid plain gametable">
-      <table>
-        <thead><tr><th scope="col">Date</th><th scope="col">Opponent</th><th scope="col">Where</th></tr></thead>
-        <tbody>{% for g in side.games.rows %}<tr><td data-label="Date">{{ g.day }}</td><td data-label="Opponent">{{ g.opponent }}</td><td data-label="Where">{{ g.where }}</td></tr>{% endfor %}</tbody>
-      </table>
-    </div>
-    <p class="caption small">{{ side.games.caption }}</p>
-    {% endif %}
+    <p class="caption small">{{ side.games.none }}</p>
+    {% endfor %}
+    {% if side.games.groups %}<p class="caption small">{% if scope.can_edit %}Pick a game to plan something around it. {% endif %}{{ side.games.source }}</p>{% endif %}
+    {% if side.games.football %}
+    {% if side.games.caption %}<p class="caption small">{{ side.games.caption }}</p>{% endif %}
     {% if side.games.can_edit %}
-    <form method="post" action="/events/plan/games/fetch" class="inline">
+    {% if not side.games.live %}<form method="post" action="/events/plan/games/fetch" class="inline">
       <input type="hidden" name="back" value="{{ closed }}">
       <button class="btn small" type="submit" title="One AI call that searches the web for the Gators football schedule. Replaces this list.">Fetch with AI</button>
-    </form>
+    </form>{% endif %}
     <form method="post" action="/events/plan/games" class="gameform">
       <input type="hidden" name="back" value="{{ closed }}">
       <p class="caption small">Fix or add games. Leave the date empty when it isn't announced yet; clear an opponent to take a game off.</p>
