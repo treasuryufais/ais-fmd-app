@@ -32,6 +32,10 @@ class Update:
 
 
 UPDATES = (
+    Update(107, date(2026, 12, 31), "Pair charges faster", (
+        "The treasurer can match charges to events one at a time, with number keys.",
+        "An event that was already over when something was bought is no longer offered as its match.",
+    )),
     Update(106, date(2026, 12, 31), "Count who came", (
         "Events has a new Attendance page. On the day of your event, tap + as people walk in, or type the number after.",
         "It lists your past events that still need a number, so you can fill them in together.",

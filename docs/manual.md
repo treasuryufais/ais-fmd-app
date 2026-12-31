@@ -224,7 +224,11 @@ Committee, to plan their events.
   earlier term to see how it ended.
 - **Events > Charges.** Your weekly step after an import: say which event each charge paid for, so each event shows
   its real cost. VPs do not have this page. The site guesses first; confirm it, pick another event, or say no event
-  was needed. **View: Table**
+  was needed. **Pair one at a time** is the quickest way through a backlog: it shows one charge and up to three events
+  it can have paid for, across every month. Press 1, 2 or 3 to pick, N for "Not for an event", S to skip. It only
+  offers events the days allow: food bought the day of or the day before, a venue on its day, a bar that night. A
+  charge with no purchase day from the bank may post up to three days late, and a person may be paid back for three
+  weeks. Every charge comes up once; **Change it** goes back to the last one. **View: Table**
   lists the month's open charges with the event each one probably paid for. Tick the right ones, pick an
   event where the guess is wrong, and link them all with one button. You can turn
   a guessed link down in one click.

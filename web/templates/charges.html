@@ -4,6 +4,7 @@
 {% block heading %}
 <h1>Charges</h1>
 <p class="lede">{% if scope.scoped and scope.title %}{{ scope.title }}'s charges next to the events they paid for. Say which event each one was for, or that it needed none.{% elif scope.scoped %}Charges next to the events they paid for.{% else %}Every charge next to the event it paid for. Say which event each one was for, or that it needed none.{% endif %}</p>
+{% if scope.is_treasurer and state == "map" %}<p class="pairlink"><a class="btn" href="/events/charges/pair">Pair one at a time</a></p>{% endif %}
 {% if not scope.can_act %}<p class="viewonly"><span class="pill muted">View only</span></p>{% endif %}
 {% endblock %}
 
