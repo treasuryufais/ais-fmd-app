@@ -175,6 +175,8 @@
   {% if panel.more %}<p class="caption">{{ panel.more }}</p>{% endif %}
   {% if panel.description %}<p class="caption">{{ panel.description }}</p>{% endif %}
 
+  {% if panel.came_href %}<p><a class="btn" href="{{ panel.came_href }}">{{ "Change attendance" if panel.came else "Add attendance" }}</a></p>{% endif %}
+
   {% if not panel.mine %}
   <h3>Spending</h3>
   <p class="caption">{{ panel.hidden }}</p>

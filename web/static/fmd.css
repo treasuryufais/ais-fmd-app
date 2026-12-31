@@ -1814,6 +1814,41 @@ dialog.planeditor { width: min(620px, 94vw); }
   .turn-q { max-width: 100%; }
 }
 
+/* --- Events > Attendance: made for one thumb at the door ------------------------------------ */
+.camelist { list-style: none; margin: 0; padding: 0; }
+.came { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 24px; padding: 12px 0; scroll-margin-top: 88px; }
+.came + .came { border-top: 1px solid var(--hair); }
+.camewhat { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.camewhat .caption, .camekept { margin: 0; }
+.camecard { margin: 16px 0; }
+.stepper .btn .icon { font-size: 22px; }
+.camefixed { font-variant-numeric: tabular-nums; }
+.came .fielderr, .camekept { grid-column: 1 / -1; margin: 0; }
+.stepper { display: grid; grid-template-columns: 44px 104px 44px; gap: 8px; align-items: center; touch-action: manipulation; }
+.stepper .btn { width: 44px; height: 44px; padding: 0; display: inline-grid; place-items: center; }
+.stepper .btn[hidden] { display: none; }
+.stepper .btn:active { transform: scale(.97); }
+.stepper .control { height: 44px; padding: 0 8px; font-size: 17px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.stepper .control::placeholder { font-weight: 400; font-size: 15px; }
+.came.bad .control { border-color: var(--attention); }
+.stepper .btn[hidden] + .control { grid-column: 1 / -1; }
+.cameform .savebar[hidden] { display: none; }
+.cameform .savebar .btn { height: 44px; }
+.came.big { grid-template-columns: minmax(0, 1fr); gap: 16px; justify-items: center; text-align: center; padding: 8px 0 16px; }
+.came.big .camewhat b { font-size: 20px; }
+.came.big .stepper { grid-template-columns: 72px 136px 72px; gap: 12px; }
+.came.big .stepper .btn { width: 72px; height: 72px; border-radius: 50%; }
+.came.big .stepper .btn .icon { font-size: 32px; }
+.came.big .stepper input.control { height: 88px; line-height: 88px; font-size: 52px !important; font-weight: 700; letter-spacing: -.02em; border-radius: 20px; }
+.came.big .stepper .control::placeholder { font-size: 52px; font-weight: 700; line-height: 88px; }
+.camesave { display: block; width: min(100%, 304px); height: 48px; margin: 0 auto 4px; }
+@media (max-width: 640px) {
+  .came:not(.big) { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .came:not(.big) .stepper { grid-template-columns: 48px minmax(0, 1fr) 48px; }
+  .came:not(.big) .stepper .btn { width: 48px; height: 48px; }
+  .came:not(.big) .stepper .control { height: 48px; }
+}
+
 /* --- Pressing, and what the phone and tablet change about the glass ------------------- */
 :is(.tablebox > summary, .payfold, .sg-card, .empty, .turn-a, .agenda-day, .pc-agenda-day) {
   background: var(--glass-thick); box-shadow: inset 0 0 0 1px var(--rim), 0 1px 2px var(--drop-near);

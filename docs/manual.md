@@ -29,7 +29,7 @@ Regular members do not sign in.
 
 **On a computer.** The tabs sit in one bar across the top. Your role, on the right, opens a menu: the
 admin pages (treasurer and president), light or dark, and sign out. Most pages have a second row of
-views under the title, for example My Plan has Planner and Spreadsheet, and the treasurer's Events has Calendar, Plan and Charges. If the window is too narrow
+views under the title, for example My Plan has Planner and Spreadsheet, and the treasurer's Events has Calendar, Attendance, Plan and Charges. If the window is too narrow
 for every tab, the ones that do not fit are under **More**, at the end of the bar.
 
 **On a phone.** The same bar, with shorter tabs. The tab for the page you are on is always there; the
@@ -145,7 +145,19 @@ set.
 ### 4. Events: what is the club doing, and what did ours cost?
 
 The club calendar, with what each of your own events cost once the treasurer has matched its charges. Click an event
-to see its purchases. There is nothing to fill in or tick here.
+to see its purchases.
+
+**Attendance**, the second view, is where you say how many came. It is made for a phone:
+
+- On the day of an event, open it (My Committee has a **Count who comes** button that day). Tap **+** for each person
+  as they walk in, or type the number at the end, then **Save today's number**. If your phone closes the page first,
+  the count is still there when you open it again, marked as not saved.
+- **Needs a number** lists your past events that have none. Type the ones you know, leave the rest empty, and save
+  them together. Pick an earlier semester to fill in that one.
+- An event that is only in My Plan goes on the club calendar when you save its number.
+- If your co-VP saved a different number while you had the page open, it tells you before it saves over theirs.
+
+Numbers can be changed later. Only your own committee's events are listed.
 
 ## For the treasurer
 
@@ -216,6 +228,8 @@ Committee, to plan their events.
   lists the month's open charges with the event each one probably paid for. Tick the right ones, pick an
   event where the guess is wrong, and link them all with one button. You can turn
   a guessed link down in one click.
+- **Events > Attendance.** How many came to each event, for every committee. VPs fill in their own; you can add or
+  correct any of them.
 - **Events > Plan.** Pick a committee to see, and change, the same plan its VP is working on.
 - **My Committee.** Pick any committee to see exactly what its VP sees.
 - **See the app as** (profile menu, treasurer only). Opens the whole site the way the President or a

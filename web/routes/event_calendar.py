@@ -29,11 +29,13 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
+import pandas as pd
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 from starlette.datastructures import FormData, QueryParams, UploadFile
 from starlette.exceptions import HTTPException as FormRefused
 
+import attendance
 import clubevents
 import data
 import identity as who
@@ -85,6 +87,11 @@ def _page(request: Request, identity: Identity, asked: clubevents.Asked, *, stag
         return render.page(request, "events.html", context | {"state": "no-term"}, status=code)
     asked = view["asked"]
     panel = clubevents.panel(book, asked.event) if asked.event is not None else None
+    if panel and not panel["missing"]:
+        event = book.event(asked.event)
+        named = dict(zip(book.terms["TermID"], book.terms["Semester"]))
+        panel["came_href"] = attendance.link_for(identity, event, str(named.get(event["term_id"]) or ""))
+        panel["came"] = pd.notna(event["attendance"])
     return render.page(request, "events.html", context | {
         "v": view, "asked": asked, "panel": panel,
         "here": asked.href(), "closed": asked.href(event=None),

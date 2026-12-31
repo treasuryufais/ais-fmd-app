@@ -25,6 +25,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 
 import apart
+import attendance
 import charts as draw
 import data
 import identity as who
@@ -165,6 +166,25 @@ def ahead(identity: Identity, bundle, committee_id: int, semester: str) -> dict 
     return {"title": f"Start here: {coming}" if fresh else f"Next: {coming}", "semester": coming, "steps": steps, "why": why}
 
 
+def _came(identity: Identity, committee_id: int, semester: str) -> dict | None:
+    """For a VP: today's event to count people into, or how many past ones have no number yet."""
+    if not identity.committee_scoped or identity.committee_id != committee_id or not attendance.may_record(identity):
+        return None
+    try:
+        sheet = attendance.open_sheet(identity, attendance.Asked(semester=semester))
+    except Exception:  # noqa: BLE001 - a nudge is never a reason to break the page it is on
+        return None
+    if sheet.semester != semester:
+        return None
+    if sheet.now:
+        return {"lead": "Today:", "text": f"{sheet.now[0].title}.", "action": "Count who comes", "href": sheet.asked.href()}
+    if sheet.missing:
+        count = len(sheet.missing)
+        return {"lead": f"{count} {'event needs' if count == 1 else 'events need'} a number", "text": "of how many came.",
+                "action": "Add attendance", "href": sheet.asked.href()}
+    return None
+
+
 def _updates(transactions: pd.DataFrame, line_ids: tuple[int, ...]) -> dict | None:
     """What happened to charges this committee flagged, and charges moved into it."""
     own, arrivals = _or_none(repo.load_flags, line_ids), _or_none(repo.load_flags_moved_into, line_ids)
@@ -293,6 +313,7 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
     body = {
         "title": chosen_name,
         "ahead": ahead(identity, bundle, committee_id, semester),
+        "came": _came(identity, committee_id, semester),
         "freshness": vp_metrics.freshness_text(transactions, uploaded),
         "empty": None,
     }

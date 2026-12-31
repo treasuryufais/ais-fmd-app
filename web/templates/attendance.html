@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% from "_tip.html" import tip %}
+{% block title %}Attendance{% endblock %}
+{% block heading %}
+<h1>Events</h1>
+<p class="lede">{% if state == "sheet" and s.can_record %}How many came to each event{% if s.title %} {{ s.title }} held{% endif %}.{% else %}How many came to each event.{% endif %}</p>
+{% endblock %}
+
+{# One event's number. − and + are for the door; the box takes a typed number. The value the page opened with goes
+   along, so a number somebody else saved in the meantime is never written over unseen. #}
+{% macro count(h, big=false) %}
+{% set shown = typed[h.ref] if h.ref in typed else (h.came if h.came is not none else "") %}
+{% set wrong = problems.get(h.ref) %}
+<li class="came{% if big %} big{% endif %}{% if wrong %} bad{% endif %}" id="{{ h.ref }}">
+  <div class="camewhat">
+    <b>{{ h.title }}</b>
+    <span class="caption small">{{ h.when }}{% if h.place %}, {{ h.place }}{% endif %}{% if not s.title and h.committee %}. {{ h.committee }}{% endif %}{% if h.expected %}. Planned for {{ h.expected }}{% endif %}</span>
+    {% if h.came is not none and h.source %}<span class="caption small">Saved from the {{ h.source }}</span>{% endif %}
+  </div>
+  {% if s.can_record %}
+  <div class="stepper" data-count="{{ h.ref }}" data-saved="{{ h.came if h.came is not none else '' }}">
+    <input type="hidden" name="was-{{ h.ref }}" value="{{ h.came if h.came is not none else '' }}">
+    <button class="btn" type="button" data-by="-1" aria-label="One fewer at {{ h.title }}" hidden><span class="icon" aria-hidden="true">remove</span></button>
+    <input class="control" name="came-{{ h.ref }}" value="{{ shown }}" inputmode="numeric" pattern="[0-9,]*" autocomplete="off" maxlength="6" enterkeyhint="done"
+      aria-label="How many came to {{ h.title }}, {{ h.when }}" placeholder="{{ '0' if big else 'How many' }}"{% if wrong %} aria-invalid="true" aria-describedby="wrong-{{ h.ref }}"{% endif %}>
+    <button class="btn" type="button" data-by="1" aria-label="One more at {{ h.title }}" hidden><span class="icon" aria-hidden="true">add</span></button>
+  </div>
+  {% else %}<b class="camefixed">{{ h.came if h.came is not none else "No number" }}</b>{% endif %}
+  {% if wrong %}<p class="fielderr" id="wrong-{{ h.ref }}">{{ wrong }}</p>{% endif %}
+</li>
+{% endmacro %}
+
+{% macro opened() %}
+<form method="post" action="/events/attendance/save" class="cameform" data-came>
+  <input type="hidden" name="semester" value="{{ s.semester }}">{% if s.asked.committee %}<input type="hidden" name="committee" value="{{ s.asked.committee }}">{% endif %}
+{% endmacro %}
+
+{% block body %}
+{% if state == "unassigned" %}
+<div class="empty"><p><b>No committee assigned to your account</b></p><p>Ask the treasurer to add your email under Officer Access.</p></div>
+{% else %}
+
+{% if problems %}<p class="notice warn" role="alert">Nothing was saved yet. Check the {{ "number" if problems | length == 1 else "numbers" }} marked below.</p>{% endif %}
+
+{% if s.now %}
+<section class="card camecard" aria-labelledby="now-title">
+  <div class="cardhead"><h2 class="big" id="now-title">Today</h2>{% if s.can_record %}{{ tip("counting", "Tap + for each person as they come in, or type the number at the end. A count you haven't saved is kept on this phone if the page closes.") }}{% endif %}</div>
+  {{ opened() }}
+    <ul class="camelist">{% for h in s.now %}{{ count(h, true) }}{% endfor %}</ul>
+    {% if s.can_record %}<button class="btn primary camesave" type="submit">Save today's {{ "number" if s.now | length == 1 else "numbers" }}</button>{% endif %}
+  </form>
+</section>
+{% elif s.next %}
+<p class="notice info">Next: <b>{{ s.next.title }}</b>, {{ s.next.when }}. A counter for it opens here that day.</p>
+{% endif %}
+
+<form class="pick {{ 'two' if s.committees else '' }}" method="get" action="/events/attendance" onchange="this.submit()">
+  <label class="field"><span>Semester</span>
+    <select class="control" name="semester">{% for name in s.semesters %}<option {% if name == s.semester %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+  {% if s.committees %}
+  <label class="field"><span>Committee</span>
+    <select class="control" name="committee"><option value="">All committees</option>{% for c in s.committees %}<option value="{{ c.id }}" {% if c.id == s.asked.committee %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>
+  {% endif %}
+  <noscript><button class="btn" type="submit">Show</button></noscript>
+</form>
+
+{% if s.elsewhere %}
+<p class="notice nudge"><span>{{ s.elsewhere[0] }} has {{ s.elsewhere[1] }} {{ "event" if s.elsewhere[1] == 1 else "events" }} with no number.</span><a class="btn" href="{{ elsewhere_href }}">Open {{ s.elsewhere[0] }}</a></p>
+{% endif %}
+
+{% if s.missing %}
+<section class="card camecard" aria-labelledby="missing-title">
+  <div class="cardhead"><h2 class="big" id="missing-title">Needs a number</h2><span class="pill muted">{{ s.missing | length }}</span>{{ tip("these numbers", "Fill in the ones you know and leave the rest empty. Suggestions for next semester use them to guess how many will come and what it will cost.") }}</div>
+  {{ opened() }}
+    <ul class="camelist">{% for h in s.missing %}{{ count(h) }}{% endfor %}</ul>
+    {% if s.can_record %}<div class="savebar" data-bar><p data-says>Save what you typed.</p><button class="btn" type="submit">Save numbers</button></div>{% endif %}
+  </form>
+</section>
+{% endif %}
+
+{% if s.recorded %}
+<section class="card camecard" aria-labelledby="saved-title">
+  <div class="cardhead"><h2 class="big" id="saved-title">Saved</h2><span class="pill muted">{{ s.recorded | length }}</span></div>
+  {{ opened() }}
+    <ul class="camelist">{% for h in s.recorded %}{{ count(h) }}{% endfor %}</ul>
+    {% if s.can_record %}<div class="savebar" data-bar><p data-says>Save what you typed.</p><button class="btn" type="submit">Save numbers</button></div>{% endif %}
+  </form>
+</section>
+{% endif %}
+
+{% if not s.held %}
+<div class="empty"><p><b>No events held yet in {{ s.semester }}</b></p><p>Each one appears here on its day, ready for a number.</p></div>
+{% endif %}
+{% endif %}
+{% endblock %}
+{% block after %}<script src="{{ static('attendance.js') }}"></script>{% endblock %}
