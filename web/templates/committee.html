@@ -46,6 +46,7 @@
   </ol>
 </section>
 {% endif %}
+{% if b.came %}<p class="notice nudge"><span><b>{{ b.came.lead }}</b> {{ b.came.text }}</span><a class="btn" href="{{ b.came.href }}">{{ b.came.action }}</a></p>{% endif %}
 <p class="caption small">{{ b.freshness }}</p>
 
 {% if b.empty %}

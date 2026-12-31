@@ -32,6 +32,11 @@ class Update:
 
 
 UPDATES = (
+    Update(106, date(2026, 12, 31), "Count who came", (
+        "Events has a new Attendance page. On the day of your event, tap + as people walk in, or type the number after.",
+        "It lists your past events that still need a number, so you can fill them in together.",
+        "My Committee has a button to it on the day of an event.",
+    )),
     Update(104, date(2026, 12, 26), "Two people, one plan", (
         "My Plan: two VPs can work on the plan at the same time. Changes to different events are all kept.",
         "If someone changed the same thing after you opened it, the page tells you who and what before it saves over it.",

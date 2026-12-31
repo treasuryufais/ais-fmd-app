@@ -79,6 +79,8 @@ PAGES: tuple[Page, ...] = (
           Tab("Needs attention", "/transactions/review", "ReviewQueue.py", Role.TREASURER, built=True)),
     _page("events", "Events", "calendar_month", Role.MEMBER, "EventsHub.py",
           Tab("Calendar", "/events", "Events.py", built=True),
+          # Who came, counted or typed on a phone: a VP's own committee's events, the treasurer's all of them.
+          Tab("Attendance", "/events/attendance", "Events.py", Role.OFFICER, built=True),
           # A VP has the planner under My Plan, so Events is the club calendar for them. Matching charges to
           # events is the treasurer's weekly job, not a VP's (Mason, 2026-12-26).
           Tab("Plan", "/events/plan", "EventPlan.py", Role.OFFICER, for_vp=False, built=True),

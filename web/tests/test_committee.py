@@ -311,7 +311,9 @@ def test_a_vp_between_terms_is_shown_the_next_semesters_events_to_plan(visit, mo
     card = _ahead(visit("vp").get("/committee").text)
     assert "3 events planned, about $200.50." in card
     assert card.count("check_circle") == 1 and card.count("(started)") == 1
-    assert asked == [("plan", (OWN_COMMITTEE,), "Spring 2027")]
+    # Fall's plan is read too, for the past events that still need an attendance number. Never another committee's.
+    assert ("plan", (OWN_COMMITTEE,), "Spring 2027") in asked
+    assert {own for _, own, _ in asked} == {(OWN_COMMITTEE,)} and {when for _, _, when in asked} <= {"Fall 2026", "Spring 2027"}
 
 
 def test_the_next_semester_card_is_only_for_a_vp_on_their_latest_term_once_it_is_over(visit, monkeypatch):

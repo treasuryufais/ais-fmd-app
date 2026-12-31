@@ -41,6 +41,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 import apart
+import attendance
 import boot  # noqa: F401
 import identity as who
 import memo
@@ -722,6 +723,8 @@ def _items(book: Book, asked: Asked) -> list[dict]:
     """Everything on the semester's calendar: the plan, the suggestions once asked for, and what the club already has on."""
     items = []
     linked = {plan_costs.club_event_id(r.get("suggestion_key")) for r in book.rows}
+    # An event held from the plan goes on the club calendar when its attendance is saved (attendance.py), unlinked.
+    own = {attendance.key_of(r) for r in book.rows}
     for row in book.rows:
         day = pd.to_datetime(row.get("event_date"), errors="coerce")
         if pd.isna(day):
@@ -746,7 +749,7 @@ def _items(book: Book, asked: Asked) -> list[dict]:
                       "state": SUGGESTED if rec.within_budget else SUGGESTED_OVER,
                       "tip": f"Suggestion, not planned yet: {rec.reason}"})
     for event in book.club.itertuples():
-        if int(event.event_id) in linked:
+        if int(event.event_id) in linked or getattr(event, "external_key", None) in own:
             continue                    # it is in the plan: one chip, not two
         starts = text(getattr(event, "start_time", ""))
         items.append({"id": f"c:{int(event.event_id)}", "day": event.day, "title": str(event.title),
