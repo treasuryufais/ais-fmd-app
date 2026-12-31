@@ -26,10 +26,11 @@ import data
 import identity as who
 import memo
 import nav
+import planpace
 import render
 import treasury as treasury_view
 from ais_fmd.auth import Identity, Role
-from ais_fmd.config.categories import committee_name
+from ais_fmd.config.categories import BUDGETED_COMMITTEE_IDS, committee_name
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import alerts as alert_domain
 from ais_fmd.domain import committee_plan
@@ -207,6 +208,14 @@ def _part_of_day() -> str:
     return "morning" if hour < 12 else "afternoon" if hour < 18 else "evening"
 
 
+def _budgeted(bundle, term_id: str | None) -> list[int]:
+    """The committees with a budget this term, whose events a projection would be missing without a plan."""
+    if bundle.budgets.empty or not term_id:
+        return []
+    rows = bundle.budgets[(bundle.budgets["termid"] == term_id) & (pd.to_numeric(bundle.budgets["budget_amount"], errors="coerce") > 0)]
+    return sorted({int(i) for i in rows["committeeid"]} & set(BUDGETED_COMMITTEE_IDS))
+
+
 def _overview(identity: Identity, bundle, semester: str, clock, prior: str | None, *, past: bool = False) -> dict:
     balances = repo.load_statement_balances()
     # The Treasurer and the President plan cash against the real budgets, hidden buffer included.
@@ -245,6 +254,16 @@ def _overview(identity: Identity, bundle, semester: str, clock, prior: str | Non
         status = _pill(f"{ratio:.1f}× pace", "over")
 
     committees = pace.committee_pace(bundle.transactions, bundle.budgets, bundle.terms, clock)
+    # Where the term ends if the planned events cost what their plans say. A term that is over has nothing ahead of it.
+    today = datetime.now(CAMPUS).date()
+    plan = None if today > clock.end.date() else planpace.load(None, semester, today)
+    line = plan.line(actual, today, clock.start.date(), clock.end.date()) if plan and plan.total else []
+
+    def pace_chart(t):
+        figure = charts.spend_pace(spent, prior_spent, clock, budget=budget_total, prior_label=prior)
+        if line:
+            planpace.draw_on(figure, [((day - clock.start.date()).days, value) for day, value in line], t)
+        return figure
 
     summary = dues_domain.summarize(bundle.transactions, bundle.terms, semester)
     roster = repo.load_members(term_id) if term_id else None
@@ -276,7 +295,8 @@ def _overview(identity: Identity, bundle, semester: str, clock, prior: str | Non
             + (" Budgets are counted in full, hidden buffer included." if held and not runway.finished else "")
         ),
         "pace_status": status,
-        "pace": draw.draw(lambda t: charts.spend_pace(spent, prior_spent, clock, budget=budget_total, prior_label=prior)),
+        "pace": draw.draw(pace_chart), "pace_planned": bool(line),
+        "pace_says": planpace.says(plan, actual, budget_total, budgeted=_budgeted(bundle, term_id)),
         "watch": _pace_rows(committees, clock.fraction, held={committee_name(c): v for c, v in held.items()})
         if not committees.empty else None,
         "committee_count": len(committees),

@@ -67,6 +67,8 @@ events. Last semester is still in the **Semester** box on My Committee, My Trans
   weeks after the last ticket, sale or bill. **Passport** has its own small budget and is meant to be paid for by the
   ISOM department. Nothing else works this way: road trips, socials and dues do not lower Spent.
 - **Left at term end** assumes you keep spending at the pace you have so far.
+- **Spending pace** has a dashed blue line once your plan has costs: where the term ends if your events cost what My
+  Plan says. It moves when you add an event or change a cost. Home shows the same line for every committee together.
 - A **?** beside a figure or a chart explains it. Tap it, or point at it.
 - **This term vs. past terms** sets this semester beside earlier ones. Each percentage is the share of that
   semester's own budget that was spent: 50% means half of it.

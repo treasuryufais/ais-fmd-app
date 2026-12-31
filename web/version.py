@@ -32,6 +32,10 @@ class Update:
 
 
 UPDATES = (
+    Update(108, date(2026, 12, 31), "See where the term will end", (
+        "The spending pace charts on Home and My Committee add your planned events, as a dashed blue line.",
+        "The line moves when an event is added or its cost changes in the plan.",
+    )),
     Update(107, date(2026, 12, 31), "Pair charges faster", (
         "The treasurer can match charges to events one at a time, with number keys.",
         "An event that was already over when something was bought is no longer offered as its match.",
