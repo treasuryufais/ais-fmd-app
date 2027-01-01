@@ -1,4 +1,4 @@
-"""Between terms a VP's pages open on the next semester, before anything is charged to it (Mason, 2026-12-24)."""
+"""The pages move on to the next semester before anything is charged to it: a VP's in the break, everyone's on its first day."""
 
 from __future__ import annotations
 
@@ -34,6 +34,7 @@ def spring(monkeypatch):
                                                  end_date=pd.Timestamp("2027-05-08"))
     ready = dataclasses.replace(bundle, terms=pd.concat([terms, row], ignore_index=True))
     monkeypatch.setattr(repo, "load_bundle", lambda: ready)
+    monkeypatch.setattr(repo, "load_terms", lambda: ready.terms)
     now = {"day": end + pd.Timedelta(days=6)}
     monkeypatch.setattr(freshterm, "today", lambda: now["day"])
     monkeypatch.setattr(committee, "today", lambda: now["day"])
@@ -61,9 +62,11 @@ def test_the_rule(spring):
     assert freshterm.opens_on(vp, ready) == SPRING and freshterm.is_fresh(vp, ready, SPRING) and not freshterm.is_fresh(vp, ready, FALL)
     for name in ("treasurer", "president", "admin"):
         assert freshterm.opens_on(PEOPLE[name], ready) == FALL and not freshterm.is_fresh(PEOPLE[name], ready, SPRING), name
-    # Well into the spring with no statement uploaded yet, it is still the spring.
-    spring("2027-02-01")
-    assert freshterm.opens_on(vp, ready) == SPRING
+    # From the spring's first day it is the spring for everyone, and still is weeks on with no statement uploaded.
+    for day in ("2027-01-01", "2027-02-01"):
+        spring(day)
+        for name in ("vp", "treasurer", "president", "admin"):
+            assert freshterm.opens_on(PEOPLE[name], ready) == SPRING and freshterm.is_fresh(PEOPLE[name], ready, SPRING), (day, name)
     # While the fall runs, the fall.
     spring("2026-11-01")
     assert freshterm.opens_on(vp, ready) == FALL and not freshterm.is_fresh(vp, ready, SPRING)
@@ -130,6 +133,31 @@ def test_events_open_on_the_springs_first_month(visit, spring, monkeypatch):
 
 
 @pytest.mark.parametrize("person", ["treasurer", "president"])
-def test_everyone_else_still_opens_on_the_term_with_charges(visit, spring, person):
+def test_everyone_else_stays_on_the_term_with_charges_until_the_next_one_starts(visit, spring, person):
     page = visit(person).get("/committee", params={"committee": OTHER_COMMITTEE}).text
     assert _chosen(page) == FALL and "aheadcard" not in page
+
+
+EVERY_PAGE = ("/", "/dues", "/dues/roster", "/transactions", "/alerts", "/committee", "/events/attendance")
+
+
+@pytest.mark.parametrize("person", ["treasurer", "president", "admin"])
+def test_on_the_springs_first_day_every_page_opens_on_it(visit, spring, person):
+    """Mason, 2027-01-01: "it's now the first so it should be defaulting to spring"."""
+    spring("2027-01-01")
+    for address in EVERY_PAGE:
+        reply = visit(person).get(address)
+        if reply.status_code == 403:          # not every role has every page
+            continue
+        assert reply.status_code == 200 and _chosen(reply.text) == SPRING, address
+        fall = visit(person).get(address, params={"semester": FALL})
+        assert fall.status_code == 200 and _chosen(fall.text) == FALL, address
+
+
+def test_an_empty_first_day_says_so_and_home_still_asks_for_the_budgets(visit, spring):
+    spring("2027-01-01")
+    assert "No charges in Spring 2027 yet" in visit("treasurer").get("/transactions").text
+    home = visit("treasurer").get("/").text
+    assert re.search(r"(No budgets set|without a budget) for Spring 2027", home)
+    assert re.search(r"(No budgets set|without a budget) for Spring 2027", visit("treasurer").get("/", params={"semester": FALL}).text)
+    assert "No budgets set" not in visit("president").get("/").text

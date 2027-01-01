@@ -24,13 +24,14 @@ import memo
 import nav
 import render
 import tables
+from freshterm import opens_on
 from ais_fmd.auth import Identity
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import dues as dues_domain
 from ais_fmd.domain import dues_checks
 from ais_fmd.domain import roster as roster_domain
 from ais_fmd.domain.money import format_currency
-from ais_fmd.domain.terms import default_semester, ordered_semesters, term_id_for_semester
+from ais_fmd.domain.terms import ordered_semesters, term_id_for_semester
 
 router = APIRouter()
 _gate = who.tab("dues", "/dues")
@@ -172,7 +173,7 @@ def dues(request: Request, identity: Identity = Depends(_gate)):
     asked = request.query_params
     semester = asked.get("semester")
     if semester not in semesters:
-        semester = default_semester(bundle.transactions, bundle.terms)
+        semester = opens_on(identity, bundle)
     kept = {"semester": semester, "payers": tables.chosen(PAYERS, asked.get("payers")),
             "checks": tables.chosen(CHECKS, asked.get("checks"))}
 

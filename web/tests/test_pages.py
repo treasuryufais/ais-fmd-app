@@ -65,7 +65,7 @@ def test_the_list_opens_on_the_latest_term_with_transactions_in_it(visit, monkey
     assert f"<option selected>{latest}</option>" in page and "<option >Spring 2099</option>" in page
     assert "Nothing matches these filters" not in page
     # Asked for by name, the empty term still shows, empty.
-    assert "Nothing matches these filters" in visit("treasurer").get("/transactions", params={"semester": "Spring 2099"}).text
+    assert "No charges in Spring 2099 yet" in visit("treasurer").get("/transactions", params={"semester": "Spring 2099"}).text
     assert data.usual_semester(dataclasses.replace(real, semesters=[])) == "All"
     assert data.usual_semester(dataclasses.replace(real, transactions=real.transactions.iloc[0:0])) == latest
 
