@@ -32,6 +32,11 @@ class Update:
 
 
 UPDATES = (
+    Update(114, date(2027, 1, 1), "Projected costs on the Events tab", (
+        "Events shows what each committee put down as an event's cost: on the calendar, in the list, and when you open the event.",
+        "Projected costs, under the calendar, lists every planned event with its projected cost beside what was spent, even if it isn't on the club calendar yet.",
+        "A VP sees their own committee's. The treasurer and president see everyone's.",
+    )),
     Update(113, date(2027, 1, 1), "One plan page, as a calendar or a spreadsheet", (
         "My Plan is one page now. The switch right above the events shows them as a calendar or a spreadsheet, and nothing else on the page changes.",
         "The budget, the buttons and the charts are the same in both, and the semester you picked stays picked.",

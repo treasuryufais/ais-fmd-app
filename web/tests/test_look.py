@@ -298,3 +298,18 @@ def test_the_preview_of_four_directions_is_gone(visit, person):
     plain = browser.get(_landing(person)).text
     browser.cookies.set("fmd_look", "ledger")
     assert browser.get(_landing(person)).text == plain and "data-look" not in plain and "lookbar" not in plain
+
+
+def test_every_bracket_in_the_stylesheet_is_closed():
+    """One stray brace throws away the whole block after it, and the page still opens (2026-12-31: the phone's styles)."""
+    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group().count("\n"), CSS, flags=re.S)
+    depth = {"{": 0, "(": 0}
+    for number, line in enumerate(text.split("\n"), 1):
+        for mark in line:
+            if mark in "{(":
+                depth[mark] += 1
+            elif mark in "})":
+                depth["{" if mark == "}" else "("] -= 1
+            assert min(depth.values()) >= 0, f"line {number} closes what was never opened"
+            assert mark != "{" or depth["("] == 0, f"line {number} opens a block inside a bracket"
+    assert not any(depth.values())
