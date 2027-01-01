@@ -28,6 +28,7 @@ import data
 import identity as who
 import render
 import tables
+from freshterm import opens_on
 from ais_fmd.auth import Identity
 from ais_fmd.config.categories import COMMITTEES, PURPOSES, current_committee_id
 from ais_fmd.data import repositories as repo
@@ -62,7 +63,11 @@ def _params(request: Request) -> dict:
 
 def _context(request: Request, identity: Identity) -> dict:
     raw = request.query_params.get("raw") == "1"
-    r = data.query(**_params(request))
+    asked = _params(request)
+    if asked["semester"] is None:
+        data.backend()
+        asked["semester"] = opens_on(identity, repo.load_bundle())
+    r = data.query(**asked)
 
     def link(**changes) -> str:
         """This view with one thing changed. What is the page's own choice stays out of the address."""

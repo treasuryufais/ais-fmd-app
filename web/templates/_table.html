@@ -5,7 +5,9 @@
   </label>
 </div>
 
-{% if not r.rows %}
+{% if not r.counts.all and r.semester != "All" %}
+<div class="empty"><p><b>No charges in {{ r.semester }} yet</b></p><p>They show up here after the bank statement is uploaded. Earlier semesters are in the Semester box above.</p></div>
+{% elif not r.rows %}
 <div class="empty"><p><b>Nothing matches these filters</b></p><p>Try widening the search.</p></div>
 {% else %}
 {# The order rides along with the filter form, wherever the table was last drawn. #}
