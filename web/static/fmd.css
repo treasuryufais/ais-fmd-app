@@ -1265,7 +1265,9 @@ table.planlines tr.sum th, table.planlines tr.sum td { font-weight: 700; }
 .agenda .cal-ev > b { -webkit-line-clamp: unset; display: block; }
 .agenda .cal-meta { font-size: 12.5px; white-space: normal; }
 .agenda-empty { color: var(--ink-mute); font-size: 14px; padding: 4px 2px; }
-#eventlist td a { color: inherit; font-weight: 600; text-underline-offset: 2px; }
+.projected { margin-top: 32px; scroll-margin-top: 88px; }
+.projected .mute { color: var(--ink-mute); }
+#eventlist td a, .projected td a { color: inherit; font-weight: 600; text-underline-offset: 2px; }
 #matches .cardhead { display: flex; align-items: center; gap: 12px; }
 #matches .sectionhead { margin: 0; }
 .levels { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 13.5px; color: var(--ink-soft); }
@@ -1926,7 +1928,8 @@ dialog.planeditor { width: min(620px, 94vw); }
 }
 
 /* --- Pressing, and what the phone and tablet change about the glass ------------------- */
-:is(.tablebox > summary, .payfold,   background: var(--glass-thick); box-shadow: inset 0 0 0 1px var(--rim), 0 1px 2px var(--drop-near);
+:is(.tablebox > summary, .payfold, .empty, .turn-a, .agenda-day, .pc-agenda-day) {
+  background: var(--glass-thick); box-shadow: inset 0 0 0 1px var(--rim), 0 1px 2px var(--drop-near);
 }
 /* iPhone and iPad Safari zoom the page in when a field under 16px takes focus, and leave it zoomed.
    On a touch screen every field is 16px, whatever the table or panel around it asked for. */

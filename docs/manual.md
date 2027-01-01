@@ -152,7 +152,8 @@ set.
 ### 4. Events: what is the club doing, and what did ours cost?
 
 The club calendar, with what each of your own events cost once the treasurer has matched its charges. Click an event
-to see its purchases.
+to see its purchases. Events with a cost in your plan show it too, and **Projected costs**, under the calendar, lists
+everything in your plan with what you expected it to cost beside what was spent. You see your own committee's only.
 
 **Attendance**, the second view, is where you say how many came. It is made for a phone:
 
@@ -244,6 +245,10 @@ Committee, to plan their events.
   lists the site's guesses: press Yes or No. **Probably not for this event** holds guesses whose day or hour doesn't
   fit, with the reason; take them off together, or save bar tabs as a night out that was never on the calendar. Each
   charge shows the day it was bought, and the day the bank posted it when that is a different day.
+- **Events > Calendar, for projected costs.** What each VP put down for an event in their plan shows on the calendar, in
+  the list and when you open the event. **Projected costs**, under the calendar, lists every planned event, including
+  ones that aren't on the club calendar yet, with what was spent beside it. Pick a committee to see only its own. An
+  event with no cost says so, so you know who to ask.
 - **Events > Attendance.** How many came to each event, for every committee. VPs fill in their own; you can add or
   correct any of them.
 - **Events > Plan.** Pick a committee to see, and change, the same plan its VP is working on.

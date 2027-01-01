@@ -101,7 +101,7 @@
   <noscript><button class="btn" type="submit">Show</button></noscript>
 </form>
 
-<div class="kpis{% if v.tiles | length == 3 %} three{% endif %}">
+<div class="kpis{% if v.tiles | length == 5 %} five{% endif %}">
   {% for t in v.tiles %}
   <div class="card"><div class="metric"><span class="metric-label">{{ t.label }}</span><span class="metric-value">{{ t.value }}</span><span class="caption small">{{ t.note }}</span></div></div>
   {% endfor %}
@@ -145,16 +145,39 @@
         <td data-label="Committee">{{ e.committee }}</td>
         <td class="wrap" data-label="Location">{{ e.location }}</td>
         <td class="num" data-label="Attendance">{{ e.attendance if e.attendance is not none else "" }}</td>
+        {% if v.projected %}<td class="num" data-label="Projected">{{ e.projected | dollar if e.projected is not none else "" }}</td>{% endif %}
         <td class="num" data-label="Spent">{{ e.spent | dollar if e.spent is not none else "" }}</td>
         <td class="num" data-label="Per person">{{ e.each | dollar if e.each is not none else "" }}</td>
         <td data-label="Status">{{ e.status }}</td>
       </tr>
       {% endfor %}
     </tbody>
-    <tfoot><tr><th scope="row" colspan="4">Total</th><td class="num" data-label="Attendance">{{ "{:,}".format(v.list.came) }}</td><td class="num" data-label="Spent">{{ v.list.spent | dollar }}</td><td></td><td></td></tr></tfoot>
+    <tfoot><tr><th scope="row" colspan="4">Total</th><td class="num" data-label="Attendance">{{ "{:,}".format(v.list.came) }}</td>{% if v.projected %}<td class="num" data-label="Projected">{{ v.list.projected | dollar }}</td>{% endif %}<td class="num" data-label="Spent">{{ v.list.spent | dollar }}</td><td></td><td></td></tr></tfoot>
   </table>
 </div>
 <p class="caption">Click an event's name to see its details and purchases. Attendance comes from the schedule sheet or, for GBMs, the member database's check-in columns. Spent counts only purchases linked to the event.</p>
+{% endif %}
+
+{# --- What the plans say each event should cost, on the club calendar or not ----------------- #}
+{% if v.projected and v.projected.rows %}
+<section class="projected" id="projected" aria-labelledby="projected-title">
+  <div class="cardhead plain"><h2 class="sectionhead small" id="projected-title">Projected costs</h2>{{ tip("projected costs", "What the committee put down for each event in its plan. Spent is the charges confirmed for it so far. Open an event to see or change its plan.") }}</div>
+  <div class="grid"><table>
+    <thead><tr><th scope="col">Date</th><th scope="col">Event</th>{% if not scope.scoped %}<th scope="col">Committee</th>{% endif %}<th scope="col" class="num">People</th><th scope="col" class="num">Projected</th><th scope="col" class="num">Spent</th><th scope="col">Club calendar</th></tr></thead>
+    <tbody>{% for r in v.projected.rows %}
+      <tr>
+        <td data-label="Date">{{ r.date }}</td>
+        <td class="wrap" data-label="Event"><a href="{{ r.href }}">{{ r.title }}</a></td>
+        {% if not scope.scoped %}<td data-label="Committee">{{ r.committee }}</td>{% endif %}
+        <td class="num" data-label="People">{{ r.people or "" }}</td>
+        <td class="num" data-label="Projected">{% if r.cost %}{{ r.cost | dollar }}{% else %}<span class="mute">No cost yet</span>{% endif %}</td>
+        <td class="num" data-label="Spent">{{ r.spent | dollar if r.spent else "" }}</td>
+        <td data-label="Club calendar">{% if r.panel %}<a href="{{ r.panel }}" data-event>See the event</a>{% else %}<span class="mute">Not on it</span>{% endif %}</td>
+      </tr>{% endfor %}
+    </tbody>
+    <tfoot><tr><th scope="row" colspan="{{ 2 if scope.scoped else 3 }}">Total</th><td></td><td class="num" data-label="Projected">{{ v.projected.total | dollar }}</td><td class="num" data-label="Spent">{{ v.projected.spent | dollar if v.projected.spent else "" }}</td><td></td></tr></tfoot>
+  </table></div>
+</section>
 {% endif %}
 
 {# --- Purchases that may belong to an event: the treasurer's to match, so not on a VP's page --- #}

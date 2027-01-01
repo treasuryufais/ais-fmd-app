@@ -31,11 +31,12 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 import boot  # noqa: F401
 import identity as who
 import memo
+import projected
 import tables
 import timing
 import upload
 from ais_fmd import settings
-from ais_fmd.auth import Identity
+from ais_fmd.auth import Identity, Role
 from ais_fmd.config import vp_committees
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import events as events_domain
@@ -62,6 +63,7 @@ LIST = [
     tables.Column("committee", "Committee"),
     tables.Column("location", "Location"),
     tables.Column("attendance", "Attendance", "count"),
+    tables.Column("projected", "Projected", "money"),
     tables.Column("spent", "Spent", "money"),
     tables.Column("each", "Per person", "money"),
     tables.Column("status", "Status"),
@@ -86,6 +88,7 @@ class Scope:
     title: str                   # a VP's committee, as the page names it
     can_edit: bool               # the treasurer: sync, link, move, unlink
     can_add: bool                # link and confirm: the treasurer too (Mason, 2026-12-23: matching is not a VP's job)
+    plans: tuple[int, ...] | None | bool = False     # whose projected costs they see: a VP's own, None for everyone's, False for none
 
     def is_mine(self, committee_id: object) -> bool:
         """Whether this person sees money for an event booked to `committee_id`."""
@@ -135,6 +138,7 @@ def scope_of(identity: Identity) -> Scope:
     return Scope(
         scoped=scoped, lines=lines, title=vp_committees.title_for(identity.committee_id) if scoped else "",
         can_edit=can_edit, can_add=can_edit,
+        plans=tuple(sorted(lines)) if scoped else None if identity.can(Role.TREASURER) else False,
     )
 
 
@@ -275,6 +279,8 @@ def _chip(book: Book, event, asked: Asked) -> dict:
         meta.append({"text": start})
     if pd.notna(event["attendance"]):
         meta.append({"text": f"{int(event['attendance'])} came"})
+    if event["Projected"] > 0:
+        meta.append({"text": f"${event['Projected']:,.0f} projected", "tip": "What the committee put down for it in its plan"})
     if event["Spent"] > 0:
         meta.append({"text": f"${event['Spent']:,.0f}", "spent": True})
     if event["Inferred"] > 0:
@@ -334,15 +340,30 @@ def _list(book: Book, rows: pd.DataFrame, asked: Asked) -> dict:
             "committee": book.names.get(int(event["committee_id"]), "") if pd.notna(event["committee_id"]) else "",
             "location": _text(event["location"]),
             "attendance": None if pd.isna(attendance) else int(attendance),
-            "spent": spent,
+            "spent": spent, "projected": float(event["Projected"]) if event["Projected"] > 0 else None,
             "each": spent / float(attendance) if spent and not pd.isna(attendance) and attendance else None,
             "status": _text(event["status"]),
         })
-    ordered, spec = tables.order(drawn, LIST, asked.order)
+    columns = [c for c in LIST if c.key != "projected" or book.scope.plans is not False]
+    ordered, spec = tables.order(drawn, columns, asked.order)
     return {
-        "rows": ordered, "headers": tables.headers(LIST, spec, lambda order: asked.href(order=order, event=None)),
+        "projected": sum(row["projected"] or 0.0 for row in drawn) if book.scope.plans is not False else None,
+        "rows": ordered, "headers": tables.headers(columns, spec, lambda order: asked.href(order=order, event=None)),
         "spent": sum(row["spent"] or 0.0 for row in drawn),
         "came": sum(row["attendance"] or 0 for row in drawn),
+    }
+
+
+def _projected(plans: list[dict], rows: pd.DataFrame, asked: Asked) -> dict:
+    """Every event in the plans, on the club calendar or not yet: what it was expected to cost, and what it has."""
+    spent = dict(zip(rows["event_id"].astype(int), rows["Spent"]))
+    drawn = [row | {"date": f"{row['day']:%a %b} {row['day'].day}" if row["day"] else "No date yet",
+                    "spent": float(spent.get(row["event"], 0.0)) or None,
+                    "panel": asked.href(event=row["event"]) if row["event"] in spent else ""} for row in plans]
+    missing, n = sum(1 for row in drawn if not row["cost"]), len(drawn)
+    return {
+        "rows": drawn, "total": sum(row["cost"] for row in drawn), "spent": sum(row["spent"] or 0.0 for row in {r["event"] or id(r): r for r in drawn}.values()),
+        "says": ("No events in the plan yet" if not n else f"{n:,} planned {'event' if n == 1 else 'events'}" + (f", {missing:,} with no cost yet" if missing else "")),
     }
 
 
@@ -388,7 +409,8 @@ def term_view(book: Book, asked: Asked) -> dict:
     term_id = term_id_for_semester(book.terms, semester)
     rows = book.events[book.events["term_id"] == term_id].copy()
     rows["day"] = pd.to_datetime(rows["event_date"]).dt.date
-    present = sorted({int(c) for c in rows["committee_id"].dropna()}, key=lambda c: book.names.get(c, ""))
+    plans = projected.of_term(scope.plans, book.events, semester, book.names, scoped=scope.scoped)
+    present = sorted({int(c) for c in rows["committee_id"].dropna()} | {r["committee_id"] for r in plans.rows}, key=lambda c: book.names.get(c, ""))
     committee = asked.committee if asked.committee in present else None
     if scope.scoped:
         if asked.mine:
@@ -399,6 +421,7 @@ def term_view(book: Book, asked: Asked) -> dict:
 
     spending = events_domain.event_spending(book.money, book.links)
     rows = rows.merge(spending, on="event_id", how="left")
+    rows["Projected"] = [plans.by_event.get(int(e), 0.0) for e in rows["event_id"]]
     rows["Spent"] = rows["Spent"].fillna(0.0)
     rows["Purchases"] = rows["Purchases"].fillna(0).astype(int)
     # `Spent` is confirmed links only; what the rules inferred is reported apart, so a guess never reads as a cost.
@@ -432,12 +455,16 @@ def term_view(book: Book, asked: Asked) -> dict:
         {"label": "Average attendance", "value": f"{attended.mean():.0f}" if len(attended) else "—",
          "note": f"{len(attended):,} events with a count"},
     ]
+    costs = None
+    if scope.plans is not False:
+        costs = _projected([r for r in plans.rows if committee is None or r["committee_id"] == committee], rows, asked)
+        tiles.insert(1, {"label": "Your projected cost" if scope.scoped else "Projected cost", "value": format_currency(costs["total"]), "note": costs["says"]})
     if not scope.scoped:
         tiles.append({"label": "Purchases to match", "value": f"{len(to_review):,}", "note": "likely belong to an event"})
     return {
         "semesters": semesters, "semester": semester, "asked": asked,
         "committees": [{"id": c, "name": book.names.get(c, str(c))} for c in present], "committee": committee,
-        "tiles": tiles, "to_review": len(to_review),
+        "tiles": tiles, "projected": costs, "to_review": len(to_review),
         "month": _month(book, rows, asked) if asked.view == "month" else None,
         "list": _list(book, rows, asked) if asked.view == "list" else None,
         "matches": None if scope.scoped else _matches(book, term_suggestions, choices, asked),
@@ -516,6 +543,10 @@ def panel(book: Book, event_id: int) -> dict:
     if pd.notna(event["attendance"]):
         source = f" (from the {event['attendance_source']})" if pd.notna(event["attendance_source"]) else ""
         facts.append(("Who came", f"{int(event['attendance'])} people{source}"))
+    named = dict(zip(book.terms["TermID"], book.terms["Semester"]))
+    plans = projected.of_term(scope.plans, book.events, str(named.get(event["term_id"]) or ""), book.names, scoped=scope.scoped)
+    if event_id in plans.by_event:
+        facts.append(("Projected cost", format_currency(plans.by_event[event_id]) if plans.by_event[event_id] else "None put down yet"))
     facts += [(label, str(event[key])) for label, key in (("Run by", "owner"), ("For", "audience"), ("Progress", "status")) if pd.notna(event[key])]
     out = {
         "missing": False, "id": event_id, "title": str(event["title"]), "owner": owner or "No committee",

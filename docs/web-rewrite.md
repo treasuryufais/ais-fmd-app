@@ -708,6 +708,10 @@ committee of whoever is signed in. The page passes the question on and draws wha
 
 ### Events > Calendar: what differs from the Streamlit page
 
+- **Projected costs (2027-01-01, Mason).** What each committee put down as an event's cost in its plan shows on the
+  calendar, in the list and in an event's panel, and "Projected costs" under the calendar lists every planned event,
+  on the club calendar or not, beside what was spent (`web/projected.py`). The treasurer, admin and president see
+  every committee's, a VP their own, a member none; the rows are read by committee, never hidden afterwards.
 - **Matching purchases to events is the treasurer's job (2026-12-23, Mason).** A VP's calendar has no "Purchases to
   match" tile, no table of suggestions and no forms in an event's panel, and `POST /events/link` refuses a VP
   (403). What follows about a VP linking their own purchases was true until then. Events > Charges is unchanged
