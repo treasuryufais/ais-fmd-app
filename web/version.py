@@ -32,6 +32,12 @@ class Update:
 
 
 UPDATES = (
+    Update(111, date(2026, 12, 31), "Suggestions in one list", (
+        "On the plan, press Suggestions to search past events by name, with when each was last held and what it cost.",
+        "Pick one and it opens filled in. Change what you like, then add it.",
+        "No charges linked means nobody has matched a charge to it yet, not that it was free.",
+        "The calendar now uses the full width, and explanations moved behind the ? buttons.",
+    )),
     Update(110, date(2026, 12, 31), "An event's charges, easier to read", (
         "Open an event to see each charge with the day it was bought and, if different, the day the bank posted it.",
         "The treasurer answers Yes or No for each one. Charges that don't fit are listed apart, with the reason.",

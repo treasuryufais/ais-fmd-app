@@ -96,9 +96,13 @@ changes in the other. Your plan is your own estimate. It doesn't move or reserve
 
 - The site suggests events from what your committee held in past semesters: how often, what day,
   how many people, what it usually cost.
-- For each suggestion press **Add** or **Skip**, or **Edit** to change the date, the headcount or the
-  cost before adding it. The calendar shows your plan only; turn on **Show suggestions** to see the
-  suggestions on their days too. You can also add an event by hand on any day.
+- Press **Suggestions** above the calendar to open the list. Each line says when the event was last held, what it cost
+  that time and what it costs on average. **No charges linked** means no charge has been matched to it yet, not that it
+  was free. Type in the box to find one.
+- Pick one and it opens filled in. Change the date, the headcount or the cost, then press **Add to plan**. If it is
+  suggested on several dates, you can add them all at once. **Stop suggesting** takes it off the list; bring it back
+  under **More**. **More** also shows the suggestions on the calendar and adds all that fit the budget.
+- **Add event** adds one by hand. So does pressing a day's number.
 - **The cost** of an event is either one rough figure or a list. Open **Itemize the cost** and list
   what you will buy (Pizza, 10 at $15); the list adds itself up and its total becomes the cost. The
   buttons under Rough cost fill in what that kind of event cost before.
