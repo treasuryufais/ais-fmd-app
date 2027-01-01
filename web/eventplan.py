@@ -35,6 +35,7 @@ import json
 import re
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
+from typing import Callable
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
@@ -235,6 +236,7 @@ class Asked:
     step: str = ""                   # "delete": the open planned event, asking first
     budget: float | None = None      # a budget to plan against when none is set (never saved)
     addall: bool = False             # "Add all that fit", asking first
+    sheet: bool = False              # the plan as a spreadsheet, in the calendar's place
 
     def href(self, **changes) -> str:
         now = {**self.__dict__, **changes}
@@ -243,6 +245,8 @@ class Asked:
             query.append(("semester", now["semester"]))
         if now["committee"] is not None:
             query.append(("committee", str(now["committee"])))
+        if now["sheet"]:
+            query.append(("as", "sheet"))
         if now["span"] != "month":
             query.append(("span", now["span"]))
         if now["month"] and now["span"] == "month":
@@ -319,7 +323,7 @@ def read(params, identity: Identity) -> Asked:
         semester=str(params.get("semester") or "")[:40], committee=committee, month=_month_of(params.get("month")),
         span=span if span in dict(SPANS) else "month", week=_week_of(params.get("week")),
         open=opened, step="delete" if params.get("step") == "delete" and opened.startswith("p:") else "",
-        suggest=params.get("suggest") == "1", budget=budget, addall=params.get("addall") == "1",
+        suggest=params.get("suggest") == "1", budget=budget, addall=params.get("addall") == "1", sheet=params.get("as") == "sheet",
     )
 
 
@@ -381,6 +385,9 @@ class Book:
     ideas: list[str] = field(default_factory=list)
     edits: dict = field(default_factory=dict)            # where this person dragged suggestions to, by short name
     explainer: bool = False
+    charges: pd.DataFrame = field(default_factory=pd.DataFrame)      # everything booked to the committee, every semester
+    terms: list[str] = field(default_factory=list)       # every semester on record, oldest first
+    position: Callable[[str], tuple[float, float, float]] | None = None      # a semester's (budget, spent, set by the treasurer)
 
     def row(self, planned_id: int) -> dict | None:
         return next((r for r in self.rows if int(r["planned_event_id"]) == int(planned_id)), None)
@@ -546,6 +553,7 @@ def open_book(identity: Identity, asked: Asked, session: dict | None = None, tod
         return position(name)[2]        # a rough budget is what was set, not what a past formal made
 
     book.budget, book.spent, book.allotted = position(semester)
+    book.charges, book.terms, book.position = money if money is not None else pd.DataFrame(), ordered_semesters(bundle.terms), position
     if book.budget <= 0:
         book.fallback = rough.latest(bundle.terms, semester, budget_for)
 
@@ -646,7 +654,12 @@ def _top(book: Book) -> dict:
         else:
             say = f"{'You' if scope.can_edit else 'The committee'} can plan about {whole(room)} more."
     missing = sum(1 for r in book.rows if float(r.get("estimated_cost") or 0) <= 0)
+    held = [r for r in book.rows if apart.of(r, book.committee_id) is None and pd.notna(day := pd.to_datetime(r.get("event_date"), errors="coerce"))
+            and statements.waiting(day.date(), book.today, book.opens)]
+    owed = sum(float(r.get("estimated_cost") or 0) for r in held)
     return {
+        "waiting": (f"{plural(len(held), 'past event')} ({whole(owed)}) {'is' if len(held) == 1 else 'are'} waiting for the treasurer's transaction log, "
+                    f"so {'it still counts' if len(held) == 1 else 'they still count'} as planned.") if held else "",
         "heading": f"{whose[0].upper()}{whose[1:]} {word} for {book.semester}", "figures": figures, "bar": bar, "say": say,
         "source": source if total > 0 else "", "extra": book.extra,
         "kept": f"Plans stop at {share:.0%} of the budget, so {1 - share:.0%} is kept for charges nobody planned.",
@@ -888,7 +901,8 @@ def _plan_list(book: Book, asked: Asked) -> dict:
         "new": asked.href(open="new", step="", addall=False) if book.scope.can_edit else "",
         "people": sum(int(r.get("expected_attendance") or 0) for r in book.rows),
         # One saved plan per committee and semester: its VP and the treasurer open the same one.
-        "shared": f"This is {book.title}'s one plan for {book.semester}. Its VP and the treasurer both see it and change it.",
+        "shared": f"This is {book.title}'s one plan for {book.semester}. Its VP and the treasurer both see it and change it. "
+                  "It is an estimate, and doesn't move or reserve any money.",
         "changed": _last_change(book),
     }
 
@@ -1201,5 +1215,7 @@ def view(book: Book, typed: dict | None = None) -> dict:
         "asked": asked, "top": _top(book), "apart": book.apart, "cal": month, "plan": _plan_list(book, asked), "side": _suggestions(book, asked),
         "editor": editor(book, asked, typed), "semesters": book.semesters, "committees": [] if book.scope.scoped else
         [{"id": cid, "name": name} for cid, name in committees().items()],
-        "here": asked.href(), "closed": asked.closed(),
+        "here": asked.href(), "closed": asked.closed(), "committee": book.committee_id,
+        "views": [{"label": label, "icon": icon, "href": asked.href(sheet=sheet, open="", step="", addall=False), "current": asked.sheet == sheet}
+                  for label, icon, sheet in (("Calendar", "calendar_month", False), ("Spreadsheet", "table_rows", True))],
     }

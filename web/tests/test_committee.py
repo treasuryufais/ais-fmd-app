@@ -216,7 +216,7 @@ def test_small_kinds_of_spending_fold_into_one_bar_and_a_table_lists_them_all(vi
 # --- Matching charges is not a VP's job -----------------------------------------------------
 
 
-@pytest.mark.parametrize("address", ["/committee", "/committee/plan", "/events/plan", "/events", "/committee/transactions"])
+@pytest.mark.parametrize("address", ["/committee", "/events/plan?as=sheet", "/events/plan", "/events", "/committee/transactions"])
 def test_no_vp_page_asks_them_to_match_charges(visit, address):
     """Mason, 2026-12-26: he uploads and matches charges each week. A VP plans events and watches the budget."""
     page = visit("vp").get(address)

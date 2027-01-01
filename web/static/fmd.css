@@ -1123,8 +1123,6 @@ table.sponsors td .control { width: 100%; min-width: 180px; }
 @media (max-width: 900px) { .filters.three { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 640px) { .filters.three { grid-template-columns: 1fr; } }
 
-/* My Plan */
-.planfor { margin: 0 0 4px; line-height: 1.45; }
 /* Each committee's colour (ais_fmd/ui/committee_charts.py), for the calendar's events and the charge map. */
 .cal-ev, .callegend i, .cc { --pc: var(--ink-mute); }
 .cal-ev.c5, .callegend .c5, .cc.c5 { --pc: var(--attention); }
@@ -1139,23 +1137,9 @@ table.sponsors td .control { width: 100%; min-width: 180px; }
 }
 :root[data-theme="dark"] :is(.cal-ev, .callegend i, .cc).c7 { --pc: #5B8DEF; }
 :root[data-theme="dark"] :is(.cal-ev, .callegend i, .cc).c2 { --pc: #9A8DF0; }
-.plan-money { margin-top: 12px; }
-.plan-money > .caption { margin: 0; }
-.planevents { margin: 32px 0 24px; scroll-margin-top: 88px; }
-.planhead, .planbarline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
-.planhead .sectionhead { margin: 0; }
-.planhead .segs a { display: inline-flex; align-items: center; gap: 6px; }
-.planhead .segs .icon { font-size: 18px; }
-.planbarline { margin: 12px 0 16px; }
-.planbarline .caption { margin: 0; }
 .planacts { display: inline-flex; flex-wrap: wrap; gap: 8px; }
-.plancal .pc-chip { --pc: var(--action); }
-.planfoot { margin-top: 24px; }
 /* Spent is solid and planned is striped, on the bar and on the squares beside the figures it is made of. */
 .budgetfigs i.sw { flex: none; width: 12px; height: 12px; border-radius: 4px; }
-.plan-money .sw.spent { background: var(--ink); }
-.plan-money .sw.ahead { background: repeating-linear-gradient(135deg, var(--action) 0 5px, color-mix(in srgb, var(--action) 55%, var(--card)) 5px 10px); }
-.segs-in { display: flex; height: 100%; border-radius: 8px; overflow: hidden; }
 /* The spreadsheet: cells that meet, with a line between them, and a field only where the cursor is. */
 .planform { margin-top: 8px; }
 table.plansheet td { height: auto; padding: 0; border-right: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
@@ -1181,11 +1165,9 @@ table.plansheet tfoot td { border: 0; padding: 0 14px; }
 .tick { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; cursor: pointer; }
 .plansheet .itemcost { display: inline-block; padding: 0 14px; white-space: nowrap; }
 .plansheet .sheetwait { display: block; padding: 0 14px 8px; margin-top: -6px; font-size: 12.5px; color: var(--ink-soft); }
-.waitline { display: flex; gap: 8px; align-items: flex-start; }
-.waitline .icon { font-size: 18px; line-height: 1.2; flex: none; }
 .plansheet td a { color: inherit; font-weight: 600; text-underline-offset: 2px; }
 .plansheet tr.going .control, .plansheet tr.going .itemcost { text-decoration: line-through; color: var(--ink-mute); }
-.plancharts { margin-top: 24px; }
+.pair.plancharts { margin-top: 32px; }
 @media (max-width: 640px) {
   table.plansheet td, table.plansheet td:nth-child(n) { width: auto; min-width: 0; border: 0; padding: 4px 0; }
   table.plansheet .control { border-radius: 12px; background-color: var(--fill); }
@@ -1556,7 +1538,7 @@ dialog.chargepanel { width: min(560px, 94vw); }
 .planbar-label { position: absolute; top: 0; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .planbar-track { display: flex; height: 16px; border-radius: 8px; overflow: hidden; background: var(--fill); box-shadow: inset 0 0 0 1px var(--grid); }
 .planbar-track .seg { display: block; flex: none; height: 100%; }
-.planlegend .l-planned { background: var(--action); }
+.planlegend .l-planned { background: var(--pc, var(--action)); }
 .planbar-tick { position: absolute; top: 17px; height: 26px; border-left: 2px solid var(--ink); }
 .plansay { margin: 12px 0 0; font-size: 15px; font-weight: 600; }
 .planfit .caption.small { margin: 10px 0 0; }
@@ -1652,7 +1634,12 @@ a.pc-num:hover { text-decoration: underline; }
 .pc-agenda-month:first-child { margin-top: 4px; }
 .pc-wrap + .caption { margin: 10px 0 0; }
 /* The calendar's span: a month (above), the whole semester as one run of weeks, or a single week. */
-.planspan { margin: 0 0 10px; }
+.planspan { margin: 0; }
+/* Which way the plan is shown, right above it: the calendar or the spreadsheet. */
+.viewbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin: 24px 0 12px; scroll-margin-top: 88px; }
+.viewswitch a { gap: 6px; min-height: 38px; padding: 4px 16px; }
+.viewswitch .icon { font-size: 18px; }
+.sheetnone { padding: 14px !important; color: var(--ink-soft); }
 .monthnav.whole { grid-template-columns: 1fr; }
 .pc-mon { font-weight: 700; color: var(--ink); text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
 .pc-more { display: none; }
@@ -1680,7 +1667,8 @@ a.pc-num:hover { text-decoration: underline; }
 .span-week .pc-grid .pc-meta { white-space: normal; font-size: 12px; }
 .span-week .pc-more, .pc-agenda .pc-more { display: block; }
 
-.yourplan { margin-top: 28px; }
+.yourplan { margin-top: 28px; scroll-margin-top: 88px; }
+.viewbar + .yourplan { margin-top: 0; }
 .yourplan header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .yourplan .sectionhead { margin: 0; }
 .yourplan header .btn { white-space: nowrap; flex: none; }
@@ -1781,7 +1769,9 @@ dialog.planeditor { width: min(620px, 94vw); }
 .planeditor .notice .actrow { margin-top: 10px; }
 
 @media (max-width: 640px) {
-  .sportbar .switch { min-height: 44px; }
+  .sportbar .switch, .viewbar .segs a { min-height: 44px; }
+  .viewswitch { display: flex; }
+  .viewswitch a { flex: 1 1 0; justify-content: center; }
   .planpick { grid-template-columns: minmax(0, 1fr); }
   .pc-grid { display: none; }
   .pc-agenda { display: block; }

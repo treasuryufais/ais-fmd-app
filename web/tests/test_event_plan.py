@@ -219,7 +219,8 @@ def test_officers_and_up_open_the_plan(visit, history, person):
     for label in ("Rough budget", "Spent", "Planned", "Left"):
         assert f"{label}</dt>" in text
     # A view of Events, or for a VP the first half of My Plan.
-    assert f'aria-current="page">{"Planner" if person == "vp" else "Plan"}</a>' in answer.text
+    # A VP's plan is a page of its own; for everyone else it is a view of Events.
+    assert ('aria-current="page">Plan</a>' in answer.text) is (person != "vp") and ('class="subtabs"' in answer.text) is (person != "vp")
     assert ("<h1>My Plan</h1>" in answer.text) == (person == "vp")
 
 
@@ -443,7 +444,7 @@ def test_a_suggestion_cannot_be_added_twice(visit, history):
 def test_adding_all_of_a_kinds_dates(visit, history):
     browser = visit("vp")
     answer = _post(browser, "pick", _here("vp"), key=GBM)
-    assert answer.headers["location"].endswith("#yourplan")
+    assert answer.headers["location"].endswith("#view")
     text = _said(browser, answer)
     assert "Added 4 GBM events to your plan." in text and 'title="Undo: added 4 GBM events"' in text
     assert [r["title"] for r in _plan()] == ["GBM #1", "GBM #2", "GBM #3", "GBM #4"]
@@ -660,7 +661,7 @@ def test_deleting_asks_first_and_undo_brings_it_back(visit, history):
     asking = _text(browser.get(_here("vp", open=f"p:{planned}", step="delete")))
     assert "Delete Trivia night? It was planned at $120.00." in asking and _plan() != []
     answer = _post(browser, "delete", _here("vp"), ref=f"p:{planned}")
-    assert answer.headers["location"].endswith("#yourplan")
+    assert answer.headers["location"].endswith("#view")
     text = _said(browser, answer)
     assert "Deleted Trivia night." in text and 'title="Undo: deleted Trivia night"' in text and _plan() == []
     assert "Undid: deleted Trivia night." in _said(browser, _post(browser, "undo", _here("vp")))

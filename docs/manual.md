@@ -29,7 +29,7 @@ Regular members do not sign in.
 
 **On a computer.** The tabs sit in one bar across the top. Your role, on the right, opens a menu: the
 admin pages (treasurer and president), light or dark, and sign out. Most pages have a second row of
-views under the title, for example My Plan has Planner and Spreadsheet, and the treasurer's Events has Calendar, Attendance, Plan and Charges. If the window is too narrow
+views under the title, for example the treasurer's Events has Calendar, Attendance, Plan and Charges. If the window is too narrow
 for every tab, the ones that do not fit are under **More**, at the end of the bar.
 
 **On a phone.** The same bar, with shorter tabs. The tab for the page you are on is always there; the
@@ -40,7 +40,7 @@ What works differently on a phone:
 | On a computer | On a phone |
 |---|---|
 | Tables with column headings you click to sort | One card per row. Sort with the chips above the list |
-| Drag an event to another day (the planner) | Tap the event, change its date in the panel, save |
+| Drag an event to another day (My Plan's calendar) | Tap the event, change its date in the panel, save |
 | Drag a charge onto an event (Events > Charges) | Tap the charge, pick the event in its panel |
 | Hover a chart for a value | Tap the bar or point |
 
@@ -77,7 +77,7 @@ events. Last semester is still in the **Semester** box on My Committee, My Trans
   small ones share the last bar, and "All N kinds of spending" under the chart lists each one.
 - Replies from the treasurer to your flags are under the charts, in "Updates on flagged charges".
 - **Between semesters** a card at the top says what comes next, for example "Next: Spring 2027", and how far
-  your plan for it has got ("3 events planned, about $620"). Its button takes you to the planner.
+  your plan for it has got ("3 events planned, about $620"). Its button takes you to My Plan.
 
 ### 2. My Transactions: is every charge really ours?
 
@@ -89,10 +89,9 @@ charge stays on your committee until the treasurer moves it.
 
 ### 3. My Plan: what are we doing, and does the budget cover it?
 
-One plan, two ways to work on it: **Planner** and **Spreadsheet**. They show the **same events**: change one and it
-changes in the other. Your plan is your own estimate. It doesn't move or reserve any money.
-
-**Planner.** This is where you plan next semester's events.
+One page for next semester's events. The switch right above the events shows them as a **Calendar** or a
+**Spreadsheet**. Only that part changes: the budget at the top, the buttons and the charts are the same either way, and
+so is the semester you picked. Your plan is your own estimate. It doesn't move or reserve any money.
 
 - The site suggests events from what your committee held in past semesters: how often, what day,
   how many people, what it usually cost.
@@ -117,32 +116,30 @@ changes in the other. Your plan is your own estimate. It doesn't move or reserve
   the same season last year. **Spent** is what the bank has reported. **Planned** is the cost of your events still to
   come, and of past ones until the treasurer uploads the statements with their charges. **Left** is the budget minus both. The mark on the bar, "Plan up to here (80%)", leaves a
   fifth of the budget free for charges nobody planned.
-- It saves as you go. There is no Submit. **Undo last change** takes back the last thing you did.
+- The calendar saves as you go. There is no Submit. **Undo last change** takes back the last thing you did.
 - There is **one plan per committee per semester**. You and the treasurer both see it and can both
   change it, and the page says who changed it last.
-- **Two VPs can plan at the same time.** Changes to different events are all kept, in the Planner and the
-  Spreadsheet. If you both change the same thing, the second person to save is told who changed it and what it
+- **Two VPs can plan at the same time.** Changes to different events are all kept, in the calendar and the
+  spreadsheet. If you both change the same thing, the second person to save is told who changed it and what it
   says now. Nothing is saved over until they press save again. The page doesn't update by itself, so reload it to
   see what the other person has added.
 
 - **Formal, merch and Passport** events are planned apart. Their cost is under **Kept out of the budget**, not in
   Planned. The site goes by the event's kind or name, so call a formal a formal.
 
-**Spreadsheet.** Every event as a row, next to the money you have. Good for typing or pasting a whole list. Once a
-semester's last day has passed, the next one becomes **This semester**, as soon as the treasurer has added it.
-
-- **The card at the top** is your budget, what is spent, what your planned events come to, and what is left
-  after both.
+- **The charts** under the events are of your own plan: what you planned and spent each month of the semester, and which
+  kinds of event the money goes to. Under them, open **What past terms cost** to see the same season in earlier years.
 - **Waiting for transaction log** marks an event that is over but whose charges are not in the site yet. It
   still counts as planned. The treasurer uploads statements at the start of each week; the first upload after
   the event's day moves it out of planned, and its real charges are in Spent.
+
+**The spreadsheet** has every event as a row. Good for typing or pasting a whole list.
+
 - **The rows** are event, date, people, cost and note. Type in the empty rows, or
   copy rows in Excel and paste them into the first box. Enter goes down, Tab goes across. Press **Save plan**.
   Nothing is saved until you do. If one row has a problem, nothing is saved, your typing stays, and the
   page says which row.
-- An event with a list of items shows its total. Click the items to change them in the planner.
-- **The charts** are of your own plan: what you planned and spent each month of the semester, and which
-  kinds of event the money goes to.
+- An event with a list of items shows its total. Click the items to change them.
 
 **Your budget is set by the treasurer.** You cannot change it or ask for more on the site. Plan inside
 the amount shown, and keep your spending to it.
@@ -283,7 +280,7 @@ includes the hidden buffer and the real budgets on Treasury > Budgets, which no 
 | A VP does this | The treasurer sees it here | What comes back |
 |---|---|---|
 | Flags a charge as not theirs (My Transactions) | Transactions > Needs attention > Disputed by VPs | A reply, on the VP's My Transactions and My Committee |
-| Plans next semester's events (My Plan) | Events > Plan, with that committee picked | The same plan. Either can change it |
+| Plans next semester's events (My Plan) | Events > Plan, with that committee picked | The same page and the same plan. Either can change it |
 
 | The treasurer does this | The VP sees it here |
 |---|---|

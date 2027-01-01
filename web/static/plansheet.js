@@ -1,10 +1,10 @@
-// My Plan's spreadsheet: a row to type in is always waiting, the total keeps up, Enter goes down a row as it does in
+// The plan as a spreadsheet: a row to type in is always waiting, the total keeps up, Enter goes down a row as it does in
 // Excel, cells copied from Excel or Sheets land in cells, and leaving with changes not saved asks first. The form
 // saves without any of it.
 (() => {
   document.querySelector(".notice.error[role=alert]")?.scrollIntoView({ block: "center" });
   const form = document.getElementById("sheet"), table = form?.querySelector(".plansheet");
-  if (!table) return;
+  if (!table || !form.querySelector("[data-add-row]")) return;       // nothing to type in for someone who only looks
   const body = table.tBodies[0], most = Number(table.dataset.most), add = form.querySelector("[data-add-row]");
   const total = table.querySelector("[data-total]");
   const cells = ["title", "day", "people", "cost", "note"];

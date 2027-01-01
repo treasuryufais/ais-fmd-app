@@ -129,9 +129,9 @@ def test_the_report_says_so_too(visit, unset):
     assert "Rough budget: The treasurer hasn't set" in text and f"${guess.amount:,.2f}" in text
 
 
-def test_my_plan_projects_against_it(visit, unset):
+def test_the_spreadsheet_projects_against_it(visit, unset, in_december):
     _, guess = rough.fill(repo.load_bundle(), OWN_COMMITTEE, NOW)
-    text = _text(visit("vp").get("/committee/plan", params={"view": "this"}).text)
+    text = _text(visit("vp").get("/events/plan", params={"semester": NOW, "as": "sheet"}).text)
     assert SAYS in text and f"Rough budget ${guess.amount:,.0f}" in text and "nothing to project against" not in text
 
 
@@ -142,7 +142,7 @@ def test_events_plan_uses_the_same_figure(visit, unset, in_december):
     assert f"Your rough budget for {NOW}" in text and SAYS in text and f"Rough budget ${guess.amount:,.0f}" in text
 
 
-@pytest.mark.parametrize("path", ["/committee", "/committee/plan?view=this", f"/events/plan?semester={NOW}"])
+@pytest.mark.parametrize("path", ["/committee", f"/events/plan?semester={NOW}&as=sheet", f"/events/plan?semester={NOW}"])
 def test_once_the_budget_is_set_nothing_says_rough(visit, running, in_december, path):
     text = _text(visit("vp").get(path).text)
     assert "ough budget" not in text and SAYS not in text
