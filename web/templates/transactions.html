@@ -2,7 +2,7 @@
 {% block title %}Transactions{% endblock %}
 {% block heading %}
 <h1>Transactions</h1>
-<p class="lede">{% if can_edit %}Search, filter and correct categorisation. Changes are staged locally and saved in one batch.{% else %}Search and filter every transaction.{% endif %}</p>
+<p class="lede">{% if can_edit %}Search, filter and correct categorization. Changes are staged locally and saved in one batch.{% else %}Search and filter every transaction.{% endif %}</p>
 {% endblock %}
 {% block body %}
   {% if read_only %}<p class="notice"><span class="icon" aria-hidden="true">lock</span> You are signed in as President: this page is read-only for you.</p>{% endif %}
@@ -12,9 +12,9 @@
         {% for s in r.semesters %}<option {% if s == r.semester %}selected{% endif %}>{{ s }}</option>{% endfor %}
       </select>
     </label>
-    <label class="field"><span>Categorisation</span>
+    <label class="field"><span>Categorization</span>
       <select class="control" name="status">
-        {% for v, l in [("all","All"),("needs","Needs a category"),("done","Categorised")] %}<option value="{{ v }}" {% if r.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+        {% for v, l in [("all","All"),("needs","Needs a category"),("done","Categorized")] %}<option value="{{ v }}" {% if r.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
       </select>
     </label>
     <label class="field"><span>Type</span>

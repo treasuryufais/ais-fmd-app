@@ -36,6 +36,7 @@ from ais_fmd.domain import alerts as alert_domain
 from ais_fmd.domain import committee_plan
 from ais_fmd.domain import dues as dues_domain
 from ais_fmd.domain import pace
+from ais_fmd.domain import roster as roster_domain
 from ais_fmd.domain import sponsorship as sponsorship_domain
 from ais_fmd.domain.money import format_currency, format_delta
 from ais_fmd.domain.terms import default_semester, ordered_semesters, term_id_for_semester
@@ -267,7 +268,11 @@ def _overview(identity: Identity, bundle, semester: str, clock, prior: str | Non
 
     summary = dues_domain.summarize(bundle.transactions, bundle.terms, semester)
     roster = repo.load_members(term_id) if term_id else None
-    roster_size = 0 if roster is None else len(roster)
+    # Counted against the roster, as Dues counts it: somebody who paid and isn't on the roster is not one of its members.
+    on_roster = None
+    if roster is not None and not roster.empty:
+        on_roster = roster_domain.reconcile(
+            roster_domain.semester_dues_rows(bundle.transactions, bundle.terms, semester), roster_domain.members_from_rows(roster)).summary()
     curve = dues_domain.collection_curve(bundle.transactions, bundle.terms, semester)
     prior_curve = dues_domain.collection_curve(bundle.transactions, bundle.terms, prior) if prior else None
     collected = summary.total_collected
@@ -302,7 +307,7 @@ def _overview(identity: Identity, bundle, semester: str, clock, prior: str | Non
         "committee_count": len(committees),
         "dues": _metric(
             "Dues",
-            f"{summary.unique_payers:,} / {roster_size:,} paid" if roster_size else f"{summary.unique_payers:,} paid",
+            f"{on_roster['paid']:,} / {on_roster['expected']:,} paid" if on_roster else f"{summary.unique_payers:,} paid",
             delta=dues_delta, currency=False,
         ),
         "dues_curve": draw.draw(lambda t: charts.dues_curve(curve, prior_curve, clock, prior_label=prior)),

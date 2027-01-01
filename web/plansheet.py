@@ -109,20 +109,29 @@ def together(typed: list[dict], stored: dict[str, dict], me: str) -> tuple[list[
 
 
 def sheet(rows: list[dict], window: tuple[date, date], href, today: date, opens: date, *, typed: list[dict] | None = None,
-          problems: tuple[str, ...] = (), can_edit: bool = True) -> dict:
-    """The plan as a spreadsheet to type in. After a refused save the rows are the ones that were typed. `href` opens one event's form."""
+          problems: tuple[str, ...] = (), can_edit: bool = True, listed: dict | None = None) -> dict:
+    """
+    The plan as a spreadsheet to type in. After a refused save the rows are the ones that were typed. `href` opens one
+    event's form. `listed` is the same plan as the calendar lists it (`eventplan._plan_list`): what is said there about
+    an event, and the totals under it, are said here too.
+    """
     shown = [dict(r) for r in (rows if typed is None else typed)]
     if typed is None:
         shown = [r | {"was": _was(r)} for r in shown]
         shown += [{"id": "", "was": "", "title": "", "day": "", "people": "", "cost": "", "note": "", "items": "", "remove": False}
                   for _ in range(BLANK_ROWS if can_edit else 0)]
     held = {r["id"] for r in rows if statements.waiting(r["date"], today, opens)}
+    listed = listed or {}
+    told = {r["id"]: r for r in listed.get("rows", ())}
     for row in shown:
+        said = told.get(row["id"], {})
+        row["apart"] = bool(said.get("apart"))
+        row["tags"] = ", ".join(t for t in (said.get("origin", ""), "not from the budget" if row["apart"] else "") if t).capitalize()
         row["href"] = href(f"p:{row['id']}") if row["id"] else ""
         row["waiting"] = statements.WAITING if row["id"] in held else ""
     total = sum(float(r["amount"]) for r in rows)
     return {"rows": shown, "most_rows": MOST_ROWS, "low": window[0].isoformat(), "high": window[1].isoformat(),
-            "total": format_currency(total), "most_title": event_ideas.MAX_TITLE, "most_note": event_ideas.MAX_NOTE,
+            "total": format_currency(total), "own": listed.get("own", ""), "away": listed.get("away", ""), "people": listed.get("people", 0), "most_title": event_ideas.MAX_TITLE, "most_note": event_ideas.MAX_NOTE,
             "problems": problems}
 
 

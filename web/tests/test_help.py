@@ -124,7 +124,7 @@ def test_a_member_is_linked_only_to_what_a_member_can_open(visit):
     front = browser.get(PAGE).text
     assert _links(front) == ["/reconciliation", "/alerts"]
     # The steps are all still there, as words.
-    for words in ("Transactions → Import", "Review Queue", "Reimbursements → Receipt coverage"):
+    for words in ("Transactions → Import & review", "Transactions → Needs attention", "Alerts & Data Quality → Alerts & Reports"):
         assert words in _text(front)
     close = browser.get(PAGE, params={"section": "close"}).text
     assert _links(close) == ["/reconciliation", "/alerts?view=pack"] and "Treasury → Terms" in _text(close)

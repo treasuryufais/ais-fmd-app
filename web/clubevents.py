@@ -276,7 +276,7 @@ def _chip(book: Book, event, asked: Asked) -> dict:
     meta = []
     start = event["start_time"]
     if isinstance(start, str) and start:
-        meta.append({"text": start})
+        meta.append({"text": _clock(start)})
     if pd.notna(event["attendance"]):
         meta.append({"text": f"{int(event['attendance'])} came"})
     if event["Projected"] > 0:
@@ -310,7 +310,7 @@ def _month(book: Book, rows: pd.DataFrame, asked: Asked) -> dict | None:
     for _, event in rows.sort_values(["day", "start_time"], na_position="last").iterrows():
         chips.setdefault(event["day"], []).append(_chip(book, event, asked))
     weeks = []
-    for week in calendar.Calendar().monthdatescalendar(year, month):
+    for week in calendar.Calendar(firstweekday=calendar.SUNDAY).monthdatescalendar(year, month):     # weeks start on Sunday, as on Plan
         days = []
         for day in week:
             inside = day.month == month
@@ -448,7 +448,7 @@ def term_view(book: Book, asked: Asked) -> dict:
     to_review = [s for s in term_suggestions if s.confidence != events_domain.LOW]
     guessed = float(rows["Inferred"].sum())
     tiles = [
-        {"label": "Events", "value": f"{len(rows):,}", "note": f"{len(held):,} held, {len(rows) - len(held):,} to come"},
+        {"label": "Events", "value": f"{len(rows):,}", "note": f"{len(held):,} so far, {len(rows) - len(held):,} to come"},
         {"label": "Your spending linked" if scope.scoped else "Spending linked",
          "value": format_currency(float(costed["Spent"].sum())),
          "note": f"across {len(costed):,} events" + (f" · {format_currency(guessed)} not yet confirmed" if guessed > 0 else "")},
