@@ -27,6 +27,7 @@ from timing import fit_event, has_purchase_day, kind_of
 ROUTE = chargemap.ROUTE + "/pair"
 MOST = 3                  # events offered with a number key
 WIDEST = 21               # days the strip can show before it stops being readable
+LATEST = 90               # days after an event somebody can still be paid back for it, when the treasurer says so
 
 
 # --- What the address asks for ------------------------------------------------------------
@@ -135,8 +136,24 @@ def candidates(book: chargemap.Book, charge: cl.ChargeItem) -> list[dict]:
             for n, (_, score, event_id, fits) in enumerate(found[:MOST])]
 
 
+def late(book: chargemap.Book, charge: cl.ChargeItem) -> list[int]:
+    """
+    For a payment to a person, the events one to three months before it, latest first: driving and the like gets paid back
+    when somebody files the form. Never a guess of the site's, only there to be picked.
+    """
+    if kind_of(charge.details) != "person":
+        return []
+    days = pd.to_datetime(book.events["event_date"], errors="coerce").dt.date
+    old = book.events[(days >= charge.day - timedelta(days=LATEST)) & (days < charge.day - timedelta(days=30))]
+    found = [int(e) for e in old["event_id"] if book.money_ok(int(e)) and _real(book, int(e)) and int(e) != charge.event_id]
+    return sorted(found, key=lambda e: (charge.day - book.event_day(e), e))
+
+
 def others(book: chargemap.Book, charge: cl.ChargeItem, shown: set[int]) -> list[dict]:
-    """Every other event within a month, in two groups: those it can have been for, and those already over when it was bought."""
+    """
+    Every other event within a month, in two groups: those it can have been for, and those already over when it was bought.
+    A payment to a person also gets the events it may be paying back late.
+    """
     groups = {True: [], False: []}
     for event_id in chargemap.link_choices(book, charge) + ([charge.event_id] if charge.event_id is not None else []):
         if event_id in shown or book.event(event_id) is None:
@@ -146,13 +163,14 @@ def others(book: chargemap.Book, charge: cl.ChargeItem, shown: set[int]) -> list
         groups[ahead].append((abs((day - charge.day).days), event_id))
     person = kind_of(charge.details) == "person"
     named = {True: "Around this payment" if person else "On or after this purchase", False: "Already over by then"}
-    return [{"label": named[ahead], "events": [{"id": e, "name": book.event_name(e)} for _, e in sorted(groups[ahead])]}
-            for ahead in (True, False) if groups[ahead]]
+    listed = [(named[ahead], [e for _, e in sorted(groups[ahead])]) for ahead in (True, False)]
+    listed.append(("More than a month before", [e for e in late(book, charge) if e not in shown]))
+    return [{"label": label, "events": [{"id": e, "name": book.event_name(e)} for e in events]} for label, events in listed if events]
 
 
 def offered(book: chargemap.Book, charge: cl.ChargeItem) -> set[int]:
     """Every event the page offers for this charge; an answer naming any other is refused."""
-    found = {*chargemap.link_choices(book, charge), *(c["id"] for c in candidates(book, charge))}
+    found = {*chargemap.link_choices(book, charge), *late(book, charge), *(c["id"] for c in candidates(book, charge))}
     return found | ({charge.event_id} if charge.event_id is not None else set())
 
 
