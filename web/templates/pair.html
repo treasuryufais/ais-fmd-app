@@ -3,12 +3,13 @@
 {% block title %}Pair charges{% endblock %}
 {% block heading %}
 <h1>Pair charges</h1>
-<p class="lede">One charge at a time: which event was it for? <a href="/events/charges">Back to the month view</a></p>
+<p class="lede">One charge at a time: which event was it for?</p>
 {% endblock %}
 
 {% macro about() %}<input type="hidden" name="semester" value="{{ asked.semester }}"><input type="hidden" name="charge" value="{{ c.id }}"><input type="hidden" name="was" value="{{ c.state }}">{% endmacro %}
 
 {% block body %}
+<nav class="segs pairways" aria-label="How to match charges"><a href="/events/charges/pair" aria-current="page">One at a time</a><a href="/events/charges">Month view</a></nav>
 {% if state == "no-events" %}
 <div class="empty"><p><b>No events yet</b></p><p>Sync the event schedule on the <a href="/events">Events calendar</a>, then come back to match charges to events.</p></div>
 {% else %}

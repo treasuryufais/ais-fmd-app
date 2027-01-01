@@ -47,6 +47,8 @@ import schedulebook
 from ais_fmd.auth import Identity
 from ais_fmd.config import vp_committees
 from ais_fmd.data import repositories as repo
+from ais_fmd.domain import charge_links
+from ais_fmd.domain import events as events_domain
 
 router = APIRouter()
 ROUTE = clubevents.ROUTE
@@ -314,6 +316,26 @@ def panel_confirm(request: Request, form: FormData = Depends(_form), identity: I
         raise who.Refused("That purchase isn't yours to confirm.", "Nothing was changed.")
     _settle(result, identity)
     return _done(request, asked, "Confirmed.")
+
+
+@router.post(ROUTE + "/event/refuse")
+def panel_refuse(request: Request, form: FormData = Depends(_form), _page_gate: Identity = Depends(_gate),
+                 identity: Identity = Depends(who.writer)):
+    """
+    "No": these charges were not for this event. The pair is remembered, so it is never offered again, and the charge
+    goes back to Pair charges. With `social`, each is saved as a night out the calendar doesn't have: nothing is left to ask.
+    """
+    asked, _book, panel, _first = _open_panel(form, identity)
+    charges = list(dict.fromkeys(int(c) for c in form.getlist("charge") if isinstance(c, str) and c.isascii() and c.isdigit() and len(c) <= 9))
+    if not set(charges) <= panel["inferred"] | panel["suggested"]:
+        raise _CHANGED
+    social = bool(form.get("social"))
+    for charge in charges:
+        result = (repo.reject_event_match(charge, events_domain.NO_EVENT, identity.email, None, charge_links.IMPROMPTU) if social
+                  else repo.reject_event_match(charge, panel["id"], identity.email))
+        _settle(result, identity)
+    many = f"{len(charges)} charges" if len(charges) > 1 else "1 charge"
+    return _done(request, asked, f"Saved {many} as an impromptu social." if social else f"Took {many} off this event.")
 
 
 @router.post(ROUTE + "/event/move")

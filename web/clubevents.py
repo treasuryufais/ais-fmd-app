@@ -21,7 +21,7 @@ from __future__ import annotations
 import calendar
 import re
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
@@ -32,6 +32,7 @@ import boot  # noqa: F401
 import identity as who
 import memo
 import tables
+import timing
 import upload
 from ais_fmd import settings
 from ais_fmd.auth import Identity
@@ -412,7 +413,8 @@ def term_view(book: Book, asked: Asked) -> dict:
     # data, more on the real books), and its answer only changes when the data does, so it is kept (memo.py).
     # Matching is the treasurer's job, so a VP's page has no matches on it and none are worked out.
     suggestions = [] if scope.scoped else repo.open_suggestions(memo.kept(
-        ("events.suggestions",), lambda: events_domain.suggest_links(book.money, book.events, book.links, book.committees)))
+        ("events.suggestions",), lambda: timing.sensible(
+            events_domain.suggest_links(book.money, book.events, book.links, book.committees), book.money, book.events)))
     own_events = set(rows.loc[mine, "event_id"])
     term_suggestions = [s for s in suggestions if s.event_id in own_events]
     choices = [int(e) for e in rows.loc[mine].sort_values("day")["event_id"]]
@@ -464,6 +466,33 @@ def money_near(book: Book, day: date) -> pd.DataFrame:
     return window.sort_values(["_gap", "transactionid"])
 
 
+def _clock(value: object) -> str:
+    """ "21:00" -> "9:00 PM". A bare hour ("7:00", typed as 7 on the sheet) doesn't say which half of the day, so it stays. """
+    text = str(value).strip()
+    try:
+        return datetime.strptime(text, "%H:%M").strftime("%I:%M %p").lstrip("0") if len(text) == 5 else text
+    except ValueError:
+        return text
+
+
+def _charge_row(row, event) -> dict:
+    """
+    One charge beside an event, in words: the day it was bought when the bank says so, and the day it posted only
+    when that is another day, since the two being mixed up is what makes a match look wrong.
+    """
+    get = row.get if isinstance(row, pd.Series) else lambda name: getattr(row, name)
+    details = "" if pd.isna(get("details")) else str(get("details"))
+    posted = pd.to_datetime(get("transaction_date")).date()
+    bought = events_domain.spend_day(details, posted)
+    fits = timing.fit_event(details, bought, event)
+    when = f"{fits.how} {bought:%a}, {bought:%b} {bought.day}, {fits.gap}"
+    return {
+        "charge": int(get("transactionid")), "label": events_domain.purchase_label(details)[:60],
+        "amount": -float(pd.to_numeric(get("amount"), errors="coerce")), "when": when, "fits": fits.ok, "kind": timing.kind_of(details),
+        "why": "" if fits.ok else fits.says, "posted": f"{posted:%a}, {posted:%b} {posted.day}" if posted != bought else "", "targets": [],
+    }
+
+
 def panel(book: Book, event_id: int) -> dict:
     """
     One event: what, when, who came, the purchases linked to it, and what this
@@ -479,20 +508,18 @@ def panel(book: Book, event_id: int) -> dict:
     committee_id = event["committee_id"]
     owner = book.names.get(int(committee_id), "") if pd.notna(committee_id) else ""
     # The schedule sheets sometimes hold words ("Never", "TBD") in the time columns; only show what reads as a time.
-    start, end = (str(event[k]) if pd.notna(event[k]) and any(ch.isdigit() for ch in str(event[k])) else None
+    start, end = (_clock(event[k]) if pd.notna(event[k]) and any(ch.isdigit() for ch in str(event[k])) else None
                   for k in ("start_time", "end_time"))
-    facts = [f"{day:%A, %b} {day.day:02d}" + (f" · {start}" if start else "") + (f"–{end}" if start and end else "")]
+    facts = [("When", f"{day:%A, %b} {day.day}" + (f", {start}" if start else "") + (f" to {end}" if start and end else ""))]
     if pd.notna(event["location"]):
-        facts.append(str(event["location"]))
+        facts.append(("Where", str(event["location"])))
     if pd.notna(event["attendance"]):
-        facts.append(f"{int(event['attendance'])} came")
-    more = [f"{label}: {event[key]}" for label, key in (("Owner", "owner"), ("Audience", "audience"), ("Status", "status"))
-            if pd.notna(event[key])]
-    if pd.notna(event["attendance"]) and pd.notna(event["attendance_source"]):
-        more.append(f"Attendance from the {event['attendance_source']}")
+        source = f" (from the {event['attendance_source']})" if pd.notna(event["attendance_source"]) else ""
+        facts.append(("Who came", f"{int(event['attendance'])} people{source}"))
+    facts += [(label, str(event[key])) for label, key in (("Run by", "owner"), ("For", "audience"), ("Progress", "status")) if pd.notna(event[key])]
     out = {
         "missing": False, "id": event_id, "title": str(event["title"]), "owner": owner or "No committee",
-        "facts": " · ".join(facts), "more": " · ".join(str(m) for m in more),
+        "facts": facts,
         "description": str(event["description"]) if pd.notna(event["description"]) else "",
         "mine": scope.is_mine(committee_id), "can_add": scope.can_add, "can_edit": scope.can_edit,
         "linked": set(), "inferred": set(), "suggested": set(), "candidates": set(), "targets": {},
@@ -508,47 +535,35 @@ def panel(book: Book, event_id: int) -> dict:
     # A link the rules inferred is a guess until someone confirms it: the total counts confirmed purchases only.
     state = {tid: events_domain.INFERRED if str(getattr(r, "status", "confirmed")) not in ("confirmed", "nan", "None")
              else events_domain.CONFIRMED for tid, r in link_rows.items()}
-    rows, total, guessed = [], 0.0, 0.0
+    done, check, doubt, total = [], [], [], 0.0
     for row in purchases.itertuples():
         tid = int(row.transactionid)
-        spent = -float(pd.to_numeric(row.amount, errors="coerce"))
-        inferred = state.get(tid) == events_domain.INFERRED
-        posted = pd.to_datetime(row.transaction_date).date()
-        entry = {"charge": tid, "date": _short(posted), "label": events_domain.purchase_label(row.details)[:40],
-                 "amount": spent, "state": "Confirmed", "why": "", "inferred": inferred, "targets": []}
-        if inferred:
-            guessed += spent
-            confidence = pd.to_numeric(getattr(link_rows[tid], "confidence", None), errors="coerce")
-            why = getattr(link_rows[tid], "reason", None)
-            entry["state"] = "Inferred" + (f" · {round(float(confidence) * 100)}%" if pd.notna(confidence) else "")
-            entry["why"] = str(why) if isinstance(why, str) and why else "Linked by the rules; nobody has confirmed it."
+        entry = _charge_row(row, event)
+        if state.get(tid) == events_domain.INFERRED:
+            (check if entry["fits"] else doubt).append(entry)
             out["inferred"].add(tid)
         else:
-            total += spent
+            total += entry["amount"]
+            done.append(entry)
         if scope.can_edit:
-            targets = events_near(book, posted, exclude=event_id)
+            targets = events_near(book, pd.to_datetime(row.transaction_date).date(), exclude=event_id)
             entry["targets"] = [{"id": t, "name": book.event_name(t)} for t in targets]
             out["targets"][tid] = set(targets)
         out["linked"].add(tid)
-        rows.append(entry)
-    per_person = (f" · {format_currency(total / event['attendance'])} per person"
-                  if total and pd.notna(event["attendance"]) and event["attendance"] else "")
-    out.update(purchases=rows, total=f"{format_currency(total)} confirmed{per_person}",
-               guessed=f"{format_currency(guessed)} more is linked by the rules but not confirmed yet." if guessed else "")
 
     nearby = money_near(book, day)
     suggested = [] if scope.scoped else [
-        s for s in repo.open_suggestions(events_domain.suggest_links(nearby, book.events, links, book.committees))
+        s for s in repo.open_suggestions(timing.sensible(
+            events_domain.suggest_links(nearby, book.events, links, book.committees), nearby, book.events))
         if s.event_id == event_id]
-    out["suggestions"] = []
     for s in sorted(suggested, key=lambda s: -s.score):
-        charge = book.purchase(s.transaction_id)
-        out["suggestions"].append({
-            "charge": s.transaction_id, "date": _short(pd.to_datetime(charge["transaction_date"]).date()),
-            "label": events_domain.purchase_label(charge["details"])[:40], "amount": -float(charge["amount"]),
-            "confidence": s.confidence, "why": s.reason,
-        })
+        check.append(_charge_row(book.purchase(s.transaction_id), event))
         out["suggested"].add(s.transaction_id)
+    per_person = (f", {format_currency(total / event['attendance'])} per person"
+                  if total and pd.notna(event["attendance"]) and event["attendance"] else "")
+    out.update(done=done, check=check, doubt=doubt, total=f"{format_currency(total)} confirmed{per_person}",
+               # A night out the calendar doesn't have is the usual reason a bar tab has no event.
+               social=bool(doubt) and all(r["kind"] == "bar" for r in doubt))
 
     if scope.can_add:
         elsewhere = dict(zip(links["transaction_id"].astype(int), links["event_id"].astype(int))) if not links.empty else {}

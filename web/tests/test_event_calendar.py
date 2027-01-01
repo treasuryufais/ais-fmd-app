@@ -382,7 +382,7 @@ def test_a_match_turned_down_on_charges_is_not_offered_again_anywhere(visit, clu
     assert saloon not in suggested and sushi not in suggested and suggested[_charge(PIZZA)] == club[PIZZA_NIGHT]
     assert data.suggested_events({saloon, sushi}) == {}, "Transactions offers neither as an event match"
     panel = _view_panel(club[HALLOWEEN])
-    assert saloon not in {row["charge"] for row in panel["suggestions"]}
+    assert saloon not in {row["charge"] for row in panel["check"]} | panel["suggested"]
     text = _matching(visit("treasurer").get(HERE).text)
     assert f'value="{saloon}"' not in text and f'value="{_charge(PIZZA)}"' in text
 
@@ -571,17 +571,19 @@ def test_a_link_that_fails_to_save_says_so(visit, club, monkeypatch):
 def test_an_events_panel_opens_over_the_calendar(visit, club):
     answer = visit("treasurer").get(f"{HERE}&event={club[HALLOWEEN]}")
     panel = _panel(answer.text)
-    assert f">{HALLOWEEN}</h2>" in panel and "Wednesday, Oct 28 · 21:00 · Salty Dog Saloon · 40 came" in panel
-    assert "Owner: Membership · Audience: All members · Status: Done · Attendance from the schedule" in panel
-    assert "–Never" not in panel                                   # the sheet's "Never" is not an end time
-    assert "$0.00 confirmed" in panel and "No purchases linked yet." in panel
+    assert f">{HALLOWEEN}</h2>" in panel and "<dd>Wednesday, Oct 28, 9:00 PM</dd>" in panel
+    for label, value in (("Where", "Salty Dog Saloon"), ("Who came", "40 people (from the schedule)"), ("Run by", "Membership"),
+                         ("For", "All members"), ("Progress", "Done")):
+        assert f"<dt>{label}</dt><dd>{value}</dd>" in panel
+    assert "Never" not in panel                                      # the sheet's "Never" is not an end time
+    assert "$0.00 confirmed" in panel and "No charges confirmed yet." in panel
     assert f'data-closed="{HERE.replace("&", "&amp;")}"' in panel and "data-changed" not in panel
     assert _chips(answer.text) == {PIZZA_NIGHT, HALLOWEEN}             # the calendar is still drawn behind it
 
 
 def test_the_panel_offers_the_treasurer_the_suggested_purchase_and_others_nearby(visit, club):
     panel = _panel(visit("treasurer").get(f"{HERE}&event={club[HALLOWEEN]}").text)
-    assert "Suggested for this event" in panel and "Salty Dog Saloon" in panel
+    assert "for this event?" in panel and 'aria-label="Yes, ' in panel and "Salty Dog Saloon" in panel
     offered = {int(c) for c in re.findall(r'<option value="(\d+)">', panel.split('name="charge" required')[1])}
     assert {_charge(SALOON), _charge(PIZZA), _charge(THEIR_PIZZA), _charge(SUSHI)} <= offered
     assert _charge(FAR) not in offered and _charge(CARRETAS) not in offered       # outside ten days before, thirty after
@@ -623,15 +625,21 @@ def test_a_vps_panel_shows_what_their_event_cost_and_no_forms(visit, club):
     _guess(_charge(PIZZA), club[PIZZA_NIGHT])
     browser = visit("vp")
     panel = _panel(browser.get(f"{HERE}&event={club[PIZZA_NIGHT]}").text)
-    assert "Inferred · 62%" in panel and "more is linked by the rules but not confirmed yet." in panel
-    assert "<form" not in panel and "Link another purchase" not in panel
-    assert "Suggested for this event" not in _panel(browser.get(f"{HERE}&event={club[HALLOWEEN]}").text)
+    assert "Might be for this event" in panel and "The treasurer confirms these." in panel and "Inferred" not in panel
+    assert "<form" not in panel and "Add a charge" not in panel and "/events/charges/pair" not in panel
+    assert "Might be for this event" not in _panel(browser.get(f"{HERE}&event={club[HALLOWEEN]}").text)
 
 
-def test_the_treasurers_panel_offers_confirm_move_and_unlink(visit, club):
+def test_the_treasurers_panel_asks_about_a_guess_and_lets_a_confirmed_charge_be_changed(visit, club):
     _guess(_charge(PIZZA), club[PIZZA_NIGHT])
-    panel = _panel(visit("treasurer").get(f"{HERE}&event={club[PIZZA_NIGHT]}").text)
-    for action in ("confirm", "move", "unlink", "link"):
+    browser = visit("treasurer")
+    panel = _panel(browser.get(f"{HERE}&event={club[PIZZA_NIGHT]}").text)
+    for action in ("confirm", "refuse", "link"):
+        assert f'action="/events/event/{action}"' in panel
+    assert f'href="/events/charges/pair?charge={_charge(PIZZA)}"' in panel
+    assert 'action="/events/event/move"' not in panel                  # one question at a time until it is answered
+    panel = _panel(_said(browser, _act(browser, "confirm", club[PIZZA_NIGHT], _charge(PIZZA))))
+    for action in ("move", "unlink"):
         assert f'action="/events/event/{action}"' in panel
     targets = {int(t) for t in re.findall(r'<option value="(\d+)">', panel.split('name="target"')[1].split("</select>")[0])}
     assert targets == {club[HALLOWEEN], club[SUSHI_SOCIAL], club[CASE_NIGHT]}          # within a month of the purchase
@@ -641,8 +649,8 @@ def test_the_treasurers_panel_offers_confirm_move_and_unlink(visit, club):
 def test_someone_who_cannot_link_sees_the_panel_and_no_forms(visit, club, person):
     _guess(_charge(PIZZA), club[PIZZA_NIGHT])
     panel = _panel(visit(person).get(f"{HERE}&event={club[HALLOWEEN]}").text)
-    assert "Suggested for this event" in panel and "The treasurer confirms these." in panel
-    assert "<form" not in panel and "Link another purchase" not in panel
+    assert "Might be for this event" in panel and "The treasurer confirms these." in panel
+    assert "<form" not in panel and "Add a charge" not in panel
     assert "<form" not in _panel(visit(person).get(f"{HERE}&event={club[PIZZA_NIGHT]}").text)
 
 
@@ -654,7 +662,7 @@ def test_the_treasurer_links_moves_and_unlinks_from_the_panel(visit, club, perso
     assert linked.status_code == 303 and linked.headers["location"] == f"{HERE}&event={halloween}"
     after = browser.get(linked.headers["location"]).text
     assert "Linked." in _panel(after) and "data-changed" in _panel(after)
-    assert f"{format_currency(_spent(SALOON))} confirmed · {format_currency(_spent(SALOON) / 40)} per person" in _panel(after)
+    assert f"{format_currency(_spent(SALOON))} confirmed, {format_currency(_spent(SALOON) / 40)} per person" in _panel(after)
     assert _links() == {saloon: (halloween, "confirmed")}
 
     assert f"Moved to Nov 10 · {SUSHI_SOCIAL}." in _panel(_said(browser, _act(browser, "move", halloween, saloon, target=sushi)))
@@ -768,6 +776,86 @@ def test_a_panel_write_that_fails_to_save_says_so(visit, club, monkeypatch):
     _said(browser, _act(browser, "link", club[HALLOWEEN], _charge(SALOON)))
     answer = _act(browser, "unlink", club[HALLOWEEN], _charge(SALOON))
     assert answer.status_code == 502 and "The database did not answer." in answer.text
+
+
+# --- "No": a charge that was not for the event ------------------------------------------------------
+
+
+@pytest.fixture
+def tailgate(club) -> int:
+    """A Saturday-morning style event on the day of the bar tab: over by 11:30, held nowhere near the bar."""
+    fall = term_id_for_semester(repo.load_bundle().terms, FALL)
+    stored = repo.sync_events([_row(date(2026, 10, 28), "Morning Tailgate", OWN_COMMITTEE, fall, location="The lawn",
+                                    start_time="09:00", end_time="11:30")], "tests")
+    assert not stored.error
+    data.forget()
+    events = repo.load_events()
+    return int(events.loc[events["title"] == "Morning Tailgate", "event_id"].iloc[0])
+
+
+def _groups(panel: str) -> dict[str, str]:
+    return {name: part for name, part in re.findall(r'aria-labelledby="ev-(\w+)">(.*?)</section>', panel, re.S)}
+
+
+def test_a_bar_tab_is_never_a_guess_for_an_event_that_was_over_in_the_morning(visit, club, tailgate):
+    assert _charge(SALOON) not in _view_panel(tailgate)["suggested"]
+    _guess(_charge(SALOON), tailgate)                                  # one stored before the rule
+    groups = _groups(_panel(visit("treasurer").get(f"{HERE}&event={tailgate}").text))
+    assert "check" not in groups and "Salty Dog Saloon" in groups["doubt"]
+    assert "A bar tab, and this event was over by 11:30 AM" in groups["doubt"]
+    assert "a night out not on the calendar" in groups["doubt"]
+    assert _links() == {_charge(SALOON): (tailgate, "inferred")}, "looking changes nothing"
+
+
+def test_the_panel_says_the_day_it_was_bought_and_the_day_it_posted_when_they_differ():
+    row = {"transactionid": 1, "amount": -47.25, "transaction_date": "2026-11-23",
+           "details": "PURCHASE AUTHORIZED ON 11/21 SOME PIZZA PLACE GAINESVILLE FL"}
+    event = pd.Series({"event_date": "2026-11-21", "title": "Tailgate", "location": "The lawn", "start_time": "09:00", "end_time": "11:30"})
+    said = clubevents._charge_row(pd.Series(row), event)
+    assert said["when"] == "Bought Sat, Nov 21, the same day" and said["posted"] == "Mon, Nov 23"
+    same = clubevents._charge_row(pd.Series(row | {"transaction_date": "2026-11-21"}), event)
+    assert same["posted"] == ""
+
+
+@pytest.mark.parametrize("person", WRITERS)
+def test_no_takes_a_guess_off_and_never_offers_it_again(visit, club, person):
+    pizza, night = _charge(PIZZA), club[PIZZA_NIGHT]
+    _guess(pizza, night)
+    browser = visit(person)
+    assert "Took 1 charge off this event." in _panel(_said(browser, _act(browser, "refuse", night, pizza)))
+    assert _links() == {}
+    panel = _view_panel(night)
+    assert pizza not in panel["suggested"] | panel["inferred"] and pizza in panel["candidates"]      # still there to add by hand
+
+
+def test_several_bar_tabs_are_saved_as_a_night_out_at_once(visit, club, tailgate):
+    _guess(_charge(SALOON), tailgate)
+    before = repo.load_bundle().transactions.set_index("transactionid").loc[_charge(SALOON), ["budget_category", "purpose", "amount"]].tolist()
+    browser = visit("treasurer")
+    assert "Saved 1 charge as an impromptu social." in _panel(_said(browser, _act(browser, "refuse", tailgate, _charge(SALOON), social="1")))
+    assert _links() == {}
+    filed = repo.load_link_rejections()
+    assert filed[["transaction_id", "event_id", "reason"]].values.tolist() == [[_charge(SALOON), 0, "Impromptu social"]]
+    after = repo.load_bundle().transactions.set_index("transactionid").loc[_charge(SALOON), ["budget_category", "purpose", "amount"]].tolist()
+    assert after == before
+
+
+@pytest.mark.parametrize("person", NOT_WRITERS)
+@pytest.mark.parametrize("more", [{}, {"social": "1"}])
+def test_saying_no_is_the_treasurers(visit, club, person, more):
+    _guess(_charge(PIZZA), club[PIZZA_NIGHT])
+    before = _links()
+    assert _act(visit(person), "refuse", club[PIZZA_NIGHT], _charge(PIZZA), **more).status_code == 403
+    assert _links() == before and repo.load_link_rejections().empty
+
+
+def test_no_is_only_for_a_guess_the_panel_shows(visit, club):
+    browser = visit("treasurer")
+    night, pizza = club[PIZZA_NIGHT], _charge(PIZZA)
+    assert _act(browser, "refuse", night, _charge(FAR)).status_code == 409
+    _said(browser, _act(browser, "link", night, pizza))
+    assert _act(browser, "refuse", night, pizza).status_code == 409                # confirmed: that is Change, not No
+    assert _links() == {pizza: (night, "confirmed")}
 
 
 # --- Syncing events from a file ----------------------------------------------------------------

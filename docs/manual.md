@@ -230,14 +230,19 @@ Committee, to plan their events.
   earlier term to see how it ended.
 - **Events > Charges.** Your weekly step after an import: say which event each charge paid for, so each event shows
   its real cost. VPs do not have this page. The site guesses first; confirm it, pick another event, or say no event
-  was needed. **Pair one at a time** is the quickest way through a backlog: it shows one charge and up to three events
+  was needed. **One at a time**, at the top of the page, is the quickest way through a backlog: it shows one charge and up to three events
   it can have paid for, across every month. Press 1, 2 or 3 to pick, N for "Not for an event", S to skip. It only
-  offers events the days allow: food bought the day of or the day before, a venue on its day, a bar that night. A
+  offers events the days allow: food bought the day of or the day before, a venue on its day, a bar that night. A bar
+  tab is never offered for an event that was over by the afternoon, unless the event was held at that bar. A
   charge with no purchase day from the bank may post up to three days late, and a person may be paid back for three
   weeks. Every charge comes up once; **Change it** goes back to the last one. **View: Table**
   lists the month's open charges with the event each one probably paid for. Tick the right ones, pick an
   event where the guess is wrong, and link them all with one button. You can turn
   a guessed link down in one click.
+- **Events > Calendar, then open an event.** The same questions from the event's side. **Were these for this event?**
+  lists the site's guesses: press Yes or No. **Probably not for this event** holds guesses whose day or hour doesn't
+  fit, with the reason; take them off together, or save bar tabs as a night out that was never on the calendar. Each
+  charge shows the day it was bought, and the day the bank posted it when that is a different day.
 - **Events > Attendance.** How many came to each event, for every committee. VPs fill in their own; you can add or
   correct any of them.
 - **Events > Plan.** Pick a committee to see, and change, the same plan its VP is working on.

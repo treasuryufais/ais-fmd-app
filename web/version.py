@@ -32,6 +32,11 @@ class Update:
 
 
 UPDATES = (
+    Update(110, date(2026, 12, 31), "An event's charges, easier to read", (
+        "Open an event to see each charge with the day it was bought and, if different, the day the bank posted it.",
+        "The treasurer answers Yes or No for each one. Charges that don't fit are listed apart, with the reason.",
+        "A bar tab is no longer suggested for an event that was over in the daytime, such as a morning tailgate.",
+    )),
     Update(109, date(2026, 12, 31), "Gators games and a spreadsheet copy", (
         "The plan's calendar shows football, men's basketball and baseball games. Switch each one on or off.",
         "Game times come from floridagators.com and update as they are announced.",
