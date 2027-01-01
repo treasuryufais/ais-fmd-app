@@ -25,11 +25,13 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 
 import apart
+import attendance
 import charts as draw
 import data
 import identity as who
 import memo
 import nav
+import planpace
 import render
 import rough
 from ais_fmd.auth import Identity, Role
@@ -165,6 +167,25 @@ def ahead(identity: Identity, bundle, committee_id: int, semester: str) -> dict 
     return {"title": f"Start here: {coming}" if fresh else f"Next: {coming}", "semester": coming, "steps": steps, "why": why}
 
 
+def _came(identity: Identity, committee_id: int, semester: str) -> dict | None:
+    """For a VP: today's event to count people into, or how many past ones have no number yet."""
+    if not identity.committee_scoped or identity.committee_id != committee_id or not attendance.may_record(identity):
+        return None
+    try:
+        sheet = attendance.open_sheet(identity, attendance.Asked(semester=semester))
+    except Exception:  # noqa: BLE001 - a nudge is never a reason to break the page it is on
+        return None
+    if sheet.semester != semester:
+        return None
+    if sheet.now:
+        return {"lead": "Today:", "text": f"{sheet.now[0].title}.", "action": "Count who comes", "href": sheet.asked.href()}
+    if sheet.missing:
+        count = len(sheet.missing)
+        return {"lead": f"{count} {'event needs' if count == 1 else 'events need'} a number", "text": "of how many came.",
+                "action": "Add attendance", "href": sheet.asked.href()}
+    return None
+
+
 def _updates(transactions: pd.DataFrame, line_ids: tuple[int, ...]) -> dict | None:
     """What happened to charges this committee flagged, and charges moved into it."""
     own, arrivals = _or_none(repo.load_flags, line_ids), _or_none(repo.load_flags_moved_into, line_ids)
@@ -293,6 +314,7 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
     body = {
         "title": chosen_name,
         "ahead": ahead(identity, bundle, committee_id, semester),
+        "came": _came(identity, committee_id, semester),
         "freshness": vp_metrics.freshness_text(transactions, uploaded),
         "empty": None,
     }
@@ -324,15 +346,25 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
     kinds = spend_kinds.kind_split(spending)
     stores = [k for k in kinds["Kind"] if k in set(spend_kinds.BIG_STORES.values())]
     window = date_range_for_semester(bundle.terms, semester)
-    pace = None
+    pace, plan_says = None, ""
     if window is not None:
         term_start, term_end = window
         so_far = vp_metrics.cumulative_spend(scoped, term_start, term_end, freshness["through"])
         today = pd.Timestamp.today().normalize()
-        pace = draw.draw(
-            lambda t: committee_charts.pace_chart(so_far, position["budget"], term_start, term_end, today=today),
-            height=PACE_HEIGHT,
-        )
+        # The same line as on Home, for this committee's own plan. A term that is over has nothing ahead of it.
+        plan = planpace.load(tuple(line_ids), semester, today.date()) if today <= term_end else None
+        # It starts where the solid line ends, so the two always meet.
+        spent_now = float(so_far["spent"].iloc[-1]) if not so_far.empty else 0.0
+        line = plan.line(spent_now, today.date(), term_start.date(), term_end.date()) if plan and plan.total else []
+        plan_says = planpace.says(plan, spent_now, position["budget"])
+
+        def pace_chart(t):
+            figure = committee_charts.pace_chart(so_far, position["budget"], term_start, term_end, today=today)
+            if line and figure.data:
+                planpace.draw_on(figure, line, t)
+            return figure
+
+        pace = draw.draw(pace_chart, height=PACE_HEIGHT)
 
     # Formal, merch and Passport: why Spent is less than the charges add up to.
     away = apart.table(bundle, line_ids, committee_id, semester)
@@ -364,7 +396,7 @@ def _body(identity: Identity, bundle, committee_id: int, semester: str) -> dict:
             f" {', '.join(stores)} {'is' if len(stores) == 1 else 'are'} shown by name: a big-store receipt "
             "could be food, drinks or supplies, and the bank doesn't say which." if stores else ""
         ) + (" These are the full charges, with the ones kept out of the budget." if away else ""),
-        "pace": pace,
+        "pace": pace, "pace_says": plan_says,
         # A committee that owns several budget lines keeps a per-line breakdown. None do today.
         "by_line": [
             {"line": row["Committee_Name"], "budget": float(row["Budget"]), "spent": float(row["Spent"]),

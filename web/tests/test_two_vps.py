@@ -60,7 +60,7 @@ def _ben_removes(event: int) -> None:
 def _fields(text: str) -> dict:
     """The spreadsheet as Ana's browser would send it back."""
     rows = _sheet(text)
-    out = {"view": "next"}
+    out = {"back": NEXT_SHEET}
     for at, row in enumerate(rows):
         out |= {f"{name}-{at}": value for name, value in row.items() if name != "remove"}
         if row.get("remove"):

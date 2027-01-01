@@ -1,12 +1,11 @@
-// My Plan's spreadsheet: a row to type in is always waiting, the total keeps up, Enter goes down a row as it does in
+// The plan as a spreadsheet: a row to type in is always waiting, the total keeps up, Enter goes down a row as it does in
 // Excel, cells copied from Excel or Sheets land in cells, and leaving with changes not saved asks first. The form
 // saves without any of it.
 (() => {
   document.querySelector(".notice.error[role=alert]")?.scrollIntoView({ block: "center" });
   const form = document.getElementById("sheet"), table = form?.querySelector(".plansheet");
-  if (!table) return;
+  if (!table || !form.querySelector("[data-add-row]")) return;       // nothing to type in for someone who only looks
   const body = table.tBodies[0], most = Number(table.dataset.most), add = form.querySelector("[data-add-row]");
-  const total = table.querySelector("[data-total]");
   const cells = ["title", "day", "people", "cost", "note"];
   const box = (row, cell) => row.querySelector(`[name^="${cell}-"]`);
   let dirty = Boolean(form.querySelector(".notice.error"));
@@ -26,19 +25,31 @@
       row.querySelector('[data-label="Cost"]').replaceChildren(cost);
     }
     row.classList.remove("going");
+    delete row.dataset.away;
+    row.querySelector(".sheetwait")?.remove();
+    box(row, "cost").placeholder = "";
     body.append(row);
     add.hidden = body.rows.length >= most;
     return row;
   };
   const amount = (text) => Number(String(text || "").replace(/[$,\s]/g, "")) || 0;
   const sum = () => {
-    let all = 0;
+    let all = 0, away = 0, people = 0;
     for (const row of body.rows) {
       const off = box(row, "remove").checked;
       row.classList.toggle("going", off);
-      if (!off) all += amount(box(row, "cost")?.value ?? row.querySelector(".itemcost")?.dataset.cost);
+      if (off) continue;
+      const cost = amount(box(row, "cost")?.value ?? row.querySelector(".itemcost")?.dataset.cost);
+      all += cost;
+      people += amount(box(row, "people").value);
+      if ("away" in row.dataset) away += cost;
     }
-    total.textContent = all.toLocaleString("en-US", { style: "currency", currency: "USD" });
+    const show = (at, value) => { const cell = table.querySelector(at); if (cell) cell.textContent = value; };
+    const money = (value) => value.toLocaleString("en-US", { style: "currency", currency: "USD" });
+    show("[data-total]", money(all));
+    show("[data-own]", money(all - away));
+    show("[data-apart]", money(away));
+    show("[data-people]", people ? people.toLocaleString("en-US") : "");
   };
   const changed = (row) => {
     dirty = true;

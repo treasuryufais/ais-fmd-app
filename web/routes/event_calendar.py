@@ -27,22 +27,33 @@ is handed the budget lines this person may link and refuses any pair outside the
 
 from __future__ import annotations
 
+from datetime import datetime
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
+import pandas as pd
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from starlette.datastructures import FormData, QueryParams, UploadFile
 from starlette.exceptions import HTTPException as FormRefused
 
+import attendance
 import clubevents
 import data
 import identity as who
+import nav
 import render
+import schedulebook
 from ais_fmd.auth import Identity
+from ais_fmd.config import vp_committees
 from ais_fmd.data import repositories as repo
+from ais_fmd.domain import charge_links
+from ais_fmd.domain import events as events_domain
 
 router = APIRouter()
 ROUTE = clubevents.ROUTE
+SHEET, PLAN = "/events/schedule.xlsx", "/events/plan"
+CAMPUS = ZoneInfo("America/New_York")
 _gate = who.tab("events", ROUTE)
 
 MOST_FIELDS = 2500      # the matching table sends three fields a row
@@ -85,6 +96,11 @@ def _page(request: Request, identity: Identity, asked: clubevents.Asked, *, stag
         return render.page(request, "events.html", context | {"state": "no-term"}, status=code)
     asked = view["asked"]
     panel = clubevents.panel(book, asked.event) if asked.event is not None else None
+    if panel and not panel["missing"]:
+        event = book.event(asked.event)
+        named = dict(zip(book.terms["TermID"], book.terms["Semester"]))
+        panel["came_href"] = attendance.link_for(identity, event, str(named.get(event["term_id"]) or ""))
+        panel["came"] = pd.notna(event["attendance"])
     return render.page(request, "events.html", context | {
         "v": view, "asked": asked, "panel": panel,
         "here": asked.href(), "closed": asked.href(event=None),
@@ -95,6 +111,22 @@ def _page(request: Request, identity: Identity, asked: clubevents.Asked, *, stag
 @router.get(ROUTE)
 def events(request: Request, identity: Identity = Depends(_gate)):
     return _page(request, identity, clubevents.read(request.query_params, identity))
+
+
+@router.get(SHEET)
+def schedule_sheet(request: Request, identity: Identity = Depends(_gate)):
+    """The events as a spreadsheet to keep: the club calendar, with the plans this person may open (schedulebook.py)."""
+    data.backend()
+    if identity.committee_scoped and identity.committee_id is None:
+        raise who.Refused("No committee assigned to your account.", "Ask the treasurer to add your email under Officer Access.")
+    own = tuple(vp_committees.budget_ids_for(identity.committee_id)) if identity.committee_scoped else None
+    plans = own is not None or any(t.route == PLAN for t in nav.tabs_for(identity, nav.BY_KEY["events"]))
+    made = schedulebook.build(own, plans=plans, opens_on=str(request.query_params.get("semester") or ""))
+    if made is None:
+        raise who.Refused("There are no events to download.", "Sync a schedule or add events to a plan first.", status=404)
+    name = f"{schedulebook.NAME} {datetime.now(CAMPUS):%Y-%m-%d}.xlsx"
+    return Response(made, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
 
 # --- Forms -------------------------------------------------------------------------------
@@ -284,6 +316,26 @@ def panel_confirm(request: Request, form: FormData = Depends(_form), identity: I
         raise who.Refused("That purchase isn't yours to confirm.", "Nothing was changed.")
     _settle(result, identity)
     return _done(request, asked, "Confirmed.")
+
+
+@router.post(ROUTE + "/event/refuse")
+def panel_refuse(request: Request, form: FormData = Depends(_form), _page_gate: Identity = Depends(_gate),
+                 identity: Identity = Depends(who.writer)):
+    """
+    "No": these charges were not for this event. The pair is remembered, so it is never offered again, and the charge
+    goes back to Pair charges. With `social`, each is saved as a night out the calendar doesn't have: nothing is left to ask.
+    """
+    asked, _book, panel, _first = _open_panel(form, identity)
+    charges = list(dict.fromkeys(int(c) for c in form.getlist("charge") if isinstance(c, str) and c.isascii() and c.isdigit() and len(c) <= 9))
+    if not set(charges) <= panel["inferred"] | panel["suggested"]:
+        raise _CHANGED
+    social = bool(form.get("social"))
+    for charge in charges:
+        result = (repo.reject_event_match(charge, events_domain.NO_EVENT, identity.email, None, charge_links.IMPROMPTU) if social
+                  else repo.reject_event_match(charge, panel["id"], identity.email))
+        _settle(result, identity)
+    many = f"{len(charges)} charges" if len(charges) > 1 else "1 charge"
+    return _done(request, asked, f"Saved {many} as an impromptu social." if social else f"Took {many} off this event.")
 
 
 @router.post(ROUTE + "/event/move")

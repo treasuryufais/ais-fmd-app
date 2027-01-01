@@ -462,7 +462,7 @@ def test_paid_more_than_once_counts_the_repeats(visit, with_roster):
     page = visit("treasurer").get(HERE + "&view=repeats").text
     result = membership.reconcile(repo.load_bundle(), SEMESTER, with_roster)
     assert _names(page) == [member.full_name for member, _count, _total in result.duplicates()]
-    assert "Usually an instalment or a correction" in page and "<tfoot>" in page
+    assert "Usually an installment or a correction" in page and "<tfoot>" in page
 
 
 def test_a_view_or_an_order_the_page_does_not_have_falls_back(visit, with_roster):
@@ -572,3 +572,13 @@ def test_a_cell_that_looks_like_a_formula_is_written_as_text(visit, monkeypatch)
 def test_there_is_no_file_without_a_roster(visit):
     assert visit("treasurer").get(f"{PAGE}/unpaid.csv?semester=Fall+2026").status_code == 404
     assert visit("treasurer").get(f"{PAGE}/everyone.csv?semester=Fall+2026").status_code in (404, 405)
+
+
+def test_home_counts_who_paid_as_dues_does(visit, fresh_sample):
+    """Home said 15 of 17 while Dues said 13 of 17: it had counted payers who aren't on the roster."""
+    rows = [{"full_name": name, "match_key": roster_domain.match_key(name)} for name in ("Nobody Here", "Also Missing")]
+    data.backend().replace_members(_term(), rows, "two.csv", "test")
+    data.forget()
+    browser = visit("treasurer")
+    words = " ".join(re.sub(r"<[^>]+>", " ", browser.get("/", params={"semester": SEMESTER}).text).split())
+    assert "0 / 2 paid" in words and "0 of 2" in browser.get("/dues", params={"semester": SEMESTER}).text

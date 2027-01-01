@@ -29,7 +29,7 @@ Regular members do not sign in.
 
 **On a computer.** The tabs sit in one bar across the top. Your role, on the right, opens a menu: the
 admin pages (treasurer and president), light or dark, and sign out. Most pages have a second row of
-views under the title, for example My Plan has Planner and Spreadsheet, and the treasurer's Events has Calendar, Plan and Charges. If the window is too narrow
+views under the title, for example the treasurer's Events has Calendar, Attendance, Plan and Charges. If the window is too narrow
 for every tab, the ones that do not fit are under **More**, at the end of the bar.
 
 **On a phone.** The same bar, with shorter tabs. The tab for the page you are on is always there; the
@@ -40,7 +40,7 @@ What works differently on a phone:
 | On a computer | On a phone |
 |---|---|
 | Tables with column headings you click to sort | One card per row. Sort with the chips above the list |
-| Drag an event to another day (the planner) | Tap the event, change its date in the panel, save |
+| Drag an event to another day (My Plan's calendar) | Tap the event, change its date in the panel, save |
 | Drag a charge onto an event (Events > Charges) | Tap the charge, pick the event in its panel |
 | Hover a chart for a value | Tap the bar or point |
 
@@ -67,6 +67,8 @@ events. Last semester is still in the **Semester** box on My Committee, My Trans
   weeks after the last ticket, sale or bill. **Passport** has its own small budget and is meant to be paid for by the
   ISOM department. Nothing else works this way: road trips, socials and dues do not lower Spent.
 - **Left at term end** assumes you keep spending at the pace you have so far.
+- **Spending pace** has a dashed blue line once your plan has costs: where the term ends if your events cost what My
+  Plan says. It moves when you add an event or change a cost. Home shows the same line for every committee together.
 - A **?** beside a figure or a chart explains it. Tap it, or point at it.
 - **This term vs. past terms** sets this semester beside earlier ones. Each percentage is the share of that
   semester's own budget that was spent: 50% means half of it.
@@ -75,7 +77,7 @@ events. Last semester is still in the **Semester** box on My Committee, My Trans
   small ones share the last bar, and "All N kinds of spending" under the chart lists each one.
 - Replies from the treasurer to your flags are under the charts, in "Updates on flagged charges".
 - **Between semesters** a card at the top says what comes next, for example "Next: Spring 2027", and how far
-  your plan for it has got ("3 events planned, about $620"). Its button takes you to the planner.
+  your plan for it has got ("3 events planned, about $620"). Its button takes you to My Plan.
 
 ### 2. My Transactions: is every charge really ours?
 
@@ -87,52 +89,57 @@ charge stays on your committee until the treasurer moves it.
 
 ### 3. My Plan: what are we doing, and does the budget cover it?
 
-One plan, two ways to work on it: **Planner** and **Spreadsheet**. They show the **same events**: change one and it
-changes in the other. Your plan is your own estimate. It doesn't move or reserve any money.
-
-**Planner.** This is where you plan next semester's events.
+One page for next semester's events. The switch right above the events shows them as a **Calendar** or a
+**Spreadsheet**. Only that part changes: the budget at the top, the buttons and the charts are the same either way, and
+so is the semester you picked. Your plan is your own estimate. It doesn't move or reserve any money.
 
 - The site suggests events from what your committee held in past semesters: how often, what day,
   how many people, what it usually cost.
-- For each suggestion press **Add** or **Skip**, or **Edit** to change the date, the headcount or the
-  cost before adding it. The calendar shows your plan only; turn on **Show suggestions** to see the
-  suggestions on their days too. You can also add an event by hand on any day.
+- Press **Suggestions** above the calendar to open the list. Each line says when the event was last held, what it cost
+  that time and what it costs on average. **No charges linked** means no charge has been matched to it yet, not that it
+  was free. Type in the box to find one.
+- Pick one and it opens filled in. Change the date, the headcount or the cost, then press **Add to plan**. If it is
+  suggested on several dates, you can add them all at once. **Stop suggesting** takes it off the list; bring it back
+  under **More**. **More** also shows the suggestions on the calendar and adds all that fit the budget.
+- **Add event** adds one by hand. So does pressing a day's number.
 - **The cost** of an event is either one rough figure or a list. Open **Itemize the cost** and list
   what you will buy (Pizza, 10 at $15); the list adds itself up and its total becomes the cost. The
   buttons under Rough cost fill in what that kind of event cost before.
 - Events **already on the club calendar** show in grey. Open one to give it a cost; it then counts in
-  your plan. **Game days** lists the men's basketball home games; pick one to plan something around it.
+  your plan. The switches above the calendar show the
+  Gators' games on it: football home, football away, men's basketball and baseball. Each stays the way you leave it, and
+  only sports with games that semester are listed. Pick a game to plan something around it. Dates and times come from
+  floridagators.com and change here as they are announced. **Download** saves the club calendar and your plan as a
+  spreadsheet laid out like the club's event schedule, with a sheet for each semester: put a copy in the Drive as a backup.
 - The top of the page keeps score with four figures. **Budget** is what the treasurer set for that
   semester. If they have not set one yet it says **Rough budget** instead: what your committee had in
   the same season last year. **Spent** is what the bank has reported. **Planned** is the cost of your events still to
   come, and of past ones until the treasurer uploads the statements with their charges. **Left** is the budget minus both. The mark on the bar, "Plan up to here (80%)", leaves a
   fifth of the budget free for charges nobody planned.
-- It saves as you go. There is no Submit. **Undo last change** takes back the last thing you did.
+- The calendar saves as you go. There is no Submit. **Undo last change** takes back the last thing you did.
 - There is **one plan per committee per semester**. You and the treasurer both see it and can both
   change it, and the page says who changed it last.
-- **Two VPs can plan at the same time.** Changes to different events are all kept, in the Planner and the
-  Spreadsheet. If you both change the same thing, the second person to save is told who changed it and what it
+- **Two VPs can plan at the same time.** Changes to different events are all kept, in the calendar and the
+  spreadsheet. If you both change the same thing, the second person to save is told who changed it and what it
   says now. Nothing is saved over until they press save again. The page doesn't update by itself, so reload it to
   see what the other person has added.
 
 - **Formal, merch and Passport** events are planned apart. Their cost is under **Kept out of the budget**, not in
   Planned. The site goes by the event's kind or name, so call a formal a formal.
 
-**Spreadsheet.** Every event as a row, next to the money you have. Good for typing or pasting a whole list. Once a
-semester's last day has passed, the next one becomes **This semester**, as soon as the treasurer has added it.
-
-- **The card at the top** is your budget, what is spent, what your planned events come to, and what is left
-  after both.
+- **The charts** under the events are of your own plan: what you planned and spent each month of the semester, and which
+  kinds of event the money goes to. Under them, open **What past terms cost** to see the same season in earlier years.
 - **Waiting for transaction log** marks an event that is over but whose charges are not in the site yet. It
   still counts as planned. The treasurer uploads statements at the start of each week; the first upload after
   the event's day moves it out of planned, and its real charges are in Spent.
+
+**The spreadsheet** has every event as a row. Good for typing or pasting a whole list.
+
 - **The rows** are event, date, people, cost and note. Type in the empty rows, or
   copy rows in Excel and paste them into the first box. Enter goes down, Tab goes across. Press **Save plan**.
   Nothing is saved until you do. If one row has a problem, nothing is saved, your typing stays, and the
   page says which row.
-- An event with a list of items shows its total. Click the items to change them in the planner.
-- **The charts** are of your own plan: what you planned and spent each month of the semester, and which
-  kinds of event the money goes to.
+- An event with a list of items shows its total. Click the items to change them.
 
 **Your budget is set by the treasurer.** You cannot change it or ask for more on the site. Plan inside
 the amount shown, and keep your spending to it.
@@ -145,7 +152,20 @@ set.
 ### 4. Events: what is the club doing, and what did ours cost?
 
 The club calendar, with what each of your own events cost once the treasurer has matched its charges. Click an event
-to see its purchases. There is nothing to fill in or tick here.
+to see its purchases. Events with a cost in your plan show it too, and **Projected costs**, under the calendar, lists
+everything in your plan with what you expected it to cost beside what was spent. You see your own committee's only.
+
+**Attendance**, the second view, is where you say how many came. It is made for a phone:
+
+- On the day of an event, open it (My Committee has a **Count who comes** button that day). Tap **+** for each person
+  as they walk in, or type the number at the end, then **Save today's number**. If your phone closes the page first,
+  the count is still there when you open it again, marked as not saved.
+- **Needs a number** lists your past events that have none. Type the ones you know, leave the rest empty, and save
+  them together. Pick an earlier semester to fill in that one.
+- An event that is only in My Plan goes on the club calendar when you save its number.
+- If your co-VP saved a different number while you had the page open, it tells you before it saves over theirs.
+
+Numbers can be changed later. Only your own committee's events are listed.
 
 ## For the treasurer
 
@@ -212,10 +232,25 @@ Committee, to plan their events.
   earlier term to see how it ended.
 - **Events > Charges.** Your weekly step after an import: say which event each charge paid for, so each event shows
   its real cost. VPs do not have this page. The site guesses first; confirm it, pick another event, or say no event
-  was needed. **View: Table**
+  was needed. **One at a time**, at the top of the page, is the quickest way through a backlog: it shows one charge and up to three events
+  it can have paid for, across every month. Press 1, 2 or 3 to pick, N for "Not for an event", S to skip. It only
+  offers events the days allow: food bought the day of or the day before, a venue on its day, a bar that night. A bar
+  tab is never offered for an event that was over by the afternoon, unless the event was held at that bar. A
+  charge with no purchase day from the bank may post up to three days late, and a person may be paid back for three
+  weeks. Every charge comes up once; **Change it** goes back to the last one. **View: Table**
   lists the month's open charges with the event each one probably paid for. Tick the right ones, pick an
   event where the guess is wrong, and link them all with one button. You can turn
   a guessed link down in one click.
+- **Events > Calendar, then open an event.** The same questions from the event's side. **Were these for this event?**
+  lists the site's guesses: press Yes or No. **Probably not for this event** holds guesses whose day or hour doesn't
+  fit, with the reason; take them off together, or save bar tabs as a night out that was never on the calendar. Each
+  charge shows the day it was bought, and the day the bank posted it when that is a different day.
+- **Events > Calendar, for projected costs.** What each VP put down for an event in their plan shows on the calendar, in
+  the list and when you open the event. **Projected costs**, under the calendar, lists every planned event, including
+  ones that aren't on the club calendar yet, with what was spent beside it. Pick a committee to see only its own. An
+  event with no cost says so, so you know who to ask.
+- **Events > Attendance.** How many came to each event, for every committee. VPs fill in their own; you can add or
+  correct any of them.
 - **Events > Plan.** Pick a committee to see, and change, the same plan its VP is working on.
 - **My Committee.** Pick any committee to see exactly what its VP sees.
 - **See the app as** (profile menu, treasurer only). Opens the whole site the way the President or a
@@ -250,7 +285,7 @@ includes the hidden buffer and the real budgets on Treasury > Budgets, which no 
 | A VP does this | The treasurer sees it here | What comes back |
 |---|---|---|
 | Flags a charge as not theirs (My Transactions) | Transactions > Needs attention > Disputed by VPs | A reply, on the VP's My Transactions and My Committee |
-| Plans next semester's events (My Plan) | Events > Plan, with that committee picked | The same plan. Either can change it |
+| Plans next semester's events (My Plan) | Events > Plan, with that committee picked | The same page and the same plan. Either can change it |
 
 | The treasurer does this | The VP sees it here |
 |---|---|

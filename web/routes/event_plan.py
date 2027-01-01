@@ -6,11 +6,13 @@ from what it did before.
                                  &span=semester      the whole semester, week by week (no month)
                                  &span=week &week=2027-02-07   one week (Sunday to Saturday), named by any day in it
                                  &suggest=1          draw the suggestions on the calendar (off until asked for)
-                                 &tier=reliable|occasional|rare &one_offs=1 &free=1
                                  &budget=<dollars>   a budget to plan against when none is set (never saved)
-                                 &open=p:<id>|s:<suggestion>|c:<club event>|new|new:<date>|game:<date>|idea:<n>
+                                 &open=p:<id>|s:<suggestion>|c:<club event>|new|new:<date>|game:<date>|game:<sport>:<date>|idea:<n>
                                        [&step=delete]   the editor
                                  &addall=1           "Add all that fit", asking first
+                                 &as=sheet           the plan as a spreadsheet (`plansheet.py`) in the calendar's place;
+                                                     everything around it stays as it is
+  POST /events/plan/sheet        save the spreadsheet: every row changed, added or ticked to come off, or nothing
   POST /events/plan/save         the editor: a new event, a suggestion added with changes, a club calendar event
                                  given costs, or a planned event edited. The cost is one rough figure, or a list
                                  of items that adds itself up (`ais_fmd.domain.plan_costs`)
@@ -42,6 +44,8 @@ refuses any other.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
+import json
 from datetime import date
 from urllib.parse import urlsplit
 
@@ -51,9 +55,14 @@ from fastapi.responses import RedirectResponse
 from starlette.datastructures import FormData, QueryParams
 from starlette.exceptions import HTTPException as FormRefused
 
+import charts as draw
 import data
 import eventplan
+import gators
 import identity as who
+import memo
+import plancharts
+import plansheet
 import render
 from ais_fmd.auth import Identity
 from ais_fmd.data import repositories as repo
@@ -85,7 +94,9 @@ def _nothing_to_change(identity: Identity) -> who.Refused:
 
 
 def _page(request: Request, identity: Identity, asked: eventplan.Asked, *, typed: dict | None = None,
-          problems: tuple[str, ...] = (), explained: dict | None = None, code: int = 200):
+          problems: tuple[str, ...] = (), explained: dict | None = None, code: int = 200,
+          cells: list[dict] | None = None, refused: tuple[str, ...] = ()):
+    """The page. `typed` and `problems` are the editor's, refused; `cells` and `refused` are the spreadsheet's."""
     data.backend()
     book = eventplan.open_book(identity, asked, request.session)
     context = {"state": book.state, "scope": book.scope, "plan_title": book.title, "semester": book.semester,
@@ -99,21 +110,33 @@ def _page(request: Request, identity: Identity, asked: eventplan.Asked, *, typed
     seen = eventplan.view(book, typed)
     undo = eventplan.undo_for(request.session, book.owner) if book.scope.can_edit else None
     context |= {"v": seen, "asked": seen["asked"], "committees": seen["committees"], "here": seen["here"],
-                "closed": seen["closed"], "undo": undo["label"] if undo else ""}
+                "closed": seen["closed"], "undo": undo["label"] if undo else "", "plotly_src": draw.PLOTLY_SRC}
+    rows = plansheet.rows_of(book.planned)
+    drawn = hashlib.sha256(json.dumps(rows, default=str).encode()).hexdigest()
+    # The same under either view, and the same until the plan, the data or the day changes.
+    context["charts"] = memo.kept(("plan.charts", book.committee_id, book.semester, book.today, drawn),
+                                  lambda: plancharts.charts(book.charges, rows, book.window, book.semester))
+    context["past"] = plancharts.past(book.semester, book.terms, book.position)
+    if seen["asked"].sheet:
+        context["sheet"] = plansheet.sheet(
+            rows, book.window, lambda ref: seen["asked"].href(open=ref, step="", addall=False), book.today, book.opens,
+            typed=cells, problems=refused, can_edit=book.scope.can_edit, listed=seen["plan"])
     return render.page(request, "event_plan.html", context, status=code)
 
 
 @router.get(ROUTE)
 def plan(request: Request, identity: Identity = Depends(_gate)):
+    if "sports" in request.query_params:        # a sport switched on or off: remembered from here on
+        request.session[eventplan.SPORTS_KEY] = ",".join(gators.picked(request.query_params["sports"]))
     return _page(request, identity, eventplan.read(request.query_params, identity))
 
 
 # --- Forms ---------------------------------------------------------------------------------------
 
 
-async def _form(request: Request) -> FormData:
+async def _form(request: Request, most: int = MOST_FIELDS) -> FormData:
     try:
-        return await request.form(max_files=0, max_fields=MOST_FIELDS)
+        return await request.form(max_files=0, max_fields=most)
     except FormRefused:
         raise _BAD_FORM from None
 
@@ -153,8 +176,6 @@ def _settle(result) -> None:
 
 def _back(book: eventplan.Book, *, focus: str = "", day: date | None = None, anchor: str = "") -> RedirectResponse:
     asked = dataclasses.replace(book.asked, open="", step="", addall=False)
-    if focus or anchor == "yourplan":
-        asked = dataclasses.replace(asked, view="calendar")     # on a narrow screen, the half that holds what changed
     if day is not None:
         # The month, or the week, that now holds what changed.
         asked = dataclasses.replace(asked, month=(day.year, day.month), week=eventplan.week_start(day))
@@ -316,6 +337,50 @@ async def save(request: Request, identity: Identity = Depends(_gate)):
     return _back(book, focus=f"p:{int(new_id)}", day=day)
 
 
+@router.post(ROUTE + "/sheet")
+async def save_sheet(request: Request, identity: Identity = Depends(_gate)):
+    form = await _form(request, plansheet.MOST_FIELDS)
+    typed = plansheet.read(form)
+    book = _editing(request, form, identity)
+    if _asked(form, identity).semester != book.semester:
+        raise _CHANGED                  # its semester is over, or was never one to plan: never save it into another
+    book.asked = dataclasses.replace(book.asked, sheet=True, open="", step="", addall=False)
+    rows = plansheet.rows_of(book.planned)
+    stored = {r["id"]: r for r in rows}
+    # Only a row of this committee's own plan for this semester keeps its number. Any other is a new event.
+    typed, unclear = plansheet.together(typed, stored, identity.email)
+    saves, problems, gone = ([], [], []) if unclear else plansheet.checked(typed, stored, book.window, book.semester)
+    if unclear or problems:
+        return _page(request, identity, book.asked, cells=plansheet.again(typed, rows), refused=tuple(unclear or problems),
+                     code=409 if unclear else 422)
+    if not saves and not gone:
+        render.flash(request, "info", "Nothing was changed, so nothing was saved.")
+        return _back(book, anchor="view")
+
+    done = 0
+    for values, row in [*[(values, None) for _, values in saves], *[(None, row) for row in gone]]:
+        if row is None:
+            result, _ = repo.save_planned_event(book.committee_id, book.semester, values, book.allowed, identity.email)
+        else:
+            result = repo.delete_planned_event(int(row["id"]), book.allowed, identity.email)
+        if result.error and done:
+            data.forget()
+            render.flash(request, "warn", f"Saved {eventplan.plural(done, 'change')}, then stopped: {result.error} "
+                                          "The spreadsheet shows what is saved now.")
+            return _back(book, anchor="view")
+        if result.error:
+            _settle(result)
+        done += 1
+    data.forget()
+    # "Undo last change" is about the change before this one, and would put back a row this save moved on.
+    request.session.pop(eventplan.UNDO, None)
+    added = sum(1 for was, _ in saves if was is None)
+    said = ", ".join(f"{word} {eventplan.plural(n, 'event')}" for word, n in
+                     (("added", added), ("changed", len(saves) - added), ("removed", len(gone))) if n)
+    render.flash(request, "good", f"Saved the plan for {book.semester}: {said}.")
+    return _back(book, anchor="view")
+
+
 @router.post(ROUTE + "/delete")
 async def delete(request: Request, identity: Identity = Depends(_gate)):
     form = await _form(request)
@@ -329,7 +394,7 @@ async def delete(request: Request, identity: Identity = Depends(_gate)):
     _settle(repo.delete_planned_event(int(row["planned_event_id"]), book.allowed, identity.email))
     kept = eventplan.keep_undo(request.session, book.owner, "deleted", f"deleted {row['title']}", row=_snapshot(row))
     render.flash(request, "good", f"Deleted {row['title']}.{_undo_note(kept)}")
-    return _back(book, anchor="yourplan")
+    return _back(book, anchor="view")
 
 
 # --- The calendar --------------------------------------------------------------------------------
@@ -419,7 +484,7 @@ async def pick(request: Request, identity: Identity = Depends(_gate)):
         render.flash(request, "good", f"Added {_many(recs)} to your plan.{_undo_note(kept)}")
     if len(recs) == 1 and not bulk:
         return _back(book, focus=f"p:{added[0]}", day=recs[0].event_date)
-    return _back(book, anchor="yourplan")
+    return _back(book, anchor="view")
 
 
 def _save_dismissed(book: eventplan.Book, identity: Identity, keys: set[str]) -> None:
@@ -437,7 +502,7 @@ async def skip(request: Request, identity: Identity = Depends(_gate)):
     what = recs[0].title if len(recs) == 1 else _many(recs)
     kept = eventplan.keep_undo(request.session, book.owner, "skipped", f"skipped {what}", unskip=[r.key for r in recs])
     render.flash(request, "good", f"Skipped {what}." + (" Undo last change brings it back." if kept
-                                                         else " Restore skipped brings it back."))
+                                                         else " It can be brought back from Suggestions, under More."))
     return _back(book, anchor="suggestions")
 
 
@@ -596,5 +661,6 @@ async def explain(request: Request, identity: Identity = Depends(_gate)):
         said = event_explain.explain(rec, actor=identity.email, backend=repo.backend())
     except Exception:  # noqa: BLE001 - an explanation is a nicety, never an error page
         said = None
-    return _page(request, identity, book.asked,
+    # The words are shown in the suggestion's own editor.
+    return _page(request, identity, dataclasses.replace(book.asked, open=f"s:{eventplan.wk(rec.key)}", step=""),
                  explained={eventplan.wk(rec.key): str(said) if said else "No explanation is available right now."})

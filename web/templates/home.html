@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_tip.html" import tip %}
 {% from "_chart.html" import chart, metric %}
 {% block title %}Home{% endblock %}
 {% block heading %}
@@ -48,8 +49,9 @@
 
     <div class="pair">
       <section class="card" aria-labelledby="pace-title">
-        <div class="cardhead"><h2 id="pace-title">Spend pace</h2><span class="pill {{ o.pace_status.kind }}">{{ o.pace_status.label }}</span></div>
-        {{ chart(o.pace, "Money spent so far this term against the budget's pace and the same term last year: " ~ o.pace_status.label) }}
+        <div class="cardhead"><h2 id="pace-title">Spend pace</h2>{{ tip("Spend pace", "Solid: spent so far. Dashed grey: the budget spent evenly. Dashed blue: where the term ends if planned events cost what the plans say. It moves as events and costs are added to the plans, and an event leaves it once its statement is uploaded. Formal, merch and Passport are left out.") }}<span class="pill {{ o.pace_status.kind }}">{{ o.pace_status.label }}</span></div>
+        {{ chart(o.pace, "Money spent so far this term against the budget's pace and the same term last year: " ~ o.pace_status.label ~ (". " ~ o.pace_says if o.pace_says else "")) }}
+        {% if o.pace_says %}<p class="caption small">{{ o.pace_says }}</p>{% endif %}
       </section>
 
       <section class="card" aria-labelledby="watch-title">

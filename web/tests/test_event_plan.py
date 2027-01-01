@@ -215,11 +215,12 @@ def test_officers_and_up_open_the_plan(visit, history, person):
     answer = visit(person).get(_here(person))
     assert answer.status_code == 200
     text = _text(answer)
-    assert "rough budget for Fall 2027" in text and "GBM #1" in text and "Suggestions · 7" in text
+    assert "rough budget for Fall 2027" in text and ">GBM</b>" in text and f"Suggestions ({len(_rows(text))})" in text
     for label in ("Rough budget", "Spent", "Planned", "Left"):
         assert f"{label}</dt>" in text
     # A view of Events, or for a VP the first half of My Plan.
-    assert f'aria-current="page">{"Planner" if person == "vp" else "Plan"}</a>' in answer.text
+    # A VP's plan is a page of its own; for everyone else it is a view of Events.
+    assert ('aria-current="page">Plan</a>' in answer.text) is (person != "vp") and ('class="subtabs"' in answer.text) is (person != "vp")
     assert ("<h1>My Plan</h1>" in answer.text) == (person == "vp")
 
 
@@ -303,7 +304,7 @@ def test_a_spring_has_no_football_and_lists_basketball_at_home(visit, history):
     text = _text(visit("treasurer").get(_here(semester=SPRING)))
     assert 'action="/events/plan/games"' not in text and "Fetch with AI" not in text
     games = game_schedule.basketball_home_games(date(2027, 1, 1), date(2027, 5, 31))
-    assert games and f"Men's basketball at home ({len(games)})" in text and f"Game days · {len(games)}" in text
+    assert games and f"Men's basketball ({len(games)})" in text and f"Game days · {len(games)}" in text
     assert f'open=game%3A{games[0]["date"].isoformat()}' in text and games[0]["opponent"] in text
     assert "No games listed for this semester yet." in _text(visit("treasurer").get(_here(semester="Spring 2028")))
 
@@ -317,16 +318,55 @@ def test_the_month_stays_inside_the_semester(visit, history):
     assert ">August 2027</h2>" in browser.get(PAGE, params={"semester": FALL, "month": "soon"}).text
 
 
-def test_the_address_holds_the_tier_and_the_two_switches(visit, history):
-    browser = visit("treasurer")
-    plain = _text(browser.get(_here()))
-    assert "Basketball game" not in plain and "Show free outings (1)" in plain and 'aria-checked="true"' not in plain
-    free = _text(browser.get(_here(free=True, tier="occasional")))
-    assert "Basketball game" in free and "No cost yet" in free and 'aria-current="page">Occasional' in free
-    assert free.count('aria-checked="true"') == 1 and "Suggestions · 8" in free
-    rare = _text(browser.get(_here(one_offs=True, tier="rare")))
-    assert 'aria-current="page">Tried once or twice' in rare and rare.count('aria-checked="true"') == 1 and "Nothing here." in rare
-    assert 'aria-current="page">Staples' in _text(browser.get(PAGE, params={"semester": FALL, "tier": "sideways"}))
+def _rows(text: str) -> dict[str, str]:
+    """The suggestions list: each row's words, by its title."""
+    listed = text.split('<div class="suglist">', 1)[1].split("</ul>", 1)[0]
+    return {re.search(r"<b>([^<]*)</b>", row)[1]: " ".join(re.sub(r"<[^>]+>", " ", row).split()) for row in re.findall(r"<li data-find.*?</li>", listed, re.S)}
+
+
+@pytest.mark.parametrize("person", ["treasurer", "vp", "president"])
+def test_suggestions_are_one_list_with_when_and_what_it_cost(visit, history, person):
+    text = _text(visit(person).get(_here(person)))
+    rows = _rows(text)
+    assert f"Suggestions ({len(rows)})" in text and {"GBM", "Basketball game"} <= set(rows)
+    assert re.search(r"Last held \w{3} \d+, 2026", rows["GBM"]) and "4 dates to add" in rows["GBM"] and re.search(r"Average \$\d", rows["GBM"])
+    # Nothing matched to it is said as that, never as free.
+    assert "No charges linked" in rows["Basketball game"] and "$0" not in " ".join(rows.values())
+    assert 'id="sugfind"' in text and "No past event matches that." in text
+    for gone in ("Staples", "Show one-off ideas", "Show free outings", "sg-card", "planviews"):
+        assert gone not in text
+
+
+def test_a_rows_costs_are_the_charges_linked_to_its_past_events(history):
+    book = _book()
+    for rec in book.recs:
+        row = eventplan._row(rec.kind or rec.title, [rec], book.asked)  # noqa: SLF001
+        linked = [float(r[3] or 0) for r in sorted(rec.profile.evidence_rows, key=lambda r: r[0], reverse=True)]
+        costs = [c for c in linked if c > 0]
+        if costs:
+            assert row["cost"] == f"Average {eventplan.whole(sum(costs) / len(costs))}"
+            assert row["also"] == (f"Last {eventplan.whole(linked[0])}" if linked[0] else "Last: none linked")
+        else:
+            assert row["cost"] == "No charges linked"
+
+
+def test_a_doubted_estimate_still_opens_on_the_average_the_list_shows(history):
+    book = _book()
+    rec = book.by_wk[MIXER]
+    average = eventplan._average(rec)  # noqa: SLF001
+    assert average > 0
+    book.by_wk[MIXER] = dataclasses.replace(rec, excluded_from_total=True)
+    form = eventplan.editor(book, dataclasses.replace(book.asked, open=f"s:{MIXER}"))
+    assert form["v"]["rough"] == f"{average:.2f}"
+    # With no charge linked to any past one there is no average to start from.
+    bare = dataclasses.replace(rec, excluded_from_total=True, profile=dataclasses.replace(rec.profile, evidence_rows=()))
+    book.by_wk[MIXER] = bare
+    assert eventplan.editor(book, dataclasses.replace(book.asked, open=f"s:{MIXER}"))["v"]["rough"] == "0.00"
+
+
+def test_an_old_address_with_the_groups_and_switches_still_opens(visit, history):
+    answer = visit("treasurer").get(PAGE, params={"semester": FALL, "tier": "rare", "view": "suggestions", "one_offs": "1", "free": "1"})
+    assert answer.status_code == 200 and "tier=" not in answer.text and "one_offs" not in answer.text
 
 
 def test_a_budget_typed_in_is_planned_against_and_never_saved(visit, history):
@@ -390,15 +430,8 @@ def test_adding_a_suggestion_as_it_stands(visit, history, person):
     assert float(row["estimated_cost"]) == cost > 0 and int(row["expected_attendance"]) == rec.expected_attendance == 51
     text = _said(browser, answer)
     assert "Added GBM #1 to your plan." in text and 'title="Undo: added GBM #1"' in text
-    assert f"Your plan · 1 event, ${cost:,.2f}" in text and "Suggestions · 6" in text
+    assert f"Your plan · 1 event, ${cost:,.2f}" in text and "3 dates to add" in _rows(text)["GBM"]
     assert GBM1 not in _book(person).by_wk
-
-
-def test_on_a_narrow_screen_a_change_lands_on_the_half_that_shows_it(visit, history):
-    browser, here = visit("vp"), _here("vp", view="suggestions")
-    assert "view=suggestions" not in _post(browser, "pick", here, key=GBM1).headers["location"]          # the calendar, on its chip
-    assert "view=suggestions" not in _post(browser, "pick", here, key=GBM[1:]).headers["location"]       # the plan's list
-    assert _post(browser, "skip", here, key=MIXER).headers["location"].endswith("&view=suggestions#suggestions")
 
 
 def test_a_suggestion_cannot_be_added_twice(visit, history):
@@ -411,7 +444,7 @@ def test_a_suggestion_cannot_be_added_twice(visit, history):
 def test_adding_all_of_a_kinds_dates(visit, history):
     browser = visit("vp")
     answer = _post(browser, "pick", _here("vp"), key=GBM)
-    assert answer.headers["location"].endswith("#yourplan")
+    assert answer.headers["location"].endswith("#view")
     text = _said(browser, answer)
     assert "Added 4 GBM events to your plan." in text and 'title="Undo: added 4 GBM events"' in text
     assert [r["title"] for r in _plan()] == ["GBM #1", "GBM #2", "GBM #3", "GBM #4"]
@@ -423,10 +456,10 @@ def test_add_all_that_fit_asks_first(visit, history):
     assert len(offered) == 7
     asking = _text(browser.get(_here(addall=True)))
     total = sum(r.estimated_cost for r in offered)
-    assert f"Adds 7 events, ${total:,.2f}. Add them?" in asking and "Yes, add them" in asking and _plan() == []
+    assert f"Adds 7 events, ${total:,.2f}. Leaves out" in asking and "Add them?" in asking and "Yes, add them" in asking and _plan() == []
     assert "Yes, add them" not in _text(browser.get(_here()))
     text = _said(browser, _post(browser, "pick", _here(), bulk=1, key=[eventplan.wk(r.key) for r in offered]))
-    assert "Added 7 events to your plan." in text and len(_plan()) == 7 and "Add all that fit (0 · $0.00)" in text
+    assert "Added 7 events to your plan." in text and len(_plan()) == 7 and "Add all that fit" not in text
     after = _said(browser, _post(browser, "undo", _here()))
     assert "Undid: added 7 suggestions." in after and _plan() == []
 
@@ -628,7 +661,7 @@ def test_deleting_asks_first_and_undo_brings_it_back(visit, history):
     asking = _text(browser.get(_here("vp", open=f"p:{planned}", step="delete")))
     assert "Delete Trivia night? It was planned at $120.00." in asking and _plan() != []
     answer = _post(browser, "delete", _here("vp"), ref=f"p:{planned}")
-    assert answer.headers["location"].endswith("#yourplan")
+    assert answer.headers["location"].endswith("#view")
     text = _said(browser, answer)
     assert "Deleted Trivia night." in text and 'title="Undo: deleted Trivia night"' in text and _plan() == []
     assert "Undid: deleted Trivia night." in _said(browser, _post(browser, "undo", _here("vp")))
@@ -686,7 +719,7 @@ def test_a_moved_suggestion_is_this_persons_until_they_add_it(visit, history):
     assert answer.headers["location"].endswith(f"&month=2027-09#ev-s:{GBM2}")
     text = _said(browser, answer)
     assert "Moved the suggestion to Thu Sep 23 — not in your plan until you add it." in text
-    assert "<b>Thu Sep 23" in text and 'title="Undo: moved the GBM #2 suggestion"' in text and _plan() == []
+    assert 'value="2027-09-23"' in _text(browser.get(_here(open=f"s:{GBM2}"))) and 'title="Undo: moved the GBM #2 suggestion"' in text and _plan() == []
     # Nobody else's page moved, and the plan's own data did not change.
     assert _book().by_wk[GBM2].event_date == date(2027, 9, 21)
     # Adding it now adds it where it was dragged to.
@@ -700,7 +733,8 @@ def test_undoing_a_suggestions_move_puts_it_back(visit, history):
     answer = _post(browser, "undo", _here("vp"))
     assert answer.headers["location"].endswith(f"#ev-s:{GBM2}")
     text = _said(browser, answer)
-    assert "Undid: moved the GBM #2 suggestion." in text and "<b>Thu Sep 23" not in text and "<b>Tue Sep 21" in text
+    assert "Undid: moved the GBM #2 suggestion." in text
+    assert 'value="2027-09-21"' in _text(browser.get(_here("vp", open=f"s:{GBM2}")))
 
 
 # --- Skipping --------------------------------------------------------------------------------
@@ -713,7 +747,7 @@ def test_skipping_restoring_and_undoing_both(visit, history, person):
     answer = _post(browser, "skip", here, key=GBM1)
     assert answer.headers["location"].endswith("#suggestions")
     text = _said(browser, answer)
-    assert "Skipped GBM #1. Undo last change brings it back." in text and "Suggestions · 6" in text and "Restore skipped (1)" in text
+    assert "Skipped GBM #1. Undo last change brings it back." in text and "3 dates to add" in _rows(text)["GBM"] and "Bring back 1 skipped" in text
     assert _settings()["dismissed_keys"] == [key(1)]
     assert "Undid: skipped GBM #1." in _said(browser, _post(browser, "undo", here)) and _settings()["dismissed_keys"] == []
 
@@ -721,7 +755,7 @@ def test_skipping_restoring_and_undoing_both(visit, history, person):
     assert "Skipped 4 GBM events." in _said(browser, _post(browser, "skip", here, key=rest))
     assert _settings()["dismissed_keys"] == [key(n) for n in (1, 2, 3, 4)]
     text = _said(browser, _post(browser, "restore", here))
-    assert "Restored 4 skipped suggestions." in text and "Suggestions · 7" in text and _settings()["dismissed_keys"] == []
+    assert "Restored 4 skipped suggestions." in text and "4 dates to add" in _rows(text)["GBM"] and _settings()["dismissed_keys"] == []
     assert "Undid: restored the skipped suggestions." in _said(browser, _post(browser, "undo", here))
     assert _settings()["dismissed_keys"] == [key(n) for n in (1, 2, 3, 4)] and _settings()["budget_share"] == 0.8
 
@@ -737,10 +771,10 @@ def test_suggestions_stay_off_the_calendar_until_asked_for(visit, history):
     browser = visit("treasurer")
     plain = _text(browser.get(_here()))
     assert 'data-state="suggested"' not in plain and "Suggested, not planned yet" not in plain
-    assert re.search(r'role="switch" aria-checked="false" href="[^"]*suggest=1"[^>]*>\s*<i aria-hidden="true"></i>Show suggestions \(7\)', plain)
+    assert re.search(r'href="[^"]*suggest=1">Show them on the calendar</a>', plain)
     shown = _text(browser.get(_here(suggest=True, span="semester")))
     assert shown.count('data-state="suggested"') >= 7 and "Suggested, not planned yet" in shown
-    assert re.search(r'role="switch" aria-checked="true" href="/events/plan\?semester=Fall\+2027&committee=5&span=semester"', shown)
+    assert 'href="/events/plan?semester=Fall+2027&committee=5&span=semester">Take them off the calendar</a>' in shown
     # The + opens the suggestion filled in; it adds nothing by itself.
     assert f'class="pc-pick" href="/events/plan?semester=Fall+2027&committee=5&span=semester&suggest=1&open=s%3A{GBM1}"' in shown
     assert "pc-pickform" not in shown and _plan() == []
@@ -749,19 +783,26 @@ def test_suggestions_stay_off_the_calendar_until_asked_for(visit, history):
     assert "suggest=1" in answer.headers["location"] and len(_plan()) == 1
 
 
-def test_a_semester_with_nothing_to_suggest_has_no_switch_to_turn(visit):
+def test_a_semester_with_nothing_to_suggest_says_why(visit):
     text = _text(visit("treasurer").get(_here()))             # no history: nothing to learn from
-    assert 'class="switch off" aria-disabled="true"' in text and "Show suggestions (0)" in text and "suggest=1" not in text
+    assert "Suggestions (0)" in text and "nothing to suggest" in text and "suggest=1" not in text and 'id="sugfind"' not in text
 
 
-def test_a_card_offers_add_edit_and_skip(visit, history):
+def _editor(text: str) -> str:
+    return re.search(r"<dialog.*?</dialog>", text, re.S)[0]
+
+
+def test_picking_one_opens_it_filled_in_with_its_history(visit, history):
     browser = visit("vp")
     text = _text(browser.get(_here("vp")))
-    assert "Each date</summary>" in text and "Past events</summary>" in text and "Dates, people and costs" not in text
-    assert f'open=s%3A{GBM1}" data-opens-panel aria-label="Edit GBM #1, ' in text and 'aria-label="Add GBM #1, ' in text
-    assert 'aria-label="Skip GBM #1, ' in text and 'action="/events/plan/tune"' not in text
-    theirs = _text(_now(visit, "president").get(_here("president")))
-    assert f'open=s%3A{GBM1}" data-opens-panel aria-label="View GBM #1, ' in theirs and 'aria-label="Add GBM #1' not in theirs
+    assert f'open=s%3A{GBM1}" data-opens-panel><b>GBM</b>' in text
+    form = _editor(_text(browser.get(_here("vp", open=f"s:{GBM1}"))))
+    assert 'value="GBM #1"' in form and 'name="people"' in form and 'value="51"' in form and "Past events</summary>" in form
+    assert "Add all 4 dates as suggested" in form and "Stop suggesting GBM<" in form and form.count(f'name="key" value="{GBM1}"') == 2
+    one = _editor(_text(browser.get(_here("vp", open=f"s:{MIXER}"))))
+    assert "dates as suggested" not in one and "Stop suggesting" in one
+    theirs = _editor(_text(_now(visit, "president").get(_here("president", open=f"s:{GBM1}"))))
+    assert "Stop suggesting" not in theirs and "Add all" not in theirs and "Add to plan" not in theirs
 
 
 def test_the_form_for_typing_figures_into_a_suggestion_is_gone(visit, history):
@@ -889,14 +930,16 @@ def test_fetching_the_games(visit, history, monkeypatch):
 
 def test_explain_this_is_offered_only_where_it_can_run(visit, history, monkeypatch):
     browser = visit("vp")
-    assert "Explain this" not in browser.get(_here("vp")).text
+    opened = _here("vp", open=f"s:{GBM1}")
+    assert "Explain this" not in browser.get(opened).text
     monkeypatch.setattr(event_explain, "available", lambda: True)
-    assert "Explain this" in browser.get(_here("vp")).text
+    assert "Explain this" in browser.get(opened).text
 
 
 def test_explain_this_answers_on_the_page(visit, history, monkeypatch):
     asked = []
     monkeypatch.setattr(event_explain, "explain", lambda rec, **k: asked.append((rec.title, k["actor"])) or "Held every third Tuesday.")
+    monkeypatch.setattr(event_explain, "available", lambda: True)
     browser = visit("vp")
     answer = _post(browser, "explain", _here("vp"), key=GBM1)
     assert answer.status_code == 200 and asked == [("GBM #1", PEOPLE["vp"].email)]
@@ -920,10 +963,10 @@ def test_memberships_idea_list_starts_an_event(visit, history, monkeypatch):
     monkeypatch.setattr(repo, "load_event_ideas", lambda committee, season: ideas if (committee, season) == (5, "Fall") else ideas.iloc[0:0])
     browser = visit("vp")
     text = _text(browser.get(_here("vp")))
-    assert "From your idea list (1)" in text and "Plan: Kayaking at Lake Wauburg" in text and "Done already" not in text
+    assert "From your idea list" in _rows(text)["Kayaking at Lake Wauburg"] and "open=idea%3A0" in text and "Done already" not in text
     assert 'value="Kayaking at Lake Wauburg"' in _text(browser.get(_here("vp", open="idea:0")))
     assert "From your idea list" not in _text(_now(visit, "treasurer").get(_here(committee=OTHER_COMMITTEE)))
-    assert "Plan: Kayaking" not in _text(_now(visit, "president").get(_here("president")))      # listed, with nothing to press
+    assert "open=idea" not in _text(_now(visit, "president").get(_here("president")))      # listed, with nothing to press
 
 
 # --- The semester and the week -----------------------------------------------------------------
@@ -1015,8 +1058,8 @@ def test_the_address_holds_the_span_and_the_week():
     assert read().span == "month" and read(span="semester").span == "semester" and read(span="year").span == "month"
     assert read(span="week", week="2027-09-23").week == date(2027, 9, 19)       # any day names its week, which starts on Sunday
     assert read(span="week", week="soon").week is None and read(span="week", week="2027-13-40").week is None
-    asked = eventplan.Asked(semester=FALL, committee=5, span="week", week=date(2027, 9, 19), tier="rare")
-    assert asked.href() == "/events/plan?semester=Fall+2027&committee=5&span=week&week=2027-09-19&tier=rare"
+    asked = eventplan.Asked(semester=FALL, committee=5, span="week", week=date(2027, 9, 19))
+    assert asked.href() == "/events/plan?semester=Fall+2027&committee=5&span=week&week=2027-09-19"
     from urllib.parse import parse_qsl, urlsplit
 
     assert eventplan.read(dict(parse_qsl(urlsplit(asked.href()).query)), PEOPLE["treasurer"]) == asked
@@ -1149,8 +1192,8 @@ def test_in_the_month_a_term_starts_it_is_still_the_one_being_planned():
 
 
 def test_an_address_reads_back_as_it_was_written():
-    asked = eventplan.Asked(semester=FALL, committee=5, month=(2027, 10), tier="rare", view="suggestions", open="p:12", step="delete",
-                            suggest=True, one_offs=True, free=True, budget=1250.5)
+    asked = eventplan.Asked(semester=FALL, committee=5, month=(2027, 10), open="p:12", step="delete",
+                            suggest=True, budget=1250.5)
     from urllib.parse import parse_qsl, urlsplit
 
     again = eventplan.read(dict(parse_qsl(urlsplit(asked.href()).query)), PEOPLE["treasurer"])
@@ -1305,7 +1348,7 @@ def test_the_president_sees_the_games_and_cannot_start_an_event_from_one(visit, 
     game = game_schedule.basketball_home_games(date(2027, 1, 1), date(2027, 5, 31))[0]
     browser = visit("president")
     text = _text(browser.get(_here("president", semester=SPRING)))
-    assert "Men's basketball at home" in text and game["opponent"] in text and "open=game" not in text
+    assert "Men's basketball (" in text and game["opponent"] in text and "open=game" not in text
     assert "This event is no longer in the plan." in _text(browser.get(_here("president", semester=SPRING, open=f"game:{game['date'].isoformat()}")))
 
 

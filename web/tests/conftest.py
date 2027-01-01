@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import tempfile
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,7 @@ sys.path.insert(0, str(WEB))
 from fastapi.testclient import TestClient  # noqa: E402
 
 import app as site  # noqa: E402
+import gators  # noqa: E402
 import identity as who  # noqa: E402
 import memo  # noqa: E402
 from ais_fmd.auth import Identity, Role  # noqa: E402
@@ -66,6 +68,9 @@ def session_cookie(contents: dict) -> str:
 # Tests swap a page's parts out between two visits without touching the data, so nothing a page worked
 # out is kept from one visit to the next. The tests of the keeping itself turn it back on (test_pages.py).
 memo.KEEP_SECONDS = 0
+
+# The sample site reads a saved copy of the Gators calendar when somebody has put one there. Tests bring their own.
+gators.SAVED = Path(tempfile.gettempdir()) / "no-saved-gators-calendar.ics"
 
 
 @pytest.fixture(autouse=True)
@@ -128,3 +133,14 @@ def signed_in(gated, monkeypatch):
         return gated
 
     return as_person
+
+
+@pytest.fixture
+def in_december(monkeypatch) -> date:
+    """Hold the plan on a day Fall 2026 still has: what they offer and count goes by today's date."""
+    import eventplan
+
+    day, real = date(2026, 12, 10), eventplan.open_book
+    monkeypatch.setattr(eventplan, "open_book",
+                        lambda identity, asked, session=None, today=None: real(identity, asked, session, today or day))
+    return day

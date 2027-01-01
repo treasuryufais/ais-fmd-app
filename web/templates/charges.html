@@ -56,6 +56,7 @@
 {% endmacro %}
 
 {% block body %}
+{% if scope.is_treasurer and state == "map" %}<nav class="segs pairways" aria-label="How to match charges"><a href="/events/charges/pair">One at a time</a><a href="/events/charges" aria-current="page">Month view</a></nav>{% endif %}
 {% if state == "unassigned" %}
 <div class="empty"><p><b>No committee assigned to your account</b></p><p>Ask the treasurer to add your email under Officer Access.</p></div>
 {% elif state == "no-events" %}
@@ -128,19 +129,19 @@
 {% if v.table and v.to_link is none %}
 <div class="grid plain chargetable">
   <table>
-    <thead><tr><th scope="col">Committee</th><th scope="col" class="num">Confirmed</th><th scope="col" class="num">Not yet confirmed</th><th scope="col" class="num" title="Charges that aren't confirmed yet, including suggestions and charges on no event">To review</th><th scope="col" class="num">Oldest unconfirmed</th></tr></thead>
+    <thead><tr><th scope="col">Committee</th><th scope="col" class="num">Confirmed</th><th scope="col" class="num">Not yet confirmed</th><th scope="col" class="num" title="Charges that aren't confirmed yet, including suggestions and charges on no event">Still open</th><th scope="col" class="num">Oldest unconfirmed</th></tr></thead>
     <tbody>
       {% for r in v.table %}
       <tr>
         <td data-label="Committee">{% if r.href %}<a href="{{ r.href }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</td>
         <td class="num" data-label="Confirmed">${{ "{:,.0f}".format(r.confirmed) }}</td>
         <td class="num" data-label="Not yet confirmed">${{ "{:,.0f}".format(r.unconfirmed) }}</td>
-        <td class="num" data-label="To review">{{ r.review }}</td>
+        <td class="num" data-label="Still open">{{ r.review }}</td>
         <td class="num" data-label="Oldest unconfirmed">{{ r.oldest }}</td>
       </tr>
       {% endfor %}
     </tbody>
-    <tfoot><tr><th scope="row">Total</th><td class="num" data-label="Confirmed">${{ "{:,.0f}".format(v.table | sum(attribute="confirmed")) }}</td><td class="num" data-label="Not yet confirmed">${{ "{:,.0f}".format(v.table | sum(attribute="unconfirmed")) }}</td><td class="num" data-label="To review">{{ v.table | sum(attribute="review") }}</td><td></td></tr></tfoot>
+    <tfoot><tr><th scope="row">Total</th><td class="num" data-label="Confirmed">${{ "{:,.0f}".format(v.table | sum(attribute="confirmed")) }}</td><td class="num" data-label="Not yet confirmed">${{ "{:,.0f}".format(v.table | sum(attribute="unconfirmed")) }}</td><td class="num" data-label="Still open">{{ v.table | sum(attribute="review") }}</td><td></td></tr></tfoot>
   </table>
 </div>
 <p class="caption">Click a committee to look at just its charges.</p>

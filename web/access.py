@@ -23,7 +23,7 @@ from ais_fmd.data.backend import normalize_email
 ROLES = {"officer": "VP", "treasurer": "Treasurer", "president": "President"}
 ROLE_HELP = {
     "officer": "Sees and adds to their own committee only.",
-    "treasurer": "Full write access: uploads, categorisation, budgets, and this page.",
+    "treasurer": "Full write access: uploads, categorization, budgets, and this page.",
     "president": "Sees everything the treasurer sees; cannot change anything.",
 }
 STORED_ROLES = ROLES | {"member": "Member", "admin": "Admin", "vp": "VP"}

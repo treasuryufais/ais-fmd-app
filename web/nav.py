@@ -79,6 +79,8 @@ PAGES: tuple[Page, ...] = (
           Tab("Needs attention", "/transactions/review", "ReviewQueue.py", Role.TREASURER, built=True)),
     _page("events", "Events", "calendar_month", Role.MEMBER, "EventsHub.py",
           Tab("Calendar", "/events", "Events.py", built=True),
+          # Who came, counted or typed on a phone: a VP's own committee's events, the treasurer's all of them.
+          Tab("Attendance", "/events/attendance", "Events.py", Role.OFFICER, built=True),
           # A VP has the planner under My Plan, so Events is the club calendar for them. Matching charges to
           # events is the treasurer's weekly job, not a VP's (Mason, 2026-12-26).
           Tab("Plan", "/events/plan", "EventPlan.py", Role.OFFICER, for_vp=False, built=True),
@@ -111,9 +113,8 @@ VP_ONLY: tuple[Page, ...] = (
     _page("my-transactions", "My Transactions", "table_rows", Role.OFFICER, "MyTransactions.py",
           Tab("My Transactions", "/committee/transactions", "MyTransactions.py", Role.OFFICER, built=True)),
     _page("my-plan", "My Plan", "event_note", Role.OFFICER, "MyPlan.py",
-          # One plan, two ways to work on it: the planner's calendar, and the same events as a spreadsheet.
-          Tab("Planner", "/events/plan", "EventPlan.py", Role.OFFICER, built=True),
-          Tab("Spreadsheet", "/committee/plan", "MyPlan.py", Role.OFFICER, built=True)),
+          # One page: the calendar and the spreadsheet are switched between on it, right above the events.
+          Tab("My Plan", "/events/plan", "EventPlan.py", Role.OFFICER, built=True)),
 )
 
 BY_KEY: dict[str, Page] = {page.key: page for page in PAGES + VP_ONLY}

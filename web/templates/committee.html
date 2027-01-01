@@ -46,6 +46,7 @@
   </ol>
 </section>
 {% endif %}
+{% if b.came %}<p class="notice nudge"><span><b>{{ b.came.lead }}</b> {{ b.came.text }}</span><a class="btn" href="{{ b.came.href }}">{{ b.came.action }}</a></p>{% endif %}
 <p class="caption small">{{ b.freshness }}</p>
 
 {% if b.empty %}
@@ -92,11 +93,12 @@
     {% endif %}
   </section>
   <section class="card" aria-labelledby="pace-title">
-    <div class="cardhead"><h2 class="big" id="pace-title">Spending pace</h2>{% if b.pace %}{{ tip("Spending pace", "Solid: what you have spent. Dashed: an even spend across the term, so above it means ahead of pace." ~ (" The line drops on days members paid the club back." if b.paid else "")) }}{% endif %}</div>
+    <div class="cardhead"><h2 class="big" id="pace-title">Spending pace</h2>{% if b.pace %}{{ tip("Spending pace", "Solid: what you have spent. Dashed: an even spend across the term, so above it means ahead of pace." ~ (" Dashed blue: where the term ends if your planned events cost what My Plan says. It moves as you add events and costs." if b.pace_says else "") ~ (" The line drops on days members paid the club back." if b.paid else "")) }}{% endif %}</div>
     {% if not b.pace %}
     <div class="empty"><p><b>No term dates on record</b></p><p>{{ b.semester }} has no start and end dates set.</p></div>
     {% else %}
-    {{ chart(b.pace, "Money spent so far this term against an even spend of the budget across the term.") }}
+    {{ chart(b.pace, "Money spent so far this term against an even spend of the budget across the term." ~ (" " ~ b.pace_says if b.pace_says else "")) }}
+    {% if b.pace_says %}<p class="caption small">{{ b.pace_says }}</p>{% endif %}
     {% endif %}
   </section>
 </div>
