@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import tempfile
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -132,3 +133,22 @@ def signed_in(gated, monkeypatch):
         return gated
 
     return as_person
+
+
+@pytest.fixture
+def in_december(monkeypatch) -> date:
+    """Hold My Plan and Events > Plan on a day Fall 2026 still has: what they offer and count goes by today's date."""
+    import eventplan
+    from routes import my_plan
+
+    day, real = date(2026, 12, 10), eventplan.open_book
+
+    class Held(date):
+        @classmethod
+        def today(cls) -> date:
+            return day
+
+    monkeypatch.setattr(my_plan, "date", Held)
+    monkeypatch.setattr(eventplan, "open_book",
+                        lambda identity, asked, session=None, today=None: real(identity, asked, session, today or day))
+    return day

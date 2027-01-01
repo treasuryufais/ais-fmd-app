@@ -13,6 +13,7 @@ import freshterm
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import events as events_domain
 from ais_fmd.domain import flags as flags_domain
+from routes import committee
 
 from .conftest import OTHER_COMMITTEE, OWN_COMMITTEE, PEOPLE
 
@@ -35,6 +36,7 @@ def spring(monkeypatch):
     monkeypatch.setattr(repo, "load_bundle", lambda: ready)
     now = {"day": end + pd.Timedelta(days=6)}
     monkeypatch.setattr(freshterm, "today", lambda: now["day"])
+    monkeypatch.setattr(committee, "today", lambda: now["day"])
     real = freshterm.pace.term_clock
     monkeypatch.setattr(freshterm.pace, "term_clock", lambda t, name, as_of=None: real(t, name, as_of=as_of or now["day"]))
 
@@ -84,7 +86,6 @@ def test_closing_the_fall_changes_nothing_a_vp_opens_on(spring):
 
 
 def test_my_committee_opens_clean_on_the_spring(visit, spring, monkeypatch):
-    from routes import committee
     monkeypatch.setattr(committee, "_updates", lambda *_: {"rows": [], "more": "", "count": 3})
     page = visit("vp").get("/committee").text
     assert _chosen(page) == SPRING

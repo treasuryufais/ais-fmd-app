@@ -41,10 +41,10 @@
       if (chip) focusStop(chip.querySelector(".pc-open"), kept !== null);
     }, 150));
   }
-  if (!editor && (hash.startsWith("#sg-") || hash === "#games")) {
+  if (!editor && hash === "#games") {
     const target = document.getElementById(hash.slice(1));
     const fold = target && target.closest("details");
-    if (fold) { fold.open = true; if (kept === null) target.scrollIntoView({ block: hash === "#games" ? "start" : "center" }); }
+    if (fold) { fold.open = true; if (kept === null) target.scrollIntoView({ block: "start" }); }
   }
 
   // "Add all that fit" asks first; the answer takes the focus (a browser skips autofocus
@@ -52,14 +52,26 @@
   const asking = document.querySelector(".bulkask [autofocus]");
   if (asking && !editor) window.addEventListener("load", () => setTimeout(() => asking.focus(), 150));
 
-  // The tip above the calendar can be put away for good on this device.
-  const tip = document.getElementById("plantip");
-  if (tip) {
-    const hide = tip.querySelector("[data-hides-tip]");
-    if (localStorage.getItem("fmd-plan-tip") === "hidden") tip.hidden = true;
-    else if (hide) {
-      hide.hidden = false;
-      hide.addEventListener("click", () => { localStorage.setItem("fmd-plan-tip", "hidden"); tip.hidden = true; });
+  // The suggestions: a list that opens over the calendar, narrowed by typing.
+  const sug = document.getElementById("suggestions");
+  const find = document.getElementById("sugfind");
+  if (sug) {
+    const shut = () => { sug.open = false; };
+    document.addEventListener("click", (event) => { if (sug.open && !sug.contains(event.target)) shut(); });
+    sug.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") { shut(); sug.querySelector("summary").focus(); }
+    });
+    if (find) {
+      const rows = Array.from(sug.querySelectorAll("[data-find]"));
+      find.hidden = false;
+      find.addEventListener("input", () => {
+        const typed = find.value.trim().toLowerCase();
+        rows.forEach((row) => { row.hidden = !row.dataset.find.includes(typed); });
+        document.getElementById("sugnone").hidden = rows.some((row) => !row.hidden);
+      });
+      sug.addEventListener("toggle", (event) => {
+        if (event.target === sug && sug.open && !asking && matchMedia("(hover: hover)").matches) find.focus();
+      });
     }
   }
 

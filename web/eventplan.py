@@ -67,7 +67,6 @@ MOST_UNDO = 900             # characters of JSON; a bigger undo is not kept (the
 DEFAULT_SHARE = recommender.DEFAULT_BUDGET_SHARE
 SPANS = (("month", "Month"), ("semester", "Semester"), ("week", "Week"))
 CAMPUS = ZoneInfo("America/New_York")
-TIERS = (("reliable", "Staples"), ("occasional", "Occasional"), ("rare", "Tried once or twice"))
 PLANNED, SUGGESTED, SUGGESTED_OVER, CLUB = "planned", "suggested", "suggested_over_budget", "club"
 SPORTS_KEY = "plan_sports"     # which games this person has switched on, kept in their session
 _ORDER = {PLANNED: 0, SUGGESTED: 1, SUGGESTED_OVER: 2, CLUB: 3}
@@ -168,32 +167,6 @@ def happens(rec) -> str:
     return "reliable" if seen >= 5 else "occasional" if seen >= 3 else "rare"
 
 
-def _cost_level(rec) -> str:
-    level = _prof(rec, "cost_level")
-    if level in ("solid", "rough", "none"):
-        return level
-    return "none" if no_cost(rec) else "rough"
-
-
-def _when(rec) -> str:
-    said = _prof(rec, "when_text")
-    if said:
-        return str(said)
-    at = _clock12(rec.start_time)
-    return f"usually {rec.event_date:%A}s" + (f" around {at}" if at else "")
-
-
-def _cost_line(rec) -> str:
-    level = _cost_level(rec)
-    if level == "none":
-        return "Cost: not known yet — set one"
-    low, high = _prof(rec, "cost_low"), _prof(rec, "cost_high")
-    count = _prof(rec, "costed_events")
-    span = (f"usually {whole(float(low))}–{whole(float(high))}" if low and high and float(high) > 0
-            else f"about {whole(rec.estimated_cost)}")
-    return f"Cost: {level} · {span}" + (f" (from {plural(int(count), 'past event')})" if count else "")
-
-
 def _evidence(rec) -> list[str]:
     lines = []
     for row in _prof(rec, "evidence_rows", ()) or ():
@@ -202,7 +175,7 @@ def _evidence(rec) -> list[str]:
         except (TypeError, ValueError):
             continue
         day = pd.to_datetime(when, errors="coerce")
-        bits = [fmt(day.date()) if pd.notna(day) else str(when), str(name)]
+        bits = [f"{fmt(day.date())}, {day.year}" if pd.notna(day) else str(when), str(name)]
         if people:
             bits.append(f"{int(people)} people")
         bits.append(f"{whole(float(confirmed))} confirmed" if confirmed
@@ -256,14 +229,10 @@ class Asked:
     month: tuple[int, int] | None = None
     span: str = "month"              # how much the calendar shows: a month, the whole semester, or one week
     week: date | None = None         # the Sunday the week showing starts on, when it is a week
-    tier: str = "reliable"           # which group of suggestions is showing
-    view: str = "calendar"           # on a narrow screen: the calendar or the suggestions
     open: str = ""                   # "p:<id>", "s:<suggestion>", "c:<club event>", "new", "new:<date>",
                                      # "game:<date>", "game:<sport>:<date>", "idea:<n>": the editor
     suggest: bool = False            # the suggestions drawn on the calendar; off until asked for
     step: str = ""                   # "delete": the open planned event, asking first
-    one_offs: bool = False
-    free: bool = False
     budget: float | None = None      # a budget to plan against when none is set (never saved)
     addall: bool = False             # "Add all that fit", asking first
 
@@ -280,16 +249,8 @@ class Asked:
             query.append(("month", f"{now['month'][0]}-{now['month'][1]:02d}"))
         if now["week"] and now["span"] == "week":
             query.append(("week", now["week"].isoformat()))
-        if now["tier"] != "reliable":
-            query.append(("tier", now["tier"]))
-        if now["view"] != "calendar":
-            query.append(("view", now["view"]))
         if now["suggest"]:
             query.append(("suggest", "1"))
-        if now["one_offs"]:
-            query.append(("one_offs", "1"))
-        if now["free"]:
-            query.append(("free", "1"))
         if now["budget"] is not None:
             query.append(("budget", f"{now['budget']:.2f}".rstrip("0").rstrip(".")))
         if now["open"]:
@@ -349,8 +310,6 @@ def read(params, identity: Identity) -> Asked:
         committee = None
     elif committee not in committees():
         committee = None
-    tier = str(params.get("tier") or "reliable")
-    view = str(params.get("view") or "calendar")
     span = str(params.get("span") or "month")
     opened = str(params.get("open") or "")[:60]
     if not re.fullmatch(r"p:\d{1,9}|s:[0-9a-f]{10}|c:\d{1,9}|new|new:\d{4}-\d{2}-\d{2}|idea:\d{1,3}|" + gators.REF, opened):
@@ -359,10 +318,8 @@ def read(params, identity: Identity) -> Asked:
     return Asked(
         semester=str(params.get("semester") or "")[:40], committee=committee, month=_month_of(params.get("month")),
         span=span if span in dict(SPANS) else "month", week=_week_of(params.get("week")),
-        tier=tier if tier in dict(TIERS) else "reliable", view=view if view in ("calendar", "suggestions") else "calendar",
         open=opened, step="delete" if params.get("step") == "delete" and opened.startswith("p:") else "",
-        suggest=params.get("suggest") == "1", one_offs=params.get("one_offs") == "1", free=params.get("free") == "1",
-        budget=budget, addall=params.get("addall") == "1",
+        suggest=params.get("suggest") == "1", budget=budget, addall=params.get("addall") == "1",
     )
 
 
@@ -616,11 +573,8 @@ def open_book(identity: Identity, asked: Asked, session: dict | None = None, tod
     game_list = [{"date": g.day, "opponent": g.opponent, "venue": g.venue} for g in book.schedule.of("football")]
 
     accepted = inspect.signature(recommender.recommend).parameters
-    extra: dict = {}
-    if "include_one_offs" in accepted:
-        extra["include_one_offs"] = asked.one_offs
-    if "include_free" in accepted:
-        extra["include_free"] = asked.free
+    # One searchable list, so it holds everything the committee has held: one-offs and free outings too.
+    extra: dict = {name: True for name in ("include_one_offs", "include_free") if name in accepted}
     if "games" in accepted:
         extra["games"] = game_list
     recs: list = []
@@ -942,38 +896,38 @@ def _plan_list(book: Book, asked: Asked) -> dict:
 # --- The suggestions -----------------------------------------------------------------------------
 
 
-def _instance(rec, asked: Asked) -> dict:
-    """One date of a kind that is suggested more than once."""
-    tba = bool(getattr(rec, "date_tba", False))
-    return {
-        "key": wk(rec.key), "title": rec.title,
-        "named": rec.title if rec.kind in event_ideas.GAME_KINDS else "",
-        "day": "Date TBA" if tba else fmt(rec.event_date),
-        "rest": (f" · ~{int(rec.expected_attendance)} people" if rec.expected_attendance else "")
-                + (" · no cost yet" if no_cost(rec) else f" · about {whole(rec.estimated_cost)}"),
-        "edit": asked.href(open=f"s:{wk(rec.key)}", step="", addall=False),
-    }
+def _past(rec) -> list[tuple[date, float]]:
+    """The past events behind a suggestion, newest first: the day, and the charges linked to it (0 when none are)."""
+    out = []
+    for row in _prof(rec, "evidence_rows", ()) or ():
+        try:
+            when, _name, _people, linked, confirmed = row
+        except (TypeError, ValueError):
+            continue
+        day = pd.to_datetime(when, errors="coerce")
+        if pd.notna(day):
+            out.append((day.date(), float(linked or confirmed or 0)))
+    return sorted(out, key=lambda row: row[0], reverse=True)
 
 
-def _card(kind: str, group: list, tier: str, over: bool, book: Book, asked: Asked) -> dict:
-    group = sorted(group, key=lambda r: r.event_date)
-    lead = group[0]
-    costed = [r for r in group if not no_cost(r)]
-    total = sum(r.estimated_cost for r in costed)
-    left_out = len(group) - len(costed)
-    check = next((str(_prof(r, "check_reason")) for r in group if _prof(r, "check_reason")), "")
-    single = len(group) == 1
+def _row(kind: str, group: list, asked: Asked) -> dict:
+    """One line of the suggestions list: what it is, when it was last held and what it cost. It opens the next date, filled in."""
+    lead = min(group, key=lambda r: (bool(getattr(r, "date_tba", False)), r.event_date))
+    past = _past(lead)
+    costs = [cost for _, cost in past if cost > 0]
+    held = _prof(lead, "last_held") or (past[0][0] if past else None)
+    last = past[0][1] if past else 0.0
+    # No charge linked is not the same as free: nobody may have matched it yet.
+    if costs:
+        cost = f"Average {whole(sum(costs) / len(costs))}"
+        also = f"Last {whole(last)}" if last > 0 else "Last: none linked"
+    else:
+        cost, also = "No charges linked", "" if no_cost(lead) else f"Usually about {whole(lead.estimated_cost)}"
+    more = len(group) - 1
     return {
-        "kind": kind, "count": len(group), "single": single, "apart": _apart(lead, book.committee_id), "fits": all(r.within_budget for r in group),
-        "dates": ["Date TBA" if getattr(r, "date_tba", False) else f"{r.event_date:%b} {r.event_date.day}" for r in group],
-        "happens": f"Happens: {happens(lead)} · {_when(lead)}", "cost": _cost_line(lead), "check": check,
-        "about": ("" if not costed else f"About {format_currency(total)}" + (" in all" if not single else "")
-                  + (f" · {plural(left_out, 'date')} with no cost yet left out" if left_out else "")),
-        "ids": [wk(r.key) for r in group], "lead": wk(lead.key), "lead_title": lead.title,
-        "edit": asked.href(open=f"s:{wk(lead.key)}", step="", addall=False),
-        "add_all": not single and tier != "rare", "over": over,
-        "instances": [] if single else [_instance(r, asked) for r in group],
-        "evidence": _evidence(lead), "explain": book.explainer,
+        "key": wk(lead.key), "title": kind if more else lead.title, "held": f"Last held {held:%b} {held.day}, {held.year}" if held else "Not held before",
+        "more": f"{len(group)} dates to add" if more else "", "cost": cost, "also": also,
+        "over": not all(r.within_budget for r in group), "href": asked.href(open=f"s:{wk(lead.key)}", step="", addall=False),
     }
 
 
@@ -1050,9 +1004,11 @@ def _games(book: Book, asked: Asked) -> dict:
         lines = [_game_line(book, asked, g) for g in on if g.sport == sport]
         if lines:
             groups.append({"name": label, "lines": lines})
+    coming = next((g for g in sorted((g for g in on if g.day), key=lambda g: g.day) if g.day >= book.today), None)
     return {
         "label": f"Game days · {len(on)}" if on else "Game days", "football": football,
-        "open": (football and not rows) or bool(on), "groups": groups,
+        "next": (f"Next: {coming.title}, {fmt(coming.day)}" + (f", {_clock12(coming.time)}" if coming.time else ", time not announced")) if coming else "",
+        "open": football and not rows, "groups": groups,
         "rows": rows, "blank": range(3), "can_edit": book.scope.can_games, "live": book.schedule.live,
         "source": ("Dates and times are from floridagators.com and update as they are announced." if book.schedule.live
                    else "floridagators.com couldn't be read just now, so this is the site's own list. " + game_schedule.basketball_note()),
@@ -1068,35 +1024,21 @@ def _suggestions(book: Book, asked: Asked) -> dict:
     recs = book.recs
     take, left_out = addable(book)
     bulk_total = sum(r.estimated_cost for r in take)
-    tiers = []
-    for tier, label in TIERS:
-        rows = [r for r in recs if happens(r) == tier]
-        tiers.append({"key": tier, "label": label, "count": len(rows), "on": tier == asked.tier,
-                      "href": asked.href(tier=tier, open="", addall=False) + "#suggestions"})
-    shown = [r for r in recs if happens(r) == asked.tier]
-    free_count = sum(1 for p in book.profiles if getattr(p, "free_event", False))
     if not book.profiles:
         lede = (f"{book.title} has no past events with a date to learn from yet, so there's nothing to suggest. "
                 "You can still add events by hand: click a day on the calendar, or use Add event.")
     elif not recs:
         lede = "Every suggestion for this semester is planned or skipped."
     else:
-        lede = ("From what this committee held before: when it usually happens, how many come and what it cost. "
-                "Nothing is planned until you add it.")
+        lede = ""
+    rows = [_row(kind, group, asked) for kind, group in _by_kind(recs)]
     return {
-        "count": len(recs), "lede": lede, "games": _games(book, asked), "tiers": tiers,
-        "one_offs": {"on": asked.one_offs, "href": asked.href(one_offs=not asked.one_offs, open="", addall=False) + "#suggestions"},
-        "free": {"on": asked.free, "count": free_count,
-                 "href": asked.href(free=not asked.free, open="", addall=False) + "#suggestions"} if free_count else None,
+        "count": len(rows) + len(book.ideas), "lede": lede, "games": _games(book, asked), "rows": rows,
         "ideas": [{"idea": idea, "href": asked.href(open=f"idea:{n}", step="", addall=False)} for n, idea in enumerate(book.ideas)],
         "bulk": {"count": len(take), "total": format_currency(bulk_total), "ids": [wk(r.key) for r in take],
                  "asking": asked.addall and bool(take), "href": asked.href(addall=True, open="") + "#suggestions",
                  "question": f"Adds {plural(len(take), 'event')}, {format_currency(bulk_total)}. {left_out} Add them?".replace("  ", " ")},
         "skipped": len(book.dismissed),
-        "tier_says": plural(len(shown), "suggestion") + (" · no bulk add: these happened once or twice" if asked.tier == "rare" else ""),
-        "fit": [_card(kind, group, asked.tier, False, book, asked) for kind, group in _by_kind([r for r in shown if r.within_budget])],
-        "over": [_card(kind, group, asked.tier, True, book, asked) for kind, group in _by_kind([r for r in shown if not r.within_budget])],
-        "any": bool(shown),
     }
 
 
@@ -1115,7 +1057,7 @@ def past_costs(book: Book, kind: str | None) -> list[tuple[str, float]]:
     seen = []
     for row in getattr(profile, "evidence_rows", ()) or ():
         when, _, _, linked, confirmed = row
-        day, cost = pd.to_datetime(when, errors="coerce"), float(confirmed or linked or 0)
+        day, cost = pd.to_datetime(when, errors="coerce"), float(linked or confirmed or 0)
         if pd.notna(day) and cost > 0:
             seen.append((day, cost))
     return out + [(f"{day:%b %Y}", round(cost, 2)) for day, cost in sorted(seen, reverse=True)[:3]]
@@ -1181,6 +1123,10 @@ def editor(book: Book, asked: Asked, typed: dict | None = None) -> dict | None:
                 "people": int(rec.expected_attendance or 0), "cost": 0.0 if no_cost(rec) else round(float(rec.estimated_cost), 2),
                 "items": [], "note": ""}
         out["suggestion"] = "A suggestion: it isn't in your plan until you add it. " + rec.reason
+        # Every date this kind is suggested on, so a monthly meeting can be added, or dropped, in one go.
+        kind = rec.kind or rec.title
+        dates = [r for r in book.recs if (r.kind or r.title) == kind]
+        out |= {"wk": wk(rec.key), "dates": [wk(r.key) for r in dates], "kind_name": kind if len(dates) > 1 else rec.title, "evidence": _evidence(rec), "explain": book.explainer, "check": str(_prof(rec, "check_reason") or "")}
     elif club is not None:
         people = club.get("attendance")
         base = {"title": str(club["title"])[:event_ideas.MAX_TITLE], "day": club["day"], "start": _hhmm(club.get("start_time")),
@@ -1249,7 +1195,4 @@ def view(book: Book, typed: dict | None = None) -> dict:
         "editor": editor(book, asked, typed), "semesters": book.semesters, "committees": [] if book.scope.scoped else
         [{"id": cid, "name": name} for cid, name in committees().items()],
         "here": asked.href(), "closed": asked.closed(),
-        "views": [{"key": "calendar", "label": "Calendar", "on": asked.view == "calendar", "href": asked.href(view="calendar", open="")},
-                  {"key": "suggestions", "label": f"Suggestions ({len(book.recs)})", "on": asked.view == "suggestions",
-                   "href": asked.href(view="suggestions", open="")}],
     }

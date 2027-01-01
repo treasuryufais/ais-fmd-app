@@ -260,9 +260,9 @@ def test_events_that_cost_more_than_the_budget_are_called_out(visit):
             "Trim an event or its cost, or talk to the treasurer.") in html.unescape(answer.text)
 
 
-def test_formal_and_passport_are_planned_apart_from_the_budget(visit):
+def test_formal_and_passport_are_planned_apart_from_the_budget(visit, in_december):
     """Mason, 2026-12-26: what tickets or the ISOM department pay for never counts against the budget."""
-    soon = str(date.today() + timedelta(days=1))
+    soon = str(in_december + timedelta(days=1))
     _planned("Bowling Night", soon, 320.0, semester=NOW)
     _planned("Spring Formal", soon, 9000.0, semester=NOW)
     _planned("Passport: Pumpkins", soon, 150.0, semester=NOW)
@@ -315,12 +315,12 @@ def test_the_calendar_and_the_spreadsheet_show_the_same_events(visit):
     assert "Consulting only" not in month
 
 
-def test_the_charts_are_of_this_plan_and_this_semester(visit, monkeypatch):
+def test_the_charts_are_of_this_plan_and_this_semester(visit, monkeypatch, in_december):
     """Planned against spent for the semester on the page, never another one, and the ring from what the events cost."""
     drawn = {}
     monkeypatch.setattr(page_module.plan_charts, "plan_vs_actual", lambda sheet, **k: drawn.update(bars=sheet, says=k) or _figure())
     monkeypatch.setattr(page_module.plan_charts, "plan_donut", lambda slices: drawn.update(ring=slices) or _figure())
-    today = str(date.today())
+    today = str(in_december)
     _planned("GBM #1", today, 60.0, semester=NOW, kind="GBM")
     _planned("GBM #2", today, 40.0, semester=NOW, kind="GBM")
     _planned("Formal", None, 900.0, semester=NOW, kind="Formal")
@@ -328,7 +328,7 @@ def test_the_charts_are_of_this_plan_and_this_semester(visit, monkeypatch):
     text = visit("vp").get(PAGE).text
     bars = drawn["bars"].set_index("Category")
     assert drawn["says"]["actual_label"] == "Spent" and f"{NOW}: planned and spent" in text
-    assert bars.loc[f"{date.today():%B}", "Planned"] == 100.0 and bars.loc["No date yet", "Planned"] == 900.0
+    assert bars.loc[f"{in_december:%B}", "Planned"] == 100.0 and bars.loc["No date yet", "Planned"] == 900.0
     assert round(bars["Spent"].sum(), 2) == round(_position(NOW)["spent"], 2)
     assert dict(zip(drawn["ring"]["Category"], drawn["ring"]["Planned"])) == {"Formal": 900.0, "GBM": 100.0}
 

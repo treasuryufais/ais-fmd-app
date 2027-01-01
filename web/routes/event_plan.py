@@ -6,7 +6,6 @@ from what it did before.
                                  &span=semester      the whole semester, week by week (no month)
                                  &span=week &week=2027-02-07   one week (Sunday to Saturday), named by any day in it
                                  &suggest=1          draw the suggestions on the calendar (off until asked for)
-                                 &tier=reliable|occasional|rare &one_offs=1 &free=1
                                  &budget=<dollars>   a budget to plan against when none is set (never saved)
                                  &open=p:<id>|s:<suggestion>|c:<club event>|new|new:<date>|game:<date>|game:<sport>:<date>|idea:<n>
                                        [&step=delete]   the editor
@@ -156,8 +155,6 @@ def _settle(result) -> None:
 
 def _back(book: eventplan.Book, *, focus: str = "", day: date | None = None, anchor: str = "") -> RedirectResponse:
     asked = dataclasses.replace(book.asked, open="", step="", addall=False)
-    if focus or anchor == "yourplan":
-        asked = dataclasses.replace(asked, view="calendar")     # on a narrow screen, the half that holds what changed
     if day is not None:
         # The month, or the week, that now holds what changed.
         asked = dataclasses.replace(asked, month=(day.year, day.month), week=eventplan.week_start(day))
@@ -440,7 +437,7 @@ async def skip(request: Request, identity: Identity = Depends(_gate)):
     what = recs[0].title if len(recs) == 1 else _many(recs)
     kept = eventplan.keep_undo(request.session, book.owner, "skipped", f"skipped {what}", unskip=[r.key for r in recs])
     render.flash(request, "good", f"Skipped {what}." + (" Undo last change brings it back." if kept
-                                                         else " Restore skipped brings it back."))
+                                                         else " It can be brought back from Suggestions, under More."))
     return _back(book, anchor="suggestions")
 
 
@@ -599,5 +596,6 @@ async def explain(request: Request, identity: Identity = Depends(_gate)):
         said = event_explain.explain(rec, actor=identity.email, backend=repo.backend())
     except Exception:  # noqa: BLE001 - an explanation is a nicety, never an error page
         said = None
-    return _page(request, identity, book.asked,
+    # The words are shown in the suggestion's own editor.
+    return _page(request, identity, dataclasses.replace(book.asked, open=f"s:{eventplan.wk(rec.key)}", step=""),
                  explained={eventplan.wk(rec.key): str(said) if said else "No explanation is available right now."})

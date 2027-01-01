@@ -442,7 +442,6 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   .grid td:empty { display: none; }
   .grid td.edit select { height: 36px; border: 1px solid var(--grid); border-radius: 8px; padding: 0 8px; }
   .saverow { grid-template-columns: 1fr; }
-  .planlayout { gap: 16px; }
 }
 
 /* --- Cards, legends and small helpers used across pages ------------------------------- */
@@ -1569,10 +1568,9 @@ dialog.chargepanel { width: min(560px, 94vw); }
 .planset-row .field { flex: 1 1 260px; max-width: 420px; }
 .planset-row output { flex: none; min-width: 44px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
-.planviews { display: none; margin-top: 20px; }
-.planlayout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 1.45fr); gap: 28px; margin-top: 24px; align-items: start; }
+.planlayout { margin-top: 24px; }
 .plancol { min-width: 0; }
-.tipbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 36px; }
+.tipbar { display: flex; align-items: center; gap: 8px 12px; margin-bottom: 12px; position: relative; z-index: 6; flex-wrap: wrap; min-height: 36px; }
 .tipbar .caption { margin: 0; }
 .tipbar form { margin-left: auto; }
 #plantip { margin: 6px 0 0; }
@@ -1690,14 +1688,11 @@ a.pc-num:hover { text-decoration: underline; }
 .plantable tr.sum th, .plantable tr.sum td { font-weight: 700; }
 .plantable td.acts { text-align: right; }
 
-.planside .sectionhead { margin: 18px 0 4px; }
-.planside > .caption.small { margin: 0 0 10px; }
 .plangames .grid { margin-bottom: 8px; }
 .plangames > form.inline { margin: 0 16px 14px; }
 .plangames > form.gameform { margin: 0 16px 14px; }
 .gamerow { border: 0; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: minmax(132px, 1.2fr) minmax(0, 1.2fr) minmax(84px, .8fr); gap: 8px; min-width: 0; }
 .gamerow:not(:first-of-type) .field > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-.plantoggles { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 12px; }
 .switch { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); text-decoration: none; min-height: 32px; }
 .switch i { width: 34px; height: 20px; border-radius: 10px; background: var(--edge); position: relative; flex: none; transition: background .12s ease; }
 .switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--card); transition: transform .12s ease; }
@@ -1721,37 +1716,41 @@ a.pc-game:hover { color: var(--action-ink); text-decoration: underline; }
 .gamelist .gameline { display: block; padding: 6px 2px; font-size: 14px; }
 .plangames > .caption.small { margin: 0 16px 12px; }
 .idealist .btn { width: 100%; justify-content: flex-start; height: auto; min-height: 36px; white-space: normal; text-align: left; }
-.planbulk { margin: 0 0 12px; }
-.planbulk > * { flex: 1 1 0; }
-.planbulk .btn { width: 100%; height: auto; min-height: 36px; white-space: normal; text-align: center; }
 .bulkask .actrow { margin-top: 10px; }
-.plantiers small { color: var(--ink-mute); font-weight: 500; }
-.sg-card { background: var(--card); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--grid); padding: 12px 14px; margin: 0 0 10px; }
-.planover .sg-card { background: transparent; }
-.sg-card header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; font-size: 15px; }
-.sg-dates span { display: inline-block; margin: 4px 4px 0 0; padding: 1px 7px; border-radius: 9px; background: var(--subtle); color: var(--ink-soft); font-size: 11.5px; }
-.sg-line { margin: 4px 0 0; font-size: 13px; color: var(--ink-soft); }
-.sg-card > .caption.small { margin: 6px 0 0; }
-.sg-card .actrow { margin-top: 10px; }
-.sg-card > .actrow > form { flex: 1 1 0; }
-.sg-card > .actrow .btn { width: 100%; }
+.tipbar .btn { min-height: 44px; }
+.tipbar form.inline { margin: 0; }
+.sugpop { position: relative; }
+.tiphead { display: flex; align-items: center; gap: 4px; margin-bottom: 12px; }
+.tiphead .sectionhead { margin: 0; }
+.tiphead.flush { margin: 0; }
+.sugpop > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; }
+.sugpop > summary::-webkit-details-marker { display: none; }
+.suglist {
+  position: absolute; left: 0; top: calc(100% + 8px); z-index: 12; width: min(460px, calc(100vw - 48px)); padding: 12px; border-radius: 20px;
+  background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--grid), 0 16px 40px rgba(0,0,0,.28);
+}
+.suglist > .caption { margin: 8px 12px; }
+.sughead { display: flex; align-items: center; gap: 8px; }
+.sughead .control { flex: 1; min-width: 0; height: 44px; font-size: 16px; }
+.suglist ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: min(420px, 55vh); overflow-y: auto; overscroll-behavior: contain; }
+.suglist li > a, .sugidea { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; min-height: 60px; align-content: center; padding: 10px 12px; border-radius: 12px; color: var(--ink); text-decoration: none; line-height: 1.4; }
+.suglist li > a:hover { background: var(--fill); }
+.suglist li > a:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.suglist li b { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.suglist li small { font-size: 14px; color: var(--ink-soft); }
+.suglist li .r { text-align: right; font-variant-numeric: tabular-nums; }
+.sugmore { margin-top: 8px; border-top: 1px solid var(--grid); }
+.sugmore > summary { display: flex; align-items: center; min-height: 44px; padding: 0 12px; font-weight: 600; color: var(--action-ink); cursor: pointer; }
+.sugacts { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 8px; }
+.gamenext { margin-left: 8px; font-weight: 400; color: var(--ink-soft); }
+.pastheld { margin: 0 0 12px; font-size: 15px; }
+.pastheld > summary { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--action-ink); cursor: pointer; }
+.pastheld ul { margin: 0; padding-left: 20px; color: var(--ink-soft); }
 .sg-why { display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; padding: 2px 0; border: 0; background: none; color: var(--ink-soft); font: inherit; font-size: 13.5px; cursor: pointer; }
 .sg-why .icon { font-size: 17px; }
 .sg-why:hover { color: var(--ink); text-decoration: underline; }
 .sg-said:empty { display: none; }
 .sg-said.htmx-request::before { content: "Working out why this was suggested…"; }
-.sg-fold { margin-top: 8px; border-top: 1px solid var(--grid); padding-top: 8px; }
-.sg-fold > summary { cursor: pointer; font-size: 13.5px; font-weight: 600; }
-.sg-date { padding: 10px 0 4px; }
-.sg-date + .sg-date { border-top: 1px dashed var(--grid); margin-top: 8px; }
-.sg-when { margin: 0; font-size: 13.5px; color: var(--ink-soft); }
-.sg-when b { color: var(--ink); }
-.sg-date > .caption.small { margin: 2px 0 8px; }
-.sg-card .actrow > a.btn { flex: 1 1 0; }
-.sg-date .actrow { margin-top: 6px; }
-.sg-date .actrow > form { flex: 1 1 0; }
-.sg-date .actrow .btn { width: 100%; }
-.sg-evidence { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--ink-soft); }
 
 dialog.planeditor { width: min(620px, 94vw); }
 .editfields { border: 0; margin: 0; padding: 0; display: grid; gap: 12px; min-width: 0; }
@@ -1781,12 +1780,8 @@ dialog.planeditor { width: min(620px, 94vw); }
 .planeditor input[readonly] { color: var(--ink-mute); }
 .planeditor .notice .actrow { margin-top: 10px; }
 
-@media (max-width: 1100px) {
-  .planviews { display: flex; }
-  .planlayout { grid-template-columns: minmax(0, 1fr); margin-top: 14px; }
-  .planlayout[data-view="calendar"] > .planside, .planlayout[data-view="suggestions"] > #calendar { display: none; }
-}
 @media (max-width: 640px) {
+  .sportbar .switch { min-height: 44px; }
   .planpick { grid-template-columns: minmax(0, 1fr); }
   .pc-grid { display: none; }
   .pc-agenda { display: block; }
@@ -1941,8 +1936,7 @@ dialog.planeditor { width: min(620px, 94vw); }
 }
 
 /* --- Pressing, and what the phone and tablet change about the glass ------------------- */
-:is(.tablebox > summary, .payfold, .sg-card, .empty, .turn-a, .agenda-day, .pc-agenda-day) {
-  background: var(--glass-thick); box-shadow: inset 0 0 0 1px var(--rim), 0 1px 2px var(--drop-near);
+:is(.tablebox > summary, .payfold,   background: var(--glass-thick); box-shadow: inset 0 0 0 1px var(--rim), 0 1px 2px var(--drop-near);
 }
 /* iPhone and iPad Safari zoom the page in when a field under 16px takes focus, and leave it zoomed.
    On a touch screen every field is 16px, whatever the table or panel around it asked for. */
