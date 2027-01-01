@@ -26,11 +26,10 @@
   <h2>The monthly routine</h2>
   <p>Roughly 20 minutes if nothing is unusual.</p>
   <p><b>1. Export the statement.</b> Wells Fargo checking as CSV. Export the full statement period, not a filtered view — the importer rejects duplicates, so overlapping ranges are safe and gaps are not.</p>
-  <p><b>2. Import it.</b> {{ to("import", "Transactions → Import") }}. The parser validates the file's shape before reading it and will refuse a file whose layout it does not recognise, rather than importing nonsense. Read any warning it shows.</p>
+  <p><b>2. Import it.</b> {{ to("import", "Transactions → Import & review") }}. The parser validates the file's shape before reading it and will refuse a file whose layout it does not recognize, rather than importing nonsense. Read any warning it shows.</p>
   <p><b>3. Record the statement balances.</b> {{ to("reconciliation", "Reconciliation") }} → Record a statement period. Take the opening and closing balance straight off the statement header. This is the step that catches a missing import, and it is the one most often skipped.</p>
-  <p><b>4. Work the review queue.</b> {{ to("review", "Review Queue") }}, largest amounts first. Leave "Remember this merchant" ticked — each correction teaches the merchant table, so the queue shrinks every month instead of regenerating at the same size.</p>
-  <p><b>5. Check alerts.</b> {{ to("alerts", "Alerts & Reports → Alerts") }}. Anything critical should be resolved or explained before you stop.</p>
-  <p><b>6. Attach receipts.</b> Reimbursements → Receipt coverage, for anything large that lacks one. Far easier now than at audit time.</p>
+  <p><b>4. Work the list of charges with no committee.</b> {{ to("review", "Transactions → Needs attention") }}, largest amounts first.</p>
+  <p><b>5. Check alerts.</b> {{ to("alerts", "Alerts & Data Quality → Alerts & Reports") }}. Anything critical should be resolved or explained before you stop.</p>
 
 {% elif section == "close" %}
   <h2>Closing a term</h2>
@@ -40,7 +39,7 @@
     <li><b>Reconcile every period.</b> Every statement period should balance. An unexplained gap means a transaction is missing, not that the maths is wrong.</li>
     <li><b>Clear the review queue</b> for that term, or accept what remains knowingly — uncategorized spending is excluded from budget-vs-actual, so committee figures understate reality while anything is outstanding.</li>
     <li><b>Resolve outstanding reimbursements.</b> Approved-but-unpaid requests are money committed but not yet reflected.</li>
-    <li><b>Generate the board pack</b> ({{ to("pack", "Alerts & Reports → Board pack") }}) and file it.</li>
+    <li><b>Generate the board pack</b> ({{ to("pack", "Alerts & Data Quality → Alerts & Reports → Board pack") }}) and file it.</li>
     <li><b>Lock the term</b> ({{ to("treasury", "Treasury → Terms") }}). After this, transactions dated inside it cannot be edited or imported until someone reopens it — enforced in the data layer, so no page can bypass it.</li>
   </ol>
   {% if locked %}<p class="notice good">Currently closed: {{ locked | join(", ") }}.</p>{% else %}<p class="notice">No terms are closed yet.</p>{% endif %}
@@ -51,7 +50,7 @@
   <p><b>Transactions import but the amounts look wrong.</b> Stop and do not categorize them. Check for $0.00 rows on the {{ to("quality", "Data Quality") }} page — a cluster of them is the fingerprint of a misread column. Delete the import and fix the parser before continuing.</p>
   <p><b>A period will not reconcile.</b> The ledger and the bank disagree. In order of likelihood: a statement was never imported; a statement was imported twice under different filenames; the opening balance was typed wrong. The {{ to("reconciliation", "Reconciliation") }} page shows activity gaps, which point at the first case.</p>
   <p><b>Everything is uncategorized after an import.</b> The rules did not fire. Most often this means the description format changed — the categorizer reads the purchase date out of the description, and if that pattern moves, the meeting-food rule stops matching.</p>
-  <p><b>The app will not start.</b> Check the Python version (3.13 is what it was built against) and that the venv is activated. <code>python -m pytest</code> will localise a real breakage quickly.</p>
+  <p><b>The app will not start.</b> Check the Python version (3.13 is what it was built against) and that the venv is activated. <code>python -m pytest</code> will localize a real breakage quickly.</p>
 
 {% else %}
   <h2>Where things live</h2>
@@ -87,7 +86,7 @@
   <h2>Decisions someone made on purpose</h2>
   <p>Written down because they look like bugs otherwise:</p>
   <ul>
-    <li><b>Two purpose mappings contradict the reference table</b> — "Professional Development" books to Consulting, "Food &amp; Drink" to Membership. The original behaviour was preserved so historical figures would not shift. {{ to("quality", "Data Quality") }} shows how many transactions each affects. Decide, then edit <code>PURPOSE_TO_COMMITTEE</code>.</li>
+    <li><b>Two purpose mappings contradict the reference table</b> — "Professional Development" books to Consulting, "Food &amp; Drink" to Membership. The original behavior was preserved so historical figures would not shift. {{ to("quality", "Data Quality") }} shows how many transactions each affects. Decide, then edit <code>PURPOSE_TO_COMMITTEE</code>.</li>
     <li><b>Duplicate detection asks "do we already have this many of it"</b>, not "does this row exist" — so two genuine identical same-day purchases both import, while re-uploading a statement imports nothing.</li>
     <li><b>Venmo and Zelle transfers never create merchant rules.</b> They are person-specific; learning them would make one useless rule per member.</li>
     <li><b>Uncategorized dues still count</b> toward collection figures, so the total is not understated purely because nobody has worked the review queue.</li>

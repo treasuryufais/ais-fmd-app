@@ -32,6 +32,13 @@ class Update:
 
 
 UPDATES = (
+    Update(115, date(2027, 1, 1), "Every page checked for layout and matching numbers", (
+        "The plan's spreadsheet says what its calendar says: where an event came from, what the budget doesn't pay for, events with no cost yet, and the same totals.",
+        "Home counts who paid dues against the roster, as the Dues page does.",
+        "On a phone, charts fit their names and amounts, and small buttons are easier to press.",
+        "The Events calendar starts its weeks on Sunday and shows times as 7:00 PM, as Plan does.",
+        "Help names each page as it is called now.",
+    )),
     Update(114, date(2027, 1, 1), "Projected costs on the Events tab", (
         "Events shows what each committee put down as an event's cost: on the calendar, in the list, and when you open the event.",
         "Projected costs, under the calendar, lists every planned event with its projected cost beside what was spent, even if it isn't on the club calendar yet.",

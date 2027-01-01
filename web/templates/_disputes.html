@@ -120,9 +120,9 @@
         <td data-label="Closed"><span class="nb">{{ c.closed }}</span></td>
         <td data-label="Charge date"><span class="nb">{{ c.charge_date }}</span></td>
         <td data-label="Amount" class="num">{{ c.amount | dollar if c.amount is not none else "—" }}</td>
-        <td data-label="Outcome"><span>{{ c.outcome }}</span></td>
-        <td data-label="VP's note"><span>{{ c.note }}</span></td>
-        <td data-label="Your reply"><span>{{ c.reply or "—" }}</span></td>
+        <td class="said" data-label="Outcome"><span>{{ c.outcome }}</span></td>
+        <td class="said" data-label="VP's note"><span>{{ c.note }}</span></td>
+        <td class="said" data-label="Your reply"><span>{{ c.reply or "—" }}</span></td>
       </tr>
       {% endfor %}
     </tbody>

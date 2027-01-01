@@ -273,7 +273,7 @@ def test_the_page_opens_on_the_semester_and_month_in_progress(visit, club, monke
 def test_held_and_to_come_are_counted_from_today(visit, club, monkeypatch):
     monkeypatch.setattr(clubevents, "date", _Clock)
     answer = visit("treasurer").get(HERE)
-    assert _tile(answer.text, "Events") == "5" and "3 held, 2 to come" in answer.text
+    assert _tile(answer.text, "Events") == "5" and "3 so far, 2 to come" in answer.text
     assert _tile(answer.text, "Average attendance") == "38"      # 18, 55 and 40: the three held so far
     assert "3 events with a count" in answer.text
 
@@ -292,7 +292,7 @@ def test_an_event_chip_says_when_who_came_and_is_a_link_to_its_panel(visit, club
     text = visit("treasurer").get(HERE).text
     chip = text.split(f"<b>{HALLOWEEN}</b>")[0].rsplit("<a ", 1)[1] + text.split(f"<b>{HALLOWEEN}</b>")[1].split("</a>")[0]
     assert f'href="/events?semester=Fall+2026&amp;month=2026-10&amp;event={club[HALLOWEEN]}"' in chip
-    assert f"c{OWN_COMMITTEE}" in chip and "21:00" in chip and "40 came" in chip
+    assert f"c{OWN_COMMITTEE}" in chip and "9:00 PM" in chip and "40 came" in chip
     assert 'title="Halloween Social · Salty Dog Saloon · Membership"' in chip
 
 

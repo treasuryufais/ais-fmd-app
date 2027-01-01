@@ -6,7 +6,7 @@
   </div>
 
   {% if not d.dated %}
-  <div class="empty"><p><b>{{ d.semester }} has no dates</b></p><p>Set them on Treasury → Manage Terms.</p></div>
+  <div class="empty"><p><b>{{ d.semester }} has no dates</b></p><p>Set them on Treasury → Terms.</p></div>
   {% else %}
   <div class="kpis">
     {% for m in d.kpis %}<div class="card{% if m.hero %} herocard{% endif %}">{{ metric(m) }}</div>{% endfor %}

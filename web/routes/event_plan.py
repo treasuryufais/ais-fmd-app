@@ -120,7 +120,7 @@ def _page(request: Request, identity: Identity, asked: eventplan.Asked, *, typed
     if seen["asked"].sheet:
         context["sheet"] = plansheet.sheet(
             rows, book.window, lambda ref: seen["asked"].href(open=ref, step="", addall=False), book.today, book.opens,
-            typed=cells, problems=refused, can_edit=book.scope.can_edit)
+            typed=cells, problems=refused, can_edit=book.scope.can_edit, listed=seen["plan"])
     return render.page(request, "event_plan.html", context, status=code)
 
 

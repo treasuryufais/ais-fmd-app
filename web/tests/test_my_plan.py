@@ -96,7 +96,7 @@ def _sheet(text: str) -> list[dict]:
     """The spreadsheet as it was drawn: what is in each row's cells, and what it says they were."""
     form = text[text.index('id="sheet"'):].split("</form>")[0]
     rows = []
-    for row in re.findall(r"<tr>\s*(<td.*?)</tr>", form.split("<tbody>")[1].split("</tbody>")[0], re.S):
+    for row in re.findall(r"<tr(?: data-away)?>\s*(<td.*?)</tr>", form.split("<tbody>")[1].split("</tbody>")[0], re.S):
         cells = {}
         for box in re.findall(r"<input[^>]*>", row):
             name = re.search(r'name="(\w+)-\d+"', box).group(1)
@@ -317,6 +317,22 @@ def test_the_calendar_and_the_spreadsheet_show_the_same_events(visit):
                        "note": "Lanes for two hours", "remove": False}
     assert rows[1]["title"] == "Someday" and rows[1]["day"] == "" and len(rows) == 2 + page_module.BLANK_ROWS
     assert "Consulting only" not in month
+
+
+def test_the_spreadsheet_says_what_the_calendar_says_about_an_event_and_its_total(visit):
+    """Both views are one plan: where an event came from, what the budget doesn't pay for, and the same three totals."""
+    _planned("Bowling Night", "2027-02-12", 320.0, expected_attendance=40)
+    _planned("Spring Formal", "2027-04-10", 9000.0, expected_attendance=1200, source="suggested")
+    _planned("Someday", None, 0.0)
+    browser = visit("vp")
+    said = {}
+    for view, address in (("calendar", NEXT_SHEET.replace("&as=sheet", "").replace("as=sheet&", "")), ("sheet", NEXT_SHEET)):
+        plan = browser.get(address).text.split('id="yourplan"', 1)[1].split("</section>")[0]
+        foot = plan.split("<tfoot>")[1].split("</tfoot>")[0]
+        said[view] = " ".join(re.sub(r"<[^>]+>", " ", foot).split())
+        assert "rom suggestions" in plan and "not from the budget" in plan and "No cost yet" in plan, view
+    assert said["calendar"] == said["sheet"] == "From the budget $320.00 Kept out of the budget $9,000.00 Total 1,240 $9,320.00"
+    assert plan.count("<tr data-away>") == 1, "the page's own sum knows which event is kept out"
 
 
 def test_the_charts_are_of_this_plan_and_this_semester(visit, monkeypatch, in_december):

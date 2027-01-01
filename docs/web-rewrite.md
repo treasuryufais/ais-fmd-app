@@ -708,6 +708,13 @@ committee of whoever is signed in. The page passes the question on and draws wha
 
 ### Events > Calendar: what differs from the Streamlit page
 
+- **Every view checked for layout and continuity (2027-01-01, Mason).** Checked at 390, 768, 1024 and 1440px for the
+  treasurer, the president and a VP. Fixed: the plan's spreadsheet lists the same totals and remarks as its calendar;
+  Home's "paid" count is the roster's, as on Dues; the Events calendar's weeks start on Sunday and its times are
+  12-hour, as on Plan; the phone's bar charts put names and amounts above the bars (`static/charts.js`); a "?" never
+  opens off the screen; long notes wrap; Help names pages as the menu does. Left as they are: "Uncategorized" counts
+  differ between Needs attention (no committee, this app's imports) and Data Quality (no committee or no purpose, every
+  row), and the board pack's "Outstanding items" counts more than its headline. Both are shared code.
 - **Projected costs (2027-01-01, Mason).** What each committee put down as an event's cost in its plan shows on the
   calendar, in the list and in an event's panel, and "Projected costs" under the calendar lists every planned event,
   on the club calendar or not, beside what was spent (`web/projected.py`). The treasurer, admin and president see

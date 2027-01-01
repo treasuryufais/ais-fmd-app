@@ -882,12 +882,12 @@ def _plan_list(book: Book, asked: Asked) -> dict:
         day = pd.to_datetime(row.get("event_date"), errors="coerce")
         cost = float(row.get("estimated_cost") or 0)
         rows.append({
-            "title": str(row["title"]), "origin": ("from the club calendar" if plan_costs.club_event_id(row.get("suggestion_key"))
+            "id": str(int(row["planned_event_id"])), "title": str(row["title"]), "origin": ("from the club calendar" if plan_costs.club_event_id(row.get("suggestion_key"))
                                                   else "from suggestions" if row.get("source") == "suggested" else ""),
             "itemized": plural(len(row.get("cost_items") or []), "item") if row.get("cost_items") else "",
             "day": fmt(day.date()) if pd.notna(day) else "Not dated yet",
             "waiting": statements.WAITING if pd.notna(day) and statements.waiting(day.date(), book.today, book.opens) else "",
-            "people": f"~{int(row['expected_attendance'])} people" if row.get("expected_attendance") else "",
+            "people": f"{int(row['expected_attendance']):,}" if row.get("expected_attendance") else "",
             "cost": format_currency(cost) if cost > 0 else "",
             "apart": apart.of(row, book.committee_id) is not None,
             "href": asked.href(open=f"p:{int(row['planned_event_id'])}", step="", addall=False),

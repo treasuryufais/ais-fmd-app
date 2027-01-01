@@ -123,6 +123,15 @@
         if (tip !== but) { tip.open = false; delete tip.dataset.hover; }
       });
       const under = (e) => (e.target instanceof Element ? e.target.closest("details.tip") : null);
+      // Wherever its "?" is, the words stay on the screen.
+      document.addEventListener("toggle", (e) => {
+        const words = e.target.matches?.("details.tip[open]") ? e.target.querySelector(".tipbody") : null;
+        if (!words) return;
+        words.style.translate = "";
+        const box = words.getBoundingClientRect(), edge = 12, right = document.documentElement.clientWidth - edge;
+        const move = box.left < edge ? edge - box.left : box.right > right ? Math.max(right - box.right, edge - box.left) : 0;
+        if (move) words.style.translate = `${Math.round(move)}px 0`;
+      }, true);
       document.addEventListener("pointerover", (e) => {
         const tip = e.pointerType === "mouse" ? under(e) : null;
         if (tip && !tip.open) { shut(tip); tip.open = true; tip.dataset.hover = "1"; }

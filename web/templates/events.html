@@ -113,7 +113,7 @@
   <p class="legend callegend">{% for l in v.month.legend %}<span><i class="c{{ l.committee }}"></i>{{ l.name }}</span>{% endfor %}</p>
 </div>
 <div class="cal" aria-label="{{ v.month.label }}">
-  {% for name in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun") %}<div class="cal-dow">{{ name }}</div>{% endfor %}
+  {% for name in ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat") %}<div class="cal-dow">{{ name }}</div>{% endfor %}
   {% for week in v.month.weeks %}{% for d in week %}
   <div class="cal-day{% if not d.inside %} out{% endif %}{% if d.today %} today{% endif %}{% if d.weekend %} we{% endif %}{% if d.inside and not d.chips %} empty{% endif %}">
     <span class="cal-num">{{ d.number }}</span>
@@ -152,7 +152,7 @@
       </tr>
       {% endfor %}
     </tbody>
-    <tfoot><tr><th scope="row" colspan="4">Total</th><td class="num" data-label="Attendance">{{ "{:,}".format(v.list.came) }}</td>{% if v.projected %}<td class="num" data-label="Projected">{{ v.list.projected | dollar }}</td>{% endif %}<td class="num" data-label="Spent">{{ v.list.spent | dollar }}</td><td></td><td></td></tr></tfoot>
+    <tfoot><tr><th scope="row" colspan="4">Total</th><td class="num" data-label="Attendance">{{ "{:,}".format(v.list.came) }}</td>{% if v.projected %}<td class="num" data-label="Projected">{{ v.list.projected | dollar if v.list.projected else "" }}</td>{% endif %}<td class="num" data-label="Spent">{{ v.list.spent | dollar }}</td><td></td><td></td></tr></tfoot>
   </table>
 </div>
 <p class="caption">Click an event's name to see its details and purchases. Attendance comes from the schedule sheet or, for GBMs, the member database's check-in columns. Spent counts only purchases linked to the event.</p>
