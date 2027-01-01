@@ -22,10 +22,11 @@ import data
 import identity as who
 import nav
 import render
+from freshterm import opens_on
 from ais_fmd.auth import Identity
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import report as report_domain
-from ais_fmd.domain.terms import default_semester_index, ordered_semesters
+from ais_fmd.domain.terms import ordered_semesters
 
 router = APIRouter()
 _gate = who.tab("alerts", "/alerts")
@@ -41,7 +42,7 @@ ACTION_TARGETS = {
 PILLS = {"critical": "over", "warning": "approaching", "info": "muted"}
 
 
-def _chosen(request: Request) -> tuple[object, list[str], str | None]:
+def _chosen(request: Request, identity: Identity) -> tuple[object, list[str], str | None]:
     """(the data, the semesters, the one this request is about)."""
     data.backend()  # sample mode: makes sure the sample database exists before the first read
     bundle = repo.load_bundle()
@@ -49,7 +50,7 @@ def _chosen(request: Request) -> tuple[object, list[str], str | None]:
     if not semesters:
         return bundle, semesters, None
     asked = request.query_params.get("semester")
-    return bundle, semesters, asked if asked in semesters else semesters[default_semester_index(bundle.transactions, bundle.terms)]
+    return bundle, semesters, asked if asked in semesters else opens_on(identity, bundle)
 
 
 def _alerts(identity: Identity, semester: str) -> dict:
@@ -79,7 +80,7 @@ def _pack(bundle, semester: str):
 
 @router.get("/alerts")
 def alerts(request: Request, identity: Identity = Depends(_gate)):
-    bundle, semesters, semester = _chosen(request)
+    bundle, semesters, semester = _chosen(request, identity)
     if semester is None:
         return render.page(request, "alerts.html", {"empty": ("No terms defined", "Add an academic term first.")})
     view = request.query_params.get("view")
@@ -112,7 +113,7 @@ def alerts(request: Request, identity: Identity = Depends(_gate)):
 @router.get("/alerts/report")
 def report(request: Request, identity: Identity = Depends(_gate)):
     """The board pack: a self-contained HTML file that opens in any browser and prints to PDF."""
-    bundle, _, semester = _chosen(request)
+    bundle, _, semester = _chosen(request, identity)
     if semester is None:
         raise who.Refused("There is no report to make.", "Add an academic term first.", status=404)
     html = report_domain.to_html(_pack(bundle, semester))

@@ -487,6 +487,51 @@ def test_duplicate_and_blank_names_are_skipped_not_counted():
     assert parsed.warnings
 
 
+NOTES_UNDER_THE_LIST = pd.DataFrame({
+    "First Name": ["Jane", "Nan", None, None, None, "Lee"],
+    "Last Name": ["Doe", "Roe", "Total Members", "Automated Emails", None, None],
+    "UF Email": ["j@x.edu", None, None, None, None, "lee@x.edu"],
+    "UFID": ["1234", None, None, None, None, None],
+})
+
+
+@pytest.mark.parametrize("as_text", [False, True], ids=["blank cells", "empty text"])
+def test_notes_under_the_list_are_not_members(as_text):
+    """Found 2027-01-01 on live: a blank first name became "nan", and four notes were counted as unpaid members."""
+    sheet = NOTES_UNDER_THE_LIST.fillna("") if as_text else NOTES_UNDER_THE_LIST
+    parsed = parse_roster(sheet)
+    assert [m.full_name for m in parsed.members] == ["Jane Doe", "Nan Roe", "Lee"]
+    assert parsed.skipped_rows == 3
+    assert any("Total Members" in w and "Automated Emails" in w for w in parsed.warnings), "say which rows were left out"
+    assert [m.email for m in parsed.members] == ["j@x.edu", "", "lee@x.edu"], "a blank cell is not the word nan"
+    assert [m.ufid for m in parsed.members] == ["1234", "", ""]
+
+
+def test_notes_already_saved_as_members_are_left_out():
+    from ais_fmd.domain.roster import people_only
+
+    stored = pd.DataFrame({
+        "full_name": ["Jane Doe", "nan Total Members", "nan nan", "Nan Roe", "nan Poe", "Ana Nandez"],
+        "email": ["j@x.edu", "nan", None, "nan", "poe@x.edu", None],
+        "ufid": ["1234", "nan", None, None, "nan", "nan"],
+    })
+    kept = people_only(stored)
+    assert list(kept["full_name"]) == ["Jane Doe", "Nan Roe", "nan Poe", "Ana Nandez"], "a real Nan stays, and so does anyone who can be reached"
+    assert "nan" not in set(kept["email"]) | set(kept["ufid"])
+    assert len(stored) == 6 and stored["email"].iloc[1] == "nan", "what is stored is not touched"
+    assert people_only(stored.iloc[0:0]).empty and people_only(pd.DataFrame()).empty
+
+
+def test_the_saved_roster_is_loaded_without_the_notes(monkeypatch):
+    from types import SimpleNamespace
+
+    from ais_fmd.data import repositories as repo
+
+    stored = pd.DataFrame({"full_name": ["Jane Doe", "nan Total Members"], "email": ["j@x.edu", "nan"], "ufid": ["1", "nan"]})
+    monkeypatch.setattr(repo, "backend", lambda: SimpleNamespace(fetch_members=lambda term_id=None: stored))
+    assert list(repo._members.__wrapped__(0, "FA26")["full_name"]) == ["Jane Doe"]
+
+
 # --- Persistence (SqliteBackend) ---------------------------------------------
 
 def test_replace_members_round_trips_aliases_and_the_paid_claim():

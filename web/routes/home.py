@@ -29,6 +29,7 @@ import nav
 import planpace
 import render
 import treasury as treasury_view
+from freshterm import is_fresh, opens_on
 from ais_fmd.auth import Identity, Role
 from ais_fmd.config.categories import BUDGETED_COMMITTEE_IDS, committee_name
 from ais_fmd.data import repositories as repo
@@ -180,12 +181,18 @@ def _next_term(identity: Identity, bundle, semester: str) -> list[dict]:
     """
     Between terms, for the treasurer: the next semester's budgets, while any is missing.
 
-    Only once the latest term's last day has passed. VPs plan the next semester in the break, and
-    until its budgets are set they plan against last year's figures.
+    Only once the latest term's last day has passed, and on the new term itself until its first charge is
+    uploaded. VPs plan the next semester in the break, and until its budgets are set they plan against
+    last year's figures.
     """
-    if nav.way_to(identity, "treasury") is None or semester != default_semester(bundle.transactions, bundle.terms):
+    if nav.way_to(identity, "treasury") is None:
         return []
-    coming = committee_plan.next_semester_name(semester) if _between_terms(bundle.terms, semester) else None
+    if is_fresh(identity, bundle, semester):
+        coming = semester
+    elif semester == default_semester(bundle.transactions, bundle.terms) and _between_terms(bundle.terms, semester):
+        coming = committee_plan.next_semester_name(semester)
+    else:
+        coming = None
     gap = treasury_view.unbudgeted(bundle.terms, coming) if coming else None
     if gap is None:
         return []
@@ -454,7 +461,7 @@ def home(request: Request, identity: Identity = Depends(who.current)):
             "empty": ("No terms defined yet", "Add an academic term from Treasury → Manage Terms to get started."),
         })
     # One picker, beside the greeting, sets the term for every number on the page.
-    current = default_semester(bundle.transactions, bundle.terms)
+    current = opens_on(identity, bundle)
     semester = request.query_params.get("semester")
     if semester not in semesters:
         semester = current

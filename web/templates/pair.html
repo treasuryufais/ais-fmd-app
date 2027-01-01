@@ -95,7 +95,7 @@
     <form method="post" action="/events/charges/pair/answer" class="pairother">
       {{ about() }}
       <label class="field"><span>Another event</span>
-        <select class="control" name="event" required><option value="">Events within a month</option>
+        <select class="control" name="event" required><option value="">Pick an event</option>
           {% for g in c.others %}<optgroup label="{{ g.label }}">{% for e in g.events %}<option value="{{ e.id }}">{{ e.name }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
       <button class="btn" type="submit">Match to this</button>
     </form>

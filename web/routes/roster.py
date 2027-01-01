@@ -33,9 +33,10 @@ import identity as who
 import membership
 import render
 import tables
+from freshterm import opens_on
 from ais_fmd.auth import Identity
 from ais_fmd.data import repositories as repo
-from ais_fmd.domain.terms import default_semester, ordered_semesters, term_id_for_semester
+from ais_fmd.domain.terms import ordered_semesters, term_id_for_semester
 
 router = APIRouter()
 ROUTE = "/dues/roster"
@@ -53,11 +54,11 @@ _STALE = who.Refused(
 )
 
 
-def _semesters(bundle, asked: str | None) -> tuple[list[str], str]:
+def _semesters(identity: Identity, bundle, asked: str | None) -> tuple[list[str], str]:
     semesters = ordered_semesters(bundle.terms)
     if not semesters:
         return [], ""
-    return semesters, asked if asked in semesters else default_semester(bundle.transactions, bundle.terms)
+    return semesters, asked if asked in semesters else opens_on(identity, bundle)
 
 
 def _href(semester: str, view: str = "", order: str = "") -> str:
@@ -74,7 +75,7 @@ def _page(request: Request, identity: Identity, semester_asked: str | None, *, v
           failure: tuple[str, str] | None = None, code: int = 200):
     data.backend()
     bundle = repo.load_bundle()
-    semesters, semester = _semesters(bundle, semester_asked)
+    semesters, semester = _semesters(identity, bundle, semester_asked)
     if not semesters:
         return render.page(request, "roster.html", {"empty": True}, status=code)
 
@@ -134,7 +135,7 @@ def read(request: Request, sent: tuple[str, str, bytes] = Depends(_sent), identi
     asked, name, content = sent
     data.backend()
     bundle = repo.load_bundle()
-    semesters, semester = _semesters(bundle, asked)
+    semesters, semester = _semesters(identity, bundle, asked)
     if not semesters or asked != semester:
         raise who.Refused("That is not one of the semesters.", "Nothing was read. Choose the semester on the page first.", status=422)
     if not name:
@@ -185,7 +186,7 @@ def alias(request: Request, fields: dict = Depends(_fields), _page_gate: Identit
           identity: Identity = Depends(who.writer)):
     data.backend()
     bundle = repo.load_bundle()
-    semesters, semester = _semesters(bundle, fields.get("semester"))
+    semesters, semester = _semesters(identity, bundle, fields.get("semester"))
     if not semesters or semester != fields.get("semester"):
         raise who.Refused("That is not one of the semesters.", "Nothing was saved.", status=422)
     term_id = term_id_for_semester(bundle.terms, semester) or ""
@@ -211,10 +212,10 @@ def alias(request: Request, fields: dict = Depends(_fields), _page_gate: Identit
 # --- The two lists as files --------------------------------------------------------------
 
 
-def _download(request: Request, which: str, stem: str) -> Response:
+def _download(request: Request, identity: Identity, which: str, stem: str) -> Response:
     data.backend()
     bundle = repo.load_bundle()
-    semesters, semester = _semesters(bundle, request.query_params.get("semester"))
+    semesters, semester = _semesters(identity, bundle, request.query_params.get("semester"))
     term_id = term_id_for_semester(bundle.terms, semester) or "" if semesters else ""
     stored = repo.load_members(term_id) if term_id else None
     if stored is None or stored.empty:
@@ -228,9 +229,9 @@ def _download(request: Request, which: str, stem: str) -> Response:
 
 @router.get(ROUTE + "/unpaid.csv")
 def unpaid_file(request: Request, identity: Identity = Depends(_gate)):
-    return _download(request, "unpaid", "unpaid")
+    return _download(request, identity, "unpaid", "unpaid")
 
 
 @router.get(ROUTE + "/claims.csv")
 def claims_file(request: Request, identity: Identity = Depends(_gate)):
-    return _download(request, "claims", "disputed")
+    return _download(request, identity, "claims", "disputed")

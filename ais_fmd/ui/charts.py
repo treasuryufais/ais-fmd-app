@@ -170,10 +170,12 @@ def spend_pace(actual: pd.DataFrame, prior: pd.DataFrame | None, clock, *, budge
         x=[last["Day"]], y=[last["Value"]], mode="markers+text", showlegend=False,
         marker=dict(color=t.INK, size=9, line=dict(color=t.CARD, width=2)),
         text=[f"${last['Value']:,.0f}"], textposition="top left",
-        textfont=dict(color=t.INK, size=13), hoverinfo="skip",
+        textfont=dict(color=t.INK, size=13), hoverinfo="skip", cliponaxis=False,
     ))
+    # Room above the last point for its amount, which was cut off when the term ended at its highest.
     figure.update_layout(
-        xaxis=_day_axis(clock.start, clock.length), yaxis=_money_axis(rangemode="tozero"),
+        xaxis=_day_axis(clock.start, clock.length),
+        yaxis=_money_axis(rangemode="tozero", autorangeoptions=dict(include=float(last["Value"]) * 1.15)),
         height=250, margin=dict(l=8, r=8, t=28, b=8),
     )
     return figure

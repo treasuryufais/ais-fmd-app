@@ -189,6 +189,12 @@ _CLAIM_COLUMN_PREFIXES = ("i certify", "have you paid", "did you pay", "dues pai
 _CLAIM_TRUE_TOKENS = ("yes", "true", "paid", "y")
 
 
+def _cell(value: object) -> str:
+    """A spreadsheet cell as text. An empty one is a NaN, or the word "nan" once something has made it a string."""
+    text = _text(value).strip()
+    return "" if text.lower() in {"nan", "none"} else text
+
+
 def _pick(columns: dict[str, str], candidates: tuple[str, ...]) -> str | None:
     for candidate in candidates:
         if candidate in columns:
@@ -257,17 +263,23 @@ def parse_roster(df: pd.DataFrame) -> RosterImport:
     result.name_column = str(name_col or f"{first_col} + {last_col}")
 
     seen: set[str] = set()
+    notes: list[str] = []
     for row in df.to_dict("records"):
-        last = str(row.get(last_col) or "").strip() if last_col else ""
+        # Not `_cell` for the names: "Nan" is somebody's first name, and only a real blank is a blank.
+        last = _text(row.get(last_col)).strip() if last_col else ""
+        email = _cell(row.get(email_col)) if email_col else ""
+        ufid = _cell(row.get(ufid_col)) if ufid_col else ""
         if name_col is not None:
             raw_name = row.get(name_col)
         else:
-            first = str(row.get(first_col) or "").strip()
+            first = _text(row.get(first_col)).strip()
             raw_name = f"{first} {last}".strip()
+            # Half a name and no way to reach them is a note under the list ("Total Members"), not a member.
+            if raw_name and not (first and last) and not email and not ufid:
+                notes.append(raw_name)
+                continue
 
-        preferred = str(row.get(preferred_col) or "").strip() if preferred_col else ""
-        if preferred.lower() in {"nan", "none"}:
-            preferred = ""
+        preferred = _cell(row.get(preferred_col)) if preferred_col else ""
 
         # The preferred name may be a bare first name ("Kate") or an entire name
         # ("Caleb Foster"), depending on how the person filled the form in.
@@ -282,13 +294,13 @@ def parse_roster(df: pd.DataFrame) -> RosterImport:
 
         claims_paid = False
         if claim_col is not None:
-            answer = str(row.get(claim_col) or "").strip().lower()
+            answer = _cell(row.get(claim_col)).lower()
             claims_paid = answer.startswith(_CLAIM_TRUE_TOKENS)
 
         member = member_from_name(
             raw_name,
-            email=str(row.get(email_col) or "").strip() if email_col else "",
-            ufid=str(row.get(ufid_col) or "").strip() if ufid_col else "",
+            email=email,
+            ufid=ufid,
             preferred_name=preferred,
             claims_paid=claims_paid,
         )
@@ -310,6 +322,12 @@ def parse_roster(df: pd.DataFrame) -> RosterImport:
     if result.skipped_rows:
         result.warnings.append(
             f"{result.skipped_rows} row(s) skipped: blank or duplicate names."
+        )
+    if notes:
+        result.skipped_rows += len(notes)
+        shown = ", ".join(notes[:5]) + (f" and {len(notes) - 5} more" if len(notes) > 5 else "")
+        result.warnings.append(
+            f"Left out {len(notes)} row(s) with half a name and no email or UFID: {shown}."
         )
     if not result.members:
         result.errors.append("No usable names found in the file.")
@@ -660,6 +678,29 @@ def _text(value: object) -> str:
     if value is None or (isinstance(value, float) and pd.isna(value)):
         return ""
     return str(value)
+
+
+def people_only(stored: pd.DataFrame) -> pd.DataFrame:
+    """
+    Stored roster rows without the ones that are not people.
+
+    Before 2027-01 a blank name cell was saved as the word "nan", so the notes under the Fall 2026 sheet
+    ("Total Members") became members called "nan Total Members" and were counted as not having paid. They are
+    told from a real Nan by the lower case, and by having neither an email nor a UFID. Nothing stored changes.
+    """
+    if stored is None or stored.empty or "full_name" not in stored.columns:
+        return stored
+
+    def real(row: dict) -> bool:
+        words = _text(row.get("full_name")).split()
+        blank = not words or words[0] == "nan" or words[-1] == "nan"
+        return not blank or bool(_cell(row.get("email")) or _cell(row.get("ufid")))
+
+    kept = stored[[real(row) for row in stored.to_dict("records")]].copy()
+    for column in ("email", "ufid"):
+        if column in kept.columns:
+            kept[column] = [_cell(value) or None for value in kept[column]]
+    return kept
 
 
 def members_from_rows(stored: pd.DataFrame) -> list[Member]:

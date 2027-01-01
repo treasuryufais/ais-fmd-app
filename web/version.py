@@ -32,6 +32,16 @@ class Update:
 
 
 UPDATES = (
+    Update(119, date(2027, 1, 1), "Every page opens on the new semester", (
+        "From a semester's first day, pages open on it for everyone, even before its first bank statement is uploaded.",
+        "Until then, an empty page says why. Earlier semesters are still in the Semester box.",
+        "Home keeps asking for the new semester's budgets until they are set.",
+    )),
+    Update(117, date(2027, 1, 1), "The roster counts only people", (
+        "Notes under a membership sheet, such as a total, are no longer counted as members who haven't paid.",
+        "Reading a new sheet says which rows it left out.",
+        "On Home, the last amount on the spend pace chart is no longer cut off.",
+    )),
     Update(115, date(2027, 1, 1), "Every page checked for layout and matching numbers", (
         "The plan's spreadsheet says what its calendar says: where an event came from, what the budget doesn't pay for, events with no cost yet, and the same totals.",
         "Home counts who paid dues against the roster, as the Dues page does.",
