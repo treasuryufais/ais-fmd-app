@@ -135,7 +135,7 @@ def test_my_plan_projects_against_it(visit, unset):
     assert SAYS in text and f"Rough budget ${guess.amount:,.0f}" in text and "nothing to project against" not in text
 
 
-def test_events_plan_uses_the_same_figure(visit, unset):
+def test_events_plan_uses_the_same_figure(visit, unset, in_december):
     _, guess = rough.fill(repo.load_bundle(), OWN_COMMITTEE, NOW)
     page = visit("vp").get("/events/plan", params={"semester": NOW})
     text = _text(page.text)
@@ -143,7 +143,7 @@ def test_events_plan_uses_the_same_figure(visit, unset):
 
 
 @pytest.mark.parametrize("path", ["/committee", "/committee/plan?view=this", f"/events/plan?semester={NOW}"])
-def test_once_the_budget_is_set_nothing_says_rough(visit, running, path):
+def test_once_the_budget_is_set_nothing_says_rough(visit, running, in_december, path):
     text = _text(visit("vp").get(path).text)
     assert "ough budget" not in text and SAYS not in text
 
