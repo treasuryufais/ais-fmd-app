@@ -32,6 +32,11 @@ class Update:
 
 
 UPDATES = (
+    Update(117, date(2027, 1, 1), "The roster counts only people", (
+        "Notes under a membership sheet, such as a total, are no longer counted as members who haven't paid.",
+        "Reading a new sheet says which rows it left out.",
+        "On Home, the last amount on the spend pace chart is no longer cut off.",
+    )),
     Update(115, date(2027, 1, 1), "Every page checked for layout and matching numbers", (
         "The plan's spreadsheet says what its calendar says: where an event came from, what the budget doesn't pay for, events with no cost yet, and the same totals.",
         "Home counts who paid dues against the roster, as the Dues page does.",
