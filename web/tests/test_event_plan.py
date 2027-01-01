@@ -219,7 +219,8 @@ def test_officers_and_up_open_the_plan(visit, history, person):
     for label in ("Rough budget", "Spent", "Planned", "Left"):
         assert f"{label}</dt>" in text
     # A view of Events, or for a VP the first half of My Plan.
-    assert f'aria-current="page">{"Planner" if person == "vp" else "Plan"}</a>' in answer.text
+    # A VP's plan is a page of its own; for everyone else it is a view of Events.
+    assert ('aria-current="page">Plan</a>' in answer.text) is (person != "vp") and ('class="subtabs"' in answer.text) is (person != "vp")
     assert ("<h1>My Plan</h1>" in answer.text) == (person == "vp")
 
 

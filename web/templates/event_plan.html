@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_tip.html" import tip %}
 {% from "_apart.html" import apart %}
+{% from "_chart.html" import chart %}
 {% block title %}{{ "My Plan" if scope.scoped else "Plan" }}{% endblock %}
 {% block heading %}
 <h1>{{ "My Plan" if scope.scoped else "Plan" }}</h1>
@@ -28,6 +29,7 @@
 
 {% macro picker() %}
 <form class="filters planpick" method="get" action="/events/plan">
+  {% if asked and asked.sheet %}<input type="hidden" name="as" value="sheet">{% endif %}
   <label class="field"><span>Semester to plan</span>
     <select class="control" name="semester" onchange="this.form.submit()">{% for s in semesters %}<option value="{{ s }}" {% if s == semester %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
   </label>
@@ -37,6 +39,35 @@
   </label>
   {% endif %}
   <noscript><button class="btn" type="submit">Show</button></noscript>
+</form>
+{% endmacro %}
+
+{# The same events as cells to type in. plansheet.js adds rows and keeps the total; without it the form still saves. #}
+{% macro sheetform(t) %}
+<form method="post" action="/events/plan/sheet" class="planform" id="sheet">
+  <input type="hidden" name="back" value="{{ closed }}">
+  {% if t.problems %}<div class="notice error" role="alert"><p><b>Not saved</b></p>{% for problem in t.problems %}<p>{{ problem }}</p>{% endfor %}</div>{% endif %}
+  {% if flash and not t.problems %}<p class="notice {{ flash.kind }}">{{ flash.text }}</p>{% endif %}
+  <fieldset class="editfields"{% if not scope.can_edit %} disabled{% endif %}><legend class="sr">The plan for {{ semester }}</legend>
+  <div class="grid plain"><table class="plansheet" data-most="{{ t.most_rows }}">
+    <thead><tr><th scope="col">Event</th><th scope="col">Date</th><th scope="col" class="num">People</th><th scope="col" class="num">Cost</th><th scope="col">Note</th>{% if scope.can_edit %}<th scope="col">Remove</th>{% endif %}</tr></thead>
+    <tbody>
+      {% for r in t.rows %}{% set n = loop.index0 %}
+      <tr>
+        <td data-label="Event"><input type="hidden" name="id-{{ n }}" value="{{ r.id }}"><input type="hidden" name="was-{{ n }}" value="{{ r.was }}"><input class="control" name="title-{{ n }}" value="{{ r.title }}" maxlength="{{ t.most_title }}" autocomplete="off" aria-label="Event, row {{ loop.index }}"{% if r.waiting %} aria-describedby="wait-{{ n }}"{% endif %}>{% if r.waiting %}<span class="sheetwait" id="wait-{{ n }}">{{ r.waiting }}</span>{% endif %}</td>
+        <td data-label="Date"><input class="control" type="date" name="day-{{ n }}" value="{{ r.day }}" min="{{ t.low }}" max="{{ t.high }}" aria-label="Date, row {{ loop.index }}"></td>
+        <td class="num" data-label="People"><input class="control num" name="people-{{ n }}" value="{{ r.people }}" inputmode="numeric" autocomplete="off" aria-label="People, row {{ loop.index }}"></td>
+        <td class="num" data-label="Cost">{% if r["items"] %}<span class="itemcost" data-cost="{{ r.cost }}">{{ (r.cost or 0) | float | dollar }} <a href="{{ r.href }}" data-opens-panel aria-label="{{ r["items"] }} make up the cost of {{ r.title }}. Open them">{{ r["items"] }}</a></span>{% else %}<input class="control num" name="cost-{{ n }}" value="{{ r.cost }}" inputmode="decimal" autocomplete="off" aria-label="Cost, row {{ loop.index }}">{% endif %}</td>
+        <td data-label="Note"><input class="control" name="note-{{ n }}" value="{{ r.note }}" maxlength="{{ t.most_note }}" autocomplete="off" aria-label="Note, row {{ loop.index }}"></td>
+        {% if scope.can_edit %}<td class="act" data-label="Remove"><label class="tick"><input type="checkbox" name="remove-{{ n }}" value="1" {% if r.remove %}checked{% endif %} aria-label="Remove row {{ loop.index }}"></label></td>{% endif %}
+      </tr>
+      {% else %}<tr><td colspan="5" class="sheetnone">Nothing planned for {{ semester }} yet.</td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr><th scope="row">Total</th><td></td><td></td><td class="num" data-label="Cost" data-total>{{ t.total }}</td><td></td>{% if scope.can_edit %}<td></td>{% endif %}</tr></tfoot>
+  </table></div>
+  {% if scope.can_edit %}<p class="formend"><button class="btn primary">Save plan</button> <button class="btn" type="button" data-add-row hidden><span class="icon" aria-hidden="true">add</span>Add a row</button></p>{% endif %}
+  </fieldset>
 </form>
 {% endmacro %}
 
@@ -77,6 +108,7 @@
   <p class="plansay">{{ top.empty }}</p>
   {% endif %}
   {% if top.notes %}<p class="plannote"><span class="pc-dot" aria-hidden="true"></span>{{ top.notes }}</p>{% endif %}
+  {% if top.waiting %}<p class="plannote">{{ top.waiting }}</p>{% endif %}
   <details class="planset" id="budget"{% if top.settings_open %} open{% endif %}>
     <summary>Budget settings</summary>
     {% if top.budget_set %}<p class="caption small">{{ top.budget_set }}</p>
@@ -86,6 +118,7 @@
       {% if asked.committee is not none %}<input type="hidden" name="committee" value="{{ asked.committee }}">{% endif %}
       {% if asked.month %}<input type="hidden" name="month" value="{{ asked.month[0] }}-{{ '%02d' % asked.month[1] }}">{% endif %}
       {% if asked.suggest %}<input type="hidden" name="suggest" value="1">{% endif %}
+      {% if asked.sheet %}<input type="hidden" name="as" value="sheet">{% endif %}
       <label class="field"><span>Budget to plan against (not saved)</span>
         <input class="control" type="number" name="budget" min="0" max="1000000" step="0.01" inputmode="decimal" value="{{ top.assumed }}" title="Just for planning here. It isn't saved as a budget."></label>
       <button class="btn small" type="submit">Use this figure</button>
@@ -204,13 +237,17 @@
     {% endif %}
     {% endif %}
   </details>
-  <div class="legend planlegend">
-    <span><i class="l-planned"></i>Planned</span>{% if cal.suggest.on %}<span><i class="l-suggested"></i>Suggested, not planned yet</span><span><i class="l-over"></i>Over budget</span>{% endif %}<span><i class="l-club"></i>Club calendar</span><span><i class="l-dot"></i>No cost yet</span>
-    {{ tip("the calendar", "Blue is your plan and grey is already on the club calendar." ~ (" Dashed is a suggestion, not planned yet." if cal.suggest.on else "") ~ (" Drag an event to move it, press it to edit, or press a day's number to add one. Alt with an arrow key moves it from the keyboard. Open a club event to give it a cost." if scope.can_edit else " Only the committee's VP and the treasurer edit the plan.")) }}
+  <div class="viewbar" id="view">
+    <nav class="segs viewswitch" aria-label="See the plan as">
+      {% for w in v.views %}<a href="{{ w.href }}#view"{% if w.current %} aria-current="page"{% endif %}><span class="icon" aria-hidden="true">{{ w.icon }}</span>{{ w.label }}</a>{% endfor %}
+    </nav>
+    {% if not sheet %}
+    <nav class="segs planspan" aria-label="How much of the semester the calendar shows">
+      {% for s in cal.spans %}<a href="{{ s.href }}"{% if s.current %} aria-current="page"{% endif %}>{{ s.label }}</a>{% endfor %}
+    </nav>
+    {% endif %}
   </div>
-  <nav class="segs planspan" aria-label="How much of the semester the calendar shows">
-    {% for s in cal.spans %}<a href="{{ s.href }}"{% if s.current %} aria-current="page"{% endif %}>{{ s.label }}</a>{% endfor %}
-  </nav>
+  {% if not sheet %}
   <div class="monthnav{% if cal.span == 'semester' %} whole{% endif %}">
     {% if cal.span != "semester" %}
     {% if cal.earlier %}<a class="btn step" href="{{ cal.earlier }}" title="Previous {{ cal.step }}" aria-label="Previous {{ cal.step }}"><span class="icon" aria-hidden="true">chevron_left</span></a>
@@ -245,15 +282,21 @@
       {% endfor %}
     </div>
   </div>
+  <div class="legend planlegend">
+    <span><i class="l-planned cc c{{ v.committee }}"></i>Planned</span>{% if cal.suggest.on %}<span><i class="l-suggested"></i>Suggested, not planned yet</span><span><i class="l-over"></i>Over budget</span>{% endif %}<span><i class="l-club"></i>Club calendar</span><span><i class="l-dot"></i>No cost yet</span>
+    {{ tip("the calendar", "Blue is your plan and grey is already on the club calendar." ~ (" Dashed is a suggestion, not planned yet." if cal.suggest.on else "") ~ (" Drag an event to move it, press it to edit, or press a day's number to add one. Alt with an arrow key moves it from the keyboard. Open a club event to give it a cost." if scope.can_edit else " Only the committee's VP and the treasurer edit the plan.")) }}
+  </div>
+  {% endif %}
 
   <section class="yourplan" id="yourplan">
     <header>
-      <div class="tiphead flush"><h2 class="sectionhead small">Your plan · {{ mine.count }}, {{ mine.total }}</h2>{{ tip("your plan", mine.shared) }}</div>
+      <div class="tiphead flush"><h2 class="sectionhead small">Your plan · {{ mine.count }}, {{ mine.total }}</h2>{{ tip("your plan", mine.shared ~ (" Type in the cells or paste them from a spreadsheet, then press Save plan. Enter goes down a row. A cost made of items opens from its number of items." if sheet and scope.can_edit else "")) }}</div>
       <span class="actrow"><a class="btn small" href="/events/schedule.xlsx?semester={{ semester | urlencode }}" download title="The club calendar and {{ 'your plan' if scope.scoped else 'every plan' }} as a spreadsheet, to keep in the Drive."><span class="icon" aria-hidden="true">download</span>Download</a></span>
     </header>
     {% if mine.changed %}<p class="caption small planshared">{{ mine.changed }}</p>{% endif %}
     {% if mine.missing %}<p class="plannote"><span class="pc-dot" aria-hidden="true"></span>{{ mine.missing }}</p>{% endif %}
-    {% if not mine.rows %}<p class="caption">Nothing planned for {{ semester }} yet. {% if scope.can_edit %}Press Add event, or pick one from Suggestions.{% endif %}</p>
+    {% if sheet %}{{ sheetform(sheet) }}
+    {% elif not mine.rows %}<p class="caption">Nothing planned for {{ semester }} yet. {% if scope.can_edit %}Press Add event, or pick one from Suggestions.{% endif %}</p>
     {% else %}
     <div class="grid plain plantable">
       <table>
@@ -274,6 +317,30 @@
     </div>
     {% endif %}
   </section>
+
+  {% if charts %}
+  <div class="pair uneven plancharts">
+    <section class="card" aria-labelledby="bars-title">
+      <div class="cardhead plain"><h2 id="bars-title">{{ charts.bars_title }}</h2>{{ tip("this chart", "Planned is the cost on each event, in the month it is on. Spent is what the bank has reported for " ~ plan_title ~ " that month, events or not.") }}</div>
+      {{ chart(charts.bars, "For each month of " ~ semester ~ ", what the planned events cost and what was spent.") }}
+    </section>
+    <section class="card" aria-labelledby="donut-title">
+      <div class="cardhead plain"><h2 id="donut-title">Where the plan goes</h2>{{ tip("where the plan goes", "The cost of the planned events, added up by kind of event.") }}</div>
+      {% if charts.donut %}{{ chart(charts.donut, "Each kind of event's share of what the planned events cost.") }}
+      {% else %}<div class="empty"><p><b>No costs yet</b></p><p>Put a cost on an event and it shows here.</p></div>{% endif %}
+    </section>
+  </div>
+  {% endif %}
+  {% if past %}
+  <details class="payfold after-cards" id="past">
+    <summary>What past {{ past.season }} terms cost</summary>
+    <p class="caption">{{ past.says }}</p>
+    <div class="grid plain"><table>
+      <thead><tr><th scope="col">Term</th><th scope="col" class="num">Budget</th><th scope="col" class="num">Spent</th></tr></thead>
+      <tbody>{% for r in past.rows %}<tr><td data-label="Term">{{ r.term }}</td><td class="num" data-label="Budget">{{ r.budget | dollar }}</td><td class="num" data-label="Spent">{{ r.spent | dollar }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </details>
+  {% endif %}
 </div>
 </div>
 
@@ -384,6 +451,11 @@
 
 {% block after %}
 {% if state == "plan" %}
+{% if charts %}
+<script src="{{ plotly_src }}" crossorigin="anonymous"></script>
+<script src="{{ static('charts.js') }}"></script>
+{% endif %}
 <script src="{{ static('eventplan.js') }}"></script>
+{% if sheet %}<script src="{{ static('plansheet.js') }}"></script>{% endif %}
 {% endif %}
 {% endblock %}

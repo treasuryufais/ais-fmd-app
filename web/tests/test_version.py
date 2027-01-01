@@ -9,7 +9,7 @@ import pytest
 import version
 
 
-@pytest.mark.parametrize(("person", "address"), [("vp", "/committee"), ("vp", "/committee/plan"), ("treasurer", "/"), ("member", "/dues")])
+@pytest.mark.parametrize(("person", "address"), [("vp", "/committee"), ("vp", "/events/plan?as=sheet"), ("treasurer", "/"), ("member", "/dues")])
 def test_every_page_says_which_update_is_running(visit, person, address):
     latest = version.UPDATES[0]
     page = html.unescape(visit(person).get(address).text)

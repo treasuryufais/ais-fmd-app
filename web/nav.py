@@ -113,9 +113,8 @@ VP_ONLY: tuple[Page, ...] = (
     _page("my-transactions", "My Transactions", "table_rows", Role.OFFICER, "MyTransactions.py",
           Tab("My Transactions", "/committee/transactions", "MyTransactions.py", Role.OFFICER, built=True)),
     _page("my-plan", "My Plan", "event_note", Role.OFFICER, "MyPlan.py",
-          # One plan, two ways to work on it: the planner's calendar, and the same events as a spreadsheet.
-          Tab("Planner", "/events/plan", "EventPlan.py", Role.OFFICER, built=True),
-          Tab("Spreadsheet", "/committee/plan", "MyPlan.py", Role.OFFICER, built=True)),
+          # One page: the calendar and the spreadsheet are switched between on it, right above the events.
+          Tab("My Plan", "/events/plan", "EventPlan.py", Role.OFFICER, built=True)),
 )
 
 BY_KEY: dict[str, Page] = {page.key: page for page in PAGES + VP_ONLY}

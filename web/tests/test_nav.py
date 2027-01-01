@@ -63,8 +63,7 @@ def test_a_vp_plans_in_one_place_and_matches_no_charges():
     """Mason, 2026-12-26: a VP plans events and stays under budget; matching charges to events is the treasurer's."""
     vp = PEOPLE["vp"]
     assert [t.label for t in nav.tabs_for(vp, nav.BY_KEY["events"])] == ["Calendar", "Attendance"]
-    assert [(t.label, t.route) for t in nav.tabs_for(vp, nav.BY_KEY["my-plan"])] == [
-        ("Planner", "/events/plan"), ("Spreadsheet", "/committee/plan")]
+    assert [(t.label, t.route) for t in nav.tabs_for(vp, nav.BY_KEY["my-plan"])] == [("My Plan", "/events/plan")]
     for person in ("treasurer", "president"):
         assert [t.label for t in nav.tabs_for(PEOPLE[person], nav.BY_KEY["events"])] == ["Calendar", "Attendance", "Plan", "Charges"]
     assert [t.label for t in nav.tabs_for(PEOPLE["member"], nav.BY_KEY["events"])] == ["Calendar"]

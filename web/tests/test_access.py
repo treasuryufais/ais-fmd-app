@@ -15,12 +15,12 @@ TREASURER_UP = [
     "/dues/roster", "/transactions/import", "/transactions/review", "/planner", "/treasury",
     "/alerts/data-quality", "/settings", "/settings/audit",
 ]
-VP_OWN = ["/committee/transactions", "/committee/plan"]
+VP_OWN = ["/committee/transactions"]
 EVERY_ROUTE = OPEN + OFFICER_UP + TREASURER_UP + VP_OWN
 
 ALLOWED = {
     "member": set(OPEN),
-    # A VP: their own three pages (the planner is half of My Plan), the club calendar, and the Assistant without Help.
+    # A VP: their own three pages (My Plan is the planner), the club calendar, and the Assistant without Help.
     "vp": {"/committee", *VP_OWN, "/events", "/events/plan", "/assistant"},
     # Officer Access only changes things, so the read-only President has nothing to open there.
     "president": set(OPEN + OFFICER_UP + TREASURER_UP) - {"/settings"},
@@ -42,7 +42,7 @@ def test_each_role_reaches_exactly_its_pages(visit, person, route):
         assert response.status_code == 403, f"{person} should be refused {route}"
 
 
-@pytest.mark.parametrize("route", ["/committee", "/committee/transactions", "/committee/plan"])
+@pytest.mark.parametrize("route", ["/committee", "/committee/transactions", "/events/plan"])
 def test_a_vp_asking_for_another_committee_is_refused(visit, route):
     browser = visit("vp")
     assert browser.get(route, params={"committee": OWN_COMMITTEE}).status_code == 200

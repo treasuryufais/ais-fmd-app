@@ -32,6 +32,11 @@ class Update:
 
 
 UPDATES = (
+    Update(113, date(2027, 1, 1), "One plan page, as a calendar or a spreadsheet", (
+        "My Plan is one page now. The switch right above the events shows them as a calendar or a spreadsheet, and nothing else on the page changes.",
+        "The budget, the buttons and the charts are the same in both, and the semester you picked stays picked.",
+        "The treasurer can type in the spreadsheet too, for any committee.",
+    )),
     Update(111, date(2026, 12, 31), "Suggestions in one list", (
         "On the plan, press Suggestions to search past events by name, with when each was last held and what it cost.",
         "Pick one and it opens filled in. Change what you like, then add it.",

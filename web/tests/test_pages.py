@@ -315,34 +315,30 @@ def test_dues_the_planner_and_transactions_keep_what_they_worked_out_until_the_d
     assert len(compared) == 3 and len(built) > after_one and len(scored) == 3
 
 
-def test_my_plan_keeps_what_it_worked_out_but_never_a_refused_save(visit, monkeypatch):
+def test_the_plans_charts_are_kept_across_its_views_until_the_plan_changes(visit, monkeypatch, in_december):
     import data
     import memo
-    from routes import my_plan
-
-    from .conftest import OWN_COMMITTEE
+    import plancharts
 
     monkeypatch.setattr(memo, "KEEP_SECONDS", 120.0)
     built = []
-    real = my_plan._body
-    monkeypatch.setattr(my_plan, "_body", lambda who_, s, view, typed:
-                        built.append((s.committee_id, view)) or real(who_, s, view, typed))
-    vp = visit("vp")
-    first = vp.get("/committee/plan?view=this").text
-    assert vp.get("/committee/plan?view=this").text == first and built == [(OWN_COMMITTEE, "this")]
-    # The other semester is another page.
-    for address in ("view=next", "view=next"):
-        vp.get(f"/committee/plan?{address}")
-    assert built[1:] == [(OWN_COMMITTEE, "next")]
-    # A save that is refused comes back with what was typed. That is worked out for that answer alone,
-    # and the next plain visit is given the kept page, not the refused one.
-    refused = vp.post("/committee/plan/sheet", data={"view": "this", "title-0": "Bowling", "cost-0": "a lot"})
-    assert refused.status_code == 422 and len(built) == 3 and "Not saved" in refused.text and 'value="Bowling"' in refused.text
-    after = vp.get("/committee/plan?view=this").text
-    assert after == first and "Not saved" not in after and len(built) == 3
+    real = plancharts.charts
+    monkeypatch.setattr(plancharts, "charts", lambda charges, rows, window, semester: built.append(semester) or real(charges, rows, window, semester))
+    vp, fall, spring = visit("vp"), "/events/plan?semester=Fall+2026", "/events/plan?semester=Spring+2027"
+    for address in (fall, fall + "&as=sheet", fall):
+        assert "plancharts" in vp.get(address).text
+    assert built == ["Fall 2026"]
+    vp.get(spring + "&as=sheet")
+    assert built == ["Fall 2026", "Spring 2027"]
+    # A save that is refused comes back with what was typed, for that answer alone.
+    refused = vp.post("/events/plan/sheet", data={"back": fall + "&as=sheet", "title-0": "Bowling", "cost-0": "a lot"})
+    assert refused.status_code == 422 and "Not saved" in refused.text and 'value="Bowling"' in refused.text
+    after = vp.get(fall + "&as=sheet").text
+    assert "Not saved" not in after and 'value="Bowling"' not in after and len(built) == 2
     data.forget()                                             # a save
-    vp.get("/committee/plan?view=this")
-    assert len(built) == 4
+    vp.get(fall)
+    assert len(built) == 3
+
 
 def test_a_table_this_database_lacks_is_asked_for_once_not_on_every_visit(visit, monkeypatch):
     """FMD Staging had no buffer table: every visit to Treasury asked for it twice and was refused twice."""
