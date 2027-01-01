@@ -47,7 +47,6 @@
 <form method="post" action="/events/plan/sheet" class="planform" id="sheet">
   <input type="hidden" name="back" value="{{ closed }}">
   {% if t.problems %}<div class="notice error" role="alert"><p><b>Not saved</b></p>{% for problem in t.problems %}<p>{{ problem }}</p>{% endfor %}</div>{% endif %}
-  {% if flash and not t.problems %}<p class="notice {{ flash.kind }}">{{ flash.text }}</p>{% endif %}
   <fieldset class="editfields"{% if not scope.can_edit %} disabled{% endif %}><legend class="sr">The plan for {{ semester }}</legend>
   <div class="grid plain"><table class="plansheet" data-most="{{ t.most_rows }}">
     <thead><tr><th scope="col">Event</th><th scope="col">Date</th><th scope="col" class="num">People</th><th scope="col" class="num">Cost</th><th scope="col">Note</th>{% if scope.can_edit %}<th scope="col">Remove</th>{% endif %}</tr></thead>
@@ -247,6 +246,7 @@
     </nav>
     {% endif %}
   </div>
+  {% if flash %}<p class="notice {{ flash.kind }}">{{ flash.text }}</p>{% endif %}
   {% if not sheet %}
   <div class="monthnav{% if cal.span == 'semester' %} whole{% endif %}">
     {% if cal.span != "semester" %}
@@ -284,7 +284,7 @@
   </div>
   <div class="legend planlegend">
     <span><i class="l-planned cc c{{ v.committee }}"></i>Planned</span>{% if cal.suggest.on %}<span><i class="l-suggested"></i>Suggested, not planned yet</span><span><i class="l-over"></i>Over budget</span>{% endif %}<span><i class="l-club"></i>Club calendar</span><span><i class="l-dot"></i>No cost yet</span>
-    {{ tip("the calendar", "Blue is your plan and grey is already on the club calendar." ~ (" Dashed is a suggestion, not planned yet." if cal.suggest.on else "") ~ (" Drag an event to move it, press it to edit, or press a day's number to add one. Alt with an arrow key moves it from the keyboard. Open a club event to give it a cost." if scope.can_edit else " Only the committee's VP and the treasurer edit the plan.")) }}
+    {{ tip("the calendar", "Your committee's colour is your plan and grey is already on the club calendar." ~ (" Dashed is a suggestion, not planned yet." if cal.suggest.on else "") ~ (" Drag an event to move it, press it to edit, or press a day's number to add one. Alt with an arrow key moves it from the keyboard. Open a club event to give it a cost." if scope.can_edit else " Only the committee's VP and the treasurer edit the plan.")) }}
   </div>
   {% endif %}
 
