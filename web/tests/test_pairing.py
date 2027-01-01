@@ -11,6 +11,7 @@ from datetime import date
 
 import pytest
 
+import data
 import pairing
 import timing
 from ais_fmd.data import repositories as repo
@@ -193,6 +194,35 @@ def test_only_an_event_the_page_offered_is_taken(visit, club):
     _refused(_answer(browser, charge, event=999_999), 409, "The page has changed since you opened it.")
     _refused(browser.post(PAGE + "/answer", data={"charge": 999_999, "was": "", "event": club[PIZZA_NIGHT]}), 409, "The page has changed")
     assert _links() == before
+
+
+def _posted_as(charge: int, details: str, day: str) -> None:
+    with data.backend()._connect() as connection:  # noqa: SLF001 - the bank's own text and day have no call that changes them
+        changed = connection.execute("UPDATE transactions SET details = ?, transaction_date = ? WHERE transactionid = ?", (details, day, charge))
+        assert changed.rowcount == 1
+        connection.commit()
+    data.forget()
+
+
+@pytest.mark.parametrize("details, day, taken", [
+    ("ZELLE TO SOMEBODY ON 11/17 CLIENT TRIP", "2026-11-17", True),         # 49 days after: someone filed the form late
+    ("ZELLE TO SOMEBODY ON 12/29 CLIENT TRIP", "2026-12-29", False),        # 91 days: too long ago
+    ("PURCHASE AUTHORIZED ON 11/17 LITTLE CAESARS PIZZA", "2026-11-17", False),     # a shop is paid on the day
+])
+def test_a_person_can_be_paid_back_up_to_three_months_later(visit, club, details, day, taken):
+    browser, charge = visit("treasurer"), _charge(GROVE)
+    _posted_as(charge, details, day)
+    before, text = _links(), _shown(browser, charge)
+    late = text.partition('<optgroup label="More than a month before">')[2].partition("</optgroup>")[0]
+    assert (f'value="{club[CASE_NIGHT]}"' in late) is taken
+    assert club[CASE_NIGHT] not in _picks(text)          # there to be picked, never the site's own guess
+    answer = _answer(browser, charge, event=club[CASE_NIGHT])
+    if taken:
+        assert answer.status_code == 303 and _links()[charge] == (club[CASE_NIGHT], "confirmed")
+        assert f"Matched to {CASE_NIGHT}" in _shown(browser, charge)
+    else:
+        _refused(answer, 409, "The page has changed")
+        assert _links() == before
 
 
 def test_a_semester_narrows_the_pile(visit, club):
