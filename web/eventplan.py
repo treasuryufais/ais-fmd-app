@@ -910,16 +910,22 @@ def _past(rec) -> list[tuple[date, float]]:
     return sorted(out, key=lambda row: row[0], reverse=True)
 
 
+def _average(rec) -> float:
+    """What this kind cost on average, over the past events with a charge linked. 0 when none has one."""
+    costs = [cost for _, cost in _past(rec) if cost > 0]
+    return round(sum(costs) / len(costs), 2) if costs else 0.0
+
+
 def _row(kind: str, group: list, asked: Asked) -> dict:
     """One line of the suggestions list: what it is, when it was last held and what it cost. It opens the next date, filled in."""
     lead = min(group, key=lambda r: (bool(getattr(r, "date_tba", False)), r.event_date))
     past = _past(lead)
-    costs = [cost for _, cost in past if cost > 0]
+    average = _average(lead)
     held = _prof(lead, "last_held") or (past[0][0] if past else None)
     last = past[0][1] if past else 0.0
     # No charge linked is not the same as free: nobody may have matched it yet.
-    if costs:
-        cost = f"Average {whole(sum(costs) / len(costs))}"
+    if average:
+        cost = f"Average {whole(average)}"
         also = f"Last {whole(last)}" if last > 0 else "Last: none linked"
     else:
         cost, also = "No charges linked", "" if no_cost(lead) else f"Usually about {whole(lead.estimated_cost)}"
@@ -1120,7 +1126,8 @@ def editor(book: Book, asked: Asked, typed: dict | None = None) -> dict | None:
             out["club"] = "Already on the club calendar. What you save here stays in your plan; the club calendar isn't changed."
     elif rec is not None:
         base = {"title": rec.title, "day": rec.event_date, "start": _hhmm(rec.start_time), "end": "", "place": rec.location or "",
-                "people": int(rec.expected_attendance or 0), "cost": 0.0 if no_cost(rec) else round(float(rec.estimated_cost), 2),
+                "people": int(rec.expected_attendance or 0), # An estimate the page doubts is left out of the totals, but the form still starts from the average the list showed.
+                "cost": _average(rec) if no_cost(rec) else round(float(rec.estimated_cost), 2),
                 "items": [], "note": ""}
         out["suggestion"] = "A suggestion: it isn't in your plan until you add it. " + rec.reason
         # Every date this kind is suggested on, so a monthly meeting can be added, or dropped, in one go.

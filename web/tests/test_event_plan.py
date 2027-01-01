@@ -349,6 +349,20 @@ def test_a_rows_costs_are_the_charges_linked_to_its_past_events(history):
             assert row["cost"] == "No charges linked"
 
 
+def test_a_doubted_estimate_still_opens_on_the_average_the_list_shows(history):
+    book = _book()
+    rec = book.by_wk[MIXER]
+    average = eventplan._average(rec)  # noqa: SLF001
+    assert average > 0
+    book.by_wk[MIXER] = dataclasses.replace(rec, excluded_from_total=True)
+    form = eventplan.editor(book, dataclasses.replace(book.asked, open=f"s:{MIXER}"))
+    assert form["v"]["rough"] == f"{average:.2f}"
+    # With no charge linked to any past one there is no average to start from.
+    bare = dataclasses.replace(rec, excluded_from_total=True, profile=dataclasses.replace(rec.profile, evidence_rows=()))
+    book.by_wk[MIXER] = bare
+    assert eventplan.editor(book, dataclasses.replace(book.asked, open=f"s:{MIXER}"))["v"]["rough"] == "0.00"
+
+
 def test_an_old_address_with_the_groups_and_switches_still_opens(visit, history):
     answer = visit("treasurer").get(PAGE, params={"semester": FALL, "tier": "rare", "view": "suggestions", "one_offs": "1", "free": "1"})
     assert answer.status_code == 200 and "tier=" not in answer.text and "one_offs" not in answer.text
