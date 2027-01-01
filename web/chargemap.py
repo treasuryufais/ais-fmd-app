@@ -18,7 +18,7 @@ changes nothing.
 from __future__ import annotations
 
 import calendar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from urllib.parse import urlencode
 
@@ -147,6 +147,30 @@ def open_book(identity: Identity, today: date | None = None) -> Book:
                 committees=repo.load_committees(), rejections=rejections, semesters=semesters, today=today or date.today())
 
 
+def turned_down(book: Book) -> pd.DataFrame:
+    """The pairs somebody turned down, plus those the days or the hour rule out (timing.py), as the shared code reads them."""
+    def make() -> pd.DataFrame:
+        out = pd.DataFrame(sorted(timing.misfits(book.money, book.events)), columns=["transaction_id", "event_id"]).assign(reason=None)
+        real = book.rejections
+        return out if real is None or real.empty else pd.concat([real, out], ignore_index=True)
+
+    return memo.kept(("charges.turned-down", book.scope.scoped, tuple(sorted(book.scope.lines))), make)
+
+
+def built(book: Book, start: date, end: date, **more) -> cl.ViewModel:
+    """
+    `charge_links.build` with the days and hours respected: a guess that can't be right is not made, and one stored
+    before this rule is a weak guess that says why, so no "confirm all" can take it.
+    """
+    full = cl.build(book.money, book.events, book.links, start, end, committees=book.committees, rejections=turned_down(book), **more)
+    for charge in list(full.charges.values()):
+        event = book.event(charge.event_id) if charge.state == cl.INFERRED else None
+        if event is not None and not (fits := timing.fit_event(charge.details, charge.day, event)).ok:
+            full.charges[charge.id] = replace(charge, confidence=min(charge.confidence or 0.3, 0.3), confidence_label=events_domain.LOW,
+                                              reason=fits.says)
+    return full
+
+
 # --- What the address asks for -------------------------------------------------------------
 
 
@@ -262,7 +286,7 @@ def link_choices(book: Book, charge: cl.ChargeItem) -> list[int]:
     days = pd.to_datetime(book.events["event_date"], errors="coerce").dt.date
     near = book.events[(days >= charge.day - timedelta(days=30)) & (days <= charge.day + timedelta(days=30))]
     found = [int(e) for e in near["event_id"] if book.money_ok(int(e)) and int(e) != charge.event_id]
-    over = {e: book.event_day(e) < charge.day and not timing.fit(charge.details, charge.day, book.event_day(e)).ok for e in found}
+    over = {e: book.event_day(e) < charge.day and not timing.fit_event(charge.details, charge.day, book.event(e)).ok for e in found}
     return sorted(found, key=lambda e: (over[e], abs((book.event_day(e) - charge.day).days), e))
 
 
@@ -272,7 +296,7 @@ def alternatives(book: Book, charge: cl.ChargeItem, limit: int = 3) -> list[tupl
         return []
     allowed = {int(e) for e in book.events["event_id"] if book.money_ok(int(e))}
     return cl.runner_ups(book.money, charge.id, book.events, book.committees, exclude_event=charge.event_id,
-                         rejected=book.rejections, allowed_event_ids=allowed, limit=limit)
+                         rejected=turned_down(book), allowed_event_ids=allowed, limit=limit)
 
 
 def targets(book: Book, full: cl.ViewModel, charge: cl.ChargeItem) -> set[int]:
@@ -406,8 +430,7 @@ def view(book: Book, asked: Asked) -> dict:
     # kept (memo.py): per month, per committee shown, and per scope, so a VP's picture is never anyone else's.
     full = memo.kept(
         ("charges.month", scope.scoped, tuple(sorted(scope.lines)), None if scope_ids is None else tuple(sorted(scope_ids)), month),
-        lambda: cl.build(book.money, book.events, book.links, start, end, committees=book.committees, scope_ids=scope_ids,
-                         money_ids=scope.my_ids, rejections=book.rejections))
+        lambda: built(book, start, end, scope_ids=scope_ids, money_ids=scope.my_ids))
     model = cl.filtered(full, SHOWS[asked.show][1])
     month_word = calendar.month_name[month[1]]
 
@@ -638,10 +661,10 @@ def event_offer(book: Book, event_id: int) -> tuple[cl.ViewModel, list[cl.Charge
     explain, best first. The route that saves the ticks checks them against this.
     """
     day = book.event_day(event_id)
-    near = cl.build(book.money, book.events, book.links, day - timedelta(days=EVENT_REACH), day + timedelta(days=EVENT_REACH),
-                    committees=book.committees, money_ids=book.scope.my_ids, rejections=book.rejections)
+    near = built(book, day - timedelta(days=EVENT_REACH), day + timedelta(days=EVENT_REACH), money_ids=book.scope.my_ids)
     guessed = sorted((c for c in near.charges.values() if c.event_id == event_id and c.state == cl.INFERRED), key=lambda c: (c.day, c.id))
-    possible = cl.possible_charges(book.money, event_id, book.events, near, book.committees, rejected=book.rejections)
+    refused = turned_down(book)
+    possible = cl.possible_charges(book.money, event_id, book.events, near, book.committees, rejected=refused[refused["event_id"] == event_id])
     taken = {c.id for c in guessed}
     return near, guessed + [near.charges[charge_id] for charge_id, _ in possible if charge_id not in taken]
 

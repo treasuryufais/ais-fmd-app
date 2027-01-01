@@ -53,6 +53,24 @@ def test_the_nearer_day_counts_for_more_and_the_words_say_which_day_it_was():
     assert _on("LITTLE CAESARS PIZZA", 15).says == "Bought the same day"
 
 
+@pytest.mark.parametrize("start, end, over", [
+    ("09:00", "11:30", "11:30"), ("09:00", None, "09:00"), ("13:00", "16:30", "16:30"),
+    ("15:00", "22:00", None), ("19:00", None, None), ("16:00", None, None), ("21:00", "02:00", None),
+    ("7:00", "9:00", None), (None, None, None), ("TBD", "Never", None), ("21:00", "Never", None),          # a bare hour could be either half
+])
+def test_when_a_daytime_event_was_over(start, end, over):
+    found = timing.over_by(start, end)
+    assert (f"{found:%H:%M}" if found else None) == over
+
+
+def test_a_bar_tab_is_not_for_a_morning_event_unless_it_was_held_there():
+    morning = {"event_date": "2026-10-15", "title": "Morning Tailgate", "location": "The lawn", "start_time": "09:00", "end_time": "11:30"}
+    tab, food = "PURCHASE AUTHORIZED ON 10/15 SALTY DOG SALOON", "PURCHASE AUTHORIZED ON 10/15 LITTLE CAESARS PIZZA"
+    assert not timing.fit_event(tab, EVENT, morning).ok and timing.fit_event(food, EVENT, morning).ok
+    assert timing.fit_event(tab, EVENT, morning | {"location": "Salty Dog Saloon"}).ok
+    assert timing.fit_event(tab, EVENT, morning | {"start_time": "19:00", "end_time": None}).ok
+
+
 # --- The page ------------------------------------------------------------------------------
 
 

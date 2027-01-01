@@ -22,7 +22,7 @@ import chargemap
 import memo
 from ais_fmd.config import categories
 from ais_fmd.domain import charge_links as cl
-from timing import fit, has_purchase_day, kind_of
+from timing import fit_event, has_purchase_day, kind_of
 
 ROUTE = chargemap.ROUTE + "/pair"
 MOST = 3                  # events offered with a number key
@@ -85,12 +85,11 @@ def open_pile(book: chargemap.Book, terms: pd.DataFrame, asked: Asked) -> Pile |
     if asked.semester not in names:
         asked = Asked(**{**asked.__dict__, "semester": ""})
     start, end = next(((s, e) for name, s, e in spans if name == asked.semester), (spans[0][1], book.today))
-    full = memo.kept(("charges.pair", start, end), lambda: cl.build(
-        book.money, book.events, book.links, start, end, committees=book.committees, rejections=book.rejections))
+    full = memo.kept(("charges.pair", start, end), lambda: chargemap.built(book, start, end))
     queue = cl.review_queue(full)
     # A guess whose days don't agree is no head start: those wait with the charges that have none.
     off = {i for i in queue if (c := full.charges[i]).event_id is not None
-           and (book.event(c.event_id) is None or not fit(c.details, c.day, book.event_day(c.event_id)).ok)}
+           and (book.event(c.event_id) is None or not fit_event(c.details, c.day, book.event(c.event_id)).ok)}
     return Pile(asked=asked, full=full, queue=[i for i in queue if i not in off and full.charges[i].event_id is not None]
                 + [i for i in queue if i in off or full.charges[i].event_id is None], semesters=names, since=names[0], off=off)
 
@@ -119,7 +118,7 @@ def candidates(book: chargemap.Book, charge: cl.ChargeItem) -> list[dict]:
     for event_id in {*chargemap.link_choices(book, charge), *scores, *([guess] if guess is not None else [])}:
         if event_id in refused or book.event(event_id) is None or not (event_id == guess or _real(book, event_id)):
             continue
-        fits = fit(charge.details, charge.day, book.event_day(event_id))
+        fits = fit_event(charge.details, charge.day, book.event(event_id))
         if not fits.ok:
             continue
         score = scores.get(event_id, 0.0)
@@ -143,7 +142,7 @@ def others(book: chargemap.Book, charge: cl.ChargeItem, shown: set[int]) -> list
         if event_id in shown or book.event(event_id) is None:
             continue
         day = book.event_day(event_id)
-        ahead = day >= charge.day or fit(charge.details, charge.day, day).ok
+        ahead = day >= charge.day or fit_event(charge.details, charge.day, book.event(event_id)).ok
         groups[ahead].append((abs((day - charge.day).days), event_id))
     person = kind_of(charge.details) == "person"
     named = {True: "Around this payment" if person else "On or after this purchase", False: "Already over by then"}
@@ -163,7 +162,7 @@ def strong(book: chargemap.Book, pile: Pile) -> list[int]:
     for charge_id in pile.queue:
         charge = pile.full.charges[charge_id]
         if charge.tier == cl.T_STRONG and book.event(charge.event_id) is not None:
-            fits = fit(charge.details, charge.day, book.event_day(charge.event_id))
+            fits = fit_event(charge.details, charge.day, book.event(charge.event_id))
             if fits.ok and fits.weight >= 0.45:
                 ids.append(charge_id)
     return ids
@@ -237,5 +236,5 @@ def bulk_rows(book: chargemap.Book, pile: Pile, ids: list[int]) -> list[dict]:
         charge = pile.full.charges[charge_id]
         rows.append({"id": charge.id, "label": charge.label, "amount": f"${charge.amount:,.2f}", "day": _day(charge.day),
                      "event_id": charge.event_id, "event": book.event_title(charge.event_id), "event_day": _day(book.event_day(charge.event_id)),
-                     "says": fit(charge.details, charge.day, book.event_day(charge.event_id)).says})
+                     "says": fit_event(charge.details, charge.day, book.event(charge.event_id)).says})
     return rows

@@ -405,10 +405,11 @@ def _suggested(frame: pd.DataFrame, snap: Snapshot) -> list:
     kept by which charges were asked about (`memo`). Not to be changed by whoever asks.
     """
     import memo
+    import timing
 
     asked = tuple(frame["transactionid"].astype(int))
     return memo.kept(("transactions.suggestions", hash(asked), len(asked)),
-                     lambda: events_domain.suggest_links(frame, snap.events, snap.links, snap.committees))
+                     lambda: timing.sensible(events_domain.suggest_links(frame, snap.events, snap.links, snap.committees), frame, snap.events))
 
 
 def _rows(frame: pd.DataFrame, snap: Snapshot) -> list[dict]:

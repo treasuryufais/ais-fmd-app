@@ -1311,13 +1311,34 @@ dialog.eventpanel:not(:modal) { position: static; margin: 20px 0; width: auto; m
 .eventpanel h3 { margin: 0; font-size: 16px; }
 .eventpanel > h3, .eventpanel .cardhead { margin-top: 18px; }
 .eventpanel .cardhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.eventfacts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 6px; font-size: 14.5px; }
-.paneltable td.acts { white-space: normal; }
-.paneltable .actrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.paneltable .acts form.inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
-.paneltable .caption.small { display: block; }
-.paneltable .acts select.control { height: 34px; max-width: 230px; }
-.paneltable .caption.small { margin-top: 2px; }
+.eventowner { margin: 0 0 12px; }
+.eventfacts { display: grid; gap: 8px; margin: 0 0 16px; }
+.eventfacts div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px; }
+.eventfacts dt { color: var(--ink-soft); }
+.eventfacts dd { margin: 0; overflow-wrap: anywhere; }
+.evgroup { margin-top: 32px; }
+.eventpanel .btn { min-height: 44px; }
+.pairways { margin: 0 0 16px; }
+.pairways a { min-height: 44px; display: inline-flex; align-items: center; }
+.evgroup h3, .eventpanel > h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 18px; }
+.evlist { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.evlist li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 16px; border-radius: 16px; background: var(--fill); }
+.evcharge { display: grid; grid-template-columns: minmax(0, 1fr) auto; flex: 1 1 320px; gap: 4px 16px; line-height: 1.45; }
+.evcharge b { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.evcharge .evamt { font-variant-numeric: tabular-nums; }
+.evcharge span, .evcharge small { grid-column: 1 / -1; font-size: 15px; }
+.evcharge small { color: var(--ink-soft); font-size: 14px; }
+.evwhy { font-weight: 600; }
+.evacts, .evall { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.evacts form.inline { margin: 0; }
+.evacts .btn, .evall .btn { min-width: 64px; min-height: 44px; }
+.evacts a { color: var(--action-ink); display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; font-weight: 600; }
+.evall { margin-top: 12px; }
+.evchange[open] { flex: 1 1 100%; }
+.evchange summary, .addpurchase summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--action-ink); font-weight: 600; cursor: pointer; }
+.evchange form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 0 0 8px; }
+.evchange .field { flex: 1 1 240px; margin: 0; }
+.evchange .btn { min-height: 44px; }
 .addpurchase { margin-top: 18px; }
 @media (max-width: 760px) {
   .syncparts { grid-template-columns: minmax(0, 1fr); }
@@ -1328,9 +1349,7 @@ dialog.eventpanel:not(:modal) { position: static; margin: 20px 0; width: auto; m
   .agenda { display: block; }
   .eventpick { grid-template-columns: minmax(0, 1fr); }
   dialog.eventpanel { padding: 16px; width: 96vw; max-height: 92vh; }
-  .paneltable .acts form.inline:has(select) { display: flex; flex: 1 1 100%; }
-  .paneltable .acts select.control { max-width: none; flex: 1; min-width: 0; }
-  .matchtable select.control { min-width: 0; width: 100%; }
+      .matchtable select.control { min-width: 0; width: 100%; }
 }
 
 /* --- Events > Charges -------------------------------------------------------------------- */
