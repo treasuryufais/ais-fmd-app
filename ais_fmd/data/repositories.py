@@ -29,7 +29,7 @@ import streamlit as st
 
 from .. import auth
 from ..config.categories import current_booking
-from ..domain import plan_costs
+from ..domain import plan_costs, roster
 from . import outbox, predict
 from .backend import Backend, TransactionChange, UpdateResult, UploadReceipt, get_backend
 from .fold import fold_budgets, fold_transactions, retired_budgets_to_clear
@@ -117,7 +117,7 @@ def _statement_balances(version: int) -> pd.DataFrame:
 
 @st.cache_data(ttl=300, show_spinner=False)
 def _members(version: int, term_id: str | None) -> pd.DataFrame:
-    return backend().fetch_members(term_id)
+    return roster.people_only(backend().fetch_members(term_id))
 
 
 @st.cache_data(ttl=300, show_spinner=False)

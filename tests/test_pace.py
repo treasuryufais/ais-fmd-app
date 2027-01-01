@@ -125,6 +125,18 @@ def test_flow_waterfall_keeps_repeated_labels_apart():
     assert list(trace.customdata) == ["Formal", "Formal", "Net"]
 
 
+def test_the_last_amount_on_the_spend_pace_has_room_above_it(terms):
+    """A term that ends at its highest point had its amount cut off by the top of the chart."""
+    from ais_fmd.ui import charts
+
+    clock = pace.term_clock(terms, "Fall 2026", as_of=pd.Timestamp("2026-12-22"))
+    spent = pd.DataFrame({"Day": [0, 100], "Value": [0.0, 15878.0]})
+    figure = charts.spend_pace(spent, None, clock, budget=13500.0)
+    label = next(trace for trace in figure.data if trace.text)
+    assert label.text[0] == "$15,878" and label.cliponaxis is False
+    assert figure.layout.yaxis.autorangeoptions.include > 15878 * 1.1
+
+
 # --- Tied to the bank, term over, sponsors still to pay ----------------------
 
 def _balance(day: str, amount: float) -> pd.DataFrame:
