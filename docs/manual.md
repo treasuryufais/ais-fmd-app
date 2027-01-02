@@ -135,8 +135,9 @@ so is the semester you picked. Your plan is your own estimate. It doesn't move o
 
 **The spreadsheet** has every event as a row. Good for typing or pasting a whole list.
 
-- **The rows** are event, date, people, cost and note. Type in the empty rows, or
-  copy rows in Excel and paste them into the first box. Enter goes down, Tab goes across. Press **Save plan**.
+- **The rows** are event, date, start, end, location, people expected, cost and note. Type in the empty rows, or
+  copy rows in Excel and paste them into the first box (columns in that order; times like 6:30 PM are fine).
+  In a narrow window the sheet scrolls sideways and the event's name stays put. Enter goes down, Tab goes across. Press **Save plan**.
   Nothing is saved until you do. If one row has a problem, nothing is saved, your typing stays, and the
   page says which row.
 - An event with a list of items shows its total. Click the items to change them.

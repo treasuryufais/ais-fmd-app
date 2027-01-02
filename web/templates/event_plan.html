@@ -49,21 +49,24 @@
   {% if t.problems %}<div class="notice error" role="alert"><p><b>Not saved</b></p>{% for problem in t.problems %}<p>{{ problem }}</p>{% endfor %}</div>{% endif %}
   <fieldset class="editfields"{% if not scope.can_edit %} disabled{% endif %}><legend class="sr">The plan for {{ semester }}</legend>
   <div class="grid plain"><table class="plansheet" data-most="{{ t.most_rows }}">
-    <thead><tr><th scope="col">Event</th><th scope="col">Date</th><th scope="col" class="num">People</th><th scope="col" class="num">Cost</th><th scope="col">Note</th>{% if scope.can_edit %}<th scope="col">Remove</th>{% endif %}</tr></thead>
+    <thead><tr><th scope="col">Event</th><th scope="col">Date</th><th scope="col">Starts</th><th scope="col">Ends</th><th scope="col">Location</th><th scope="col" class="num two">People expected</th><th scope="col" class="num">Cost</th><th scope="col">Note</th>{% if scope.can_edit %}<th scope="col">Remove</th>{% endif %}</tr></thead>
     <tbody>
       {% for r in t.rows %}{% set n = loop.index0 %}{% set about = [r.tags, r.waiting] | select | join(". ") %}
       <tr{% if r.apart %} data-away{% endif %}>
         <td data-label="Event"><input type="hidden" name="id-{{ n }}" value="{{ r.id }}"><input type="hidden" name="was-{{ n }}" value="{{ r.was }}"><input class="control" name="title-{{ n }}" value="{{ r.title }}" maxlength="{{ t.most_title }}" autocomplete="off" aria-label="Event, row {{ loop.index }}"{% if about %} aria-describedby="wait-{{ n }}"{% endif %}>{% if about %}<span class="sheetwait" id="wait-{{ n }}">{{ about }}</span>{% endif %}</td>
         <td data-label="Date"><input class="control" type="date" name="day-{{ n }}" value="{{ r.day }}" min="{{ t.low }}" max="{{ t.high }}" aria-label="Date, row {{ loop.index }}"></td>
-        <td class="num" data-label="People"><input class="control num" name="people-{{ n }}" value="{{ r.people }}" inputmode="numeric" autocomplete="off" aria-label="People, row {{ loop.index }}"></td>
+        <td data-label="Starts"><input class="control" type="time" name="start-{{ n }}" value="{{ r.start }}" aria-label="Starts, row {{ loop.index }}"></td>
+        <td data-label="Ends"><input class="control" type="time" name="end-{{ n }}" value="{{ r.end }}" aria-label="Ends, row {{ loop.index }}"></td>
+        <td data-label="Location"><input class="control" name="place-{{ n }}" value="{{ r.place }}" maxlength="{{ t.most_place }}" autocomplete="off" aria-label="Location, row {{ loop.index }}"></td>
+        <td class="num" data-label="People expected"><input class="control num" name="people-{{ n }}" value="{{ r.people }}" inputmode="numeric" autocomplete="off" aria-label="People expected, row {{ loop.index }}"></td>
         <td class="num" data-label="Cost">{% if r["items"] %}<span class="itemcost" data-cost="{{ r.cost }}">{{ (r.cost or 0) | float | dollar }} <a href="{{ r.href }}" data-opens-panel aria-label="{{ r["items"] }} make up the cost of {{ r.title }}. Open them">{{ r["items"] }}</a></span>{% else %}<input class="control num" name="cost-{{ n }}" value="{{ r.cost }}"{% if r.id %} placeholder="No cost yet"{% endif %} inputmode="decimal" autocomplete="off" aria-label="Cost, row {{ loop.index }}">{% endif %}</td>
         <td data-label="Note"><input class="control" name="note-{{ n }}" value="{{ r.note }}" maxlength="{{ t.most_note }}" autocomplete="off" aria-label="Note, row {{ loop.index }}"></td>
         {% if scope.can_edit %}<td class="act" data-label="Remove"><label class="tick"><input type="checkbox" name="remove-{{ n }}" value="1" {% if r.remove %}checked{% endif %} aria-label="Remove row {{ loop.index }}"></label></td>{% endif %}
       </tr>
-      {% else %}<tr><td colspan="5" class="sheetnone">Nothing planned for {{ semester }} yet.</td></tr>
+      {% else %}<tr><td colspan="8" class="sheetnone">Nothing planned for {{ semester }} yet.</td></tr>
       {% endfor %}
     </tbody>
-    <tfoot>{% if t.away %}<tr><th scope="row">From the budget</th><td></td><td></td><td class="num" data-label="Cost" data-own>{{ t.own }}</td><td></td>{% if scope.can_edit %}<td></td>{% endif %}</tr><tr><th scope="row">Kept out of the budget</th><td></td><td></td><td class="num" data-label="Cost" data-apart>{{ t.away }}</td><td></td>{% if scope.can_edit %}<td></td>{% endif %}</tr>{% endif %}<tr class="sum"><th scope="row">Total</th><td></td><td class="num" data-label="People" data-people>{{ "{:,}".format(t.people) if t.people }}</td><td class="num" data-label="Cost" data-total>{{ t.total }}</td><td></td>{% if scope.can_edit %}<td></td>{% endif %}</tr></tfoot>
+    <tfoot>{% if t.away %}<tr><th scope="row">From the budget</th><td></td><td></td><td></td><td></td><td></td><td class="num" data-label="Cost" data-own>{{ t.own }}</td><td></td>{% if scope.can_edit %}<td></td>{% endif %}</tr><tr><th scope="row">Kept out of the budget</th><td></td><td></td><td></td><td></td><td></td><td class="num" data-label="Cost" data-apart>{{ t.away }}</td><td></td>{% if scope.can_edit %}<td></td>{% endif %}</tr>{% endif %}<tr class="sum"><th scope="row">Total</th><td></td><td></td><td></td><td></td><td class="num" data-label="People expected" data-people>{{ "{:,}".format(t.people) if t.people }}</td><td class="num" data-label="Cost" data-total>{{ t.total }}</td><td></td>{% if scope.can_edit %}<td></td>{% endif %}</tr></tfoot>
   </table></div>
   {% if scope.can_edit %}<p class="formend"><button class="btn primary">Save plan</button> <button class="btn" type="button" data-add-row hidden><span class="icon" aria-hidden="true">add</span>Add a row</button></p>{% endif %}
   </fieldset>
@@ -300,19 +303,20 @@
     {% else %}
     <div class="grid plain plantable">
       <table>
-        <thead><tr><th scope="col">Event</th><th scope="col">Date</th><th scope="col" class="num">People</th><th scope="col" class="num">Cost</th><th scope="col"><span class="sr">Open</span></th></tr></thead>
+        <thead><tr><th scope="col">Event</th><th scope="col">Date</th><th scope="col">Location</th><th scope="col" class="num two">People expected</th><th scope="col" class="num">Cost</th><th scope="col"><span class="sr">Open</span></th></tr></thead>
         <tbody>
           {% for r in mine.rows %}
           <tr>
-            <td data-label="Event"><span><b>{{ r.title }}</b>{% if r.origin %} <span class="mute">· {{ r.origin }}</span>{% endif %}</span></td>
-            <td data-label="Date"><span>{{ r.day }}{% if r.waiting %}<br><span class="mute">{{ r.waiting }}</span>{% endif %}</span></td>
-            <td data-label="People" class="num">{{ r.people or "—" }}</td>
+            <td data-label="Event"><span><b>{{ r.title }}</b>{% if r.origin %} <span class="mute">· {{ r.origin }}</span>{% endif %}{% if r.note %}<br><span class="mute">{{ r.note }}</span>{% endif %}</span></td>
+            <td data-label="Date"><span>{{ r.day }}{% if r.at %}<br><span class="mute">{{ r.at }}</span>{% endif %}{% if r.waiting %}<br><span class="mute">{{ r.waiting }}</span>{% endif %}</span></td>
+            <td data-label="Location"><span>{{ r.place or "—" }}</span></td>
+            <td data-label="People expected" class="num">{{ r.people or "—" }}</td>
             <td data-label="Cost" class="num">{% if r.cost %}<span>{{ r.cost }}{% if r.itemized %} <span class="mute">({{ r.itemized }})</span>{% endif %}{% if r.apart %}<br><span class="mute">not from the budget</span>{% endif %}</span>{% else %}<span><span class="pc-dot" aria-hidden="true"></span>No cost yet</span>{% endif %}</td>
             <td data-label="" class="acts"><a class="btn small" href="{{ r.href }}" data-opens-panel aria-label="{{ 'Edit' if scope.can_edit else 'View' }} {{ r.title }}">{{ "Edit" if scope.can_edit else "View" }}</a></td>
           </tr>
           {% endfor %}
         </tbody>
-        <tfoot>{% if mine.away %}<tr><th scope="row">From the budget</th><td></td><td></td><td class="num" data-label="Cost">{{ mine.own }}</td><td></td></tr><tr><th scope="row">Kept out of the budget</th><td></td><td></td><td class="num" data-label="Cost">{{ mine.away }}</td><td></td></tr>{% endif %}<tr class="sum"><th scope="row">Total</th><td></td><td class="num" data-label="People">{{ "{:,}".format(mine.people) if mine.people }}</td><td class="num" data-label="Cost">{{ mine.total }}</td><td></td></tr></tfoot>
+        <tfoot>{% if mine.away %}<tr><th scope="row">From the budget</th><td></td><td></td><td></td><td class="num" data-label="Cost">{{ mine.own }}</td><td></td></tr><tr><th scope="row">Kept out of the budget</th><td></td><td></td><td></td><td class="num" data-label="Cost">{{ mine.away }}</td><td></td></tr>{% endif %}<tr class="sum"><th scope="row">Total</th><td></td><td></td><td class="num" data-label="People expected">{{ "{:,}".format(mine.people) if mine.people }}</td><td class="num" data-label="Cost">{{ mine.total }}</td><td></td></tr></tfoot>
       </table>
     </div>
     {% endif %}
@@ -385,8 +389,8 @@
       {% if e.no_date %}<p class="caption small">This event has no date yet. Pick one.</p>{% endif %}
       <div class="editrow when">
         <label class="field"><span>Date</span><input class="control" type="date" name="day" min="{{ e.low }}" max="{{ e.high }}" required value="{{ e.v.day }}"></label>
-        <label class="field"><span>Starts</span><input class="control" type="text" name="start" placeholder="18:30" maxlength="5" value="{{ e.v.start }}" title="24-hour time, like 18:30. Leave empty if it isn't set."></label>
-        <label class="field"><span>Ends</span><input class="control" type="text" name="end" placeholder="20:00" maxlength="5" value="{{ e.v.end }}" title="24-hour time, like 20:00. Leave empty if it isn't set."></label>
+        <label class="field"><span>Starts</span><input class="control" type="time" name="start" value="{{ e.v.start }}" title="Leave empty if it isn't set."></label>
+        <label class="field"><span>Ends</span><input class="control" type="time" name="end" value="{{ e.v.end }}" title="Leave empty if it isn't set."></label>
       </div>
       <label class="field"><span>Location</span><input class="control" type="text" name="place" maxlength="120" value="{{ e.v.place }}"></label>
       <div class="editrow two">

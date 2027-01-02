@@ -25,10 +25,15 @@ from ais_fmd.domain.money import format_currency
 
 BLANK_ROWS = 4          # empty rows under the plan, for typing new events in
 MOST_ROWS = 80          # rows one save may carry; a semester's plan has twenty or so
-CELLS = ("id", "was", "title", "day", "people", "cost", "note", "remove")
+CELLS = ("id", "was", "title", "day", "start", "end", "place", "people", "cost", "note", "remove")
 MOST_FIELDS = MOST_ROWS * len(CELLS) + 4
-SAID = {"title": "name", "day": "date", "people": "people", "cost": "cost", "note": "note"}     # a cell, in words
-_FIELD = re.compile(r"^(id|was|title|day|people|cost|note|remove)-(\d{1,3})$")
+SAID = {"title": "name", "day": "date", "people": "people", "cost": "cost", "note": "note",     # a cell, in words
+        "start": "start time", "end": "end time", "place": "location"}
+# What a row was drawn from, in this order. The last three came later (January 2027): a page left open from before
+# them sends the first six, and no cell for the rest.
+DRAWN = ("title", "day", "people", "cost", "note", "items", "start", "end", "place")
+SINCE = ("start", "end", "place")
+_FIELD = re.compile(rf"^({'|'.join(CELLS)})-(\d{{1,3}})$")
 
 
 def rows_of(planned: pd.DataFrame) -> list[dict]:
@@ -43,7 +48,8 @@ def rows_of(planned: pd.DataFrame) -> list[dict]:
             "id": str(int(row["planned_event_id"])), "title": str(row.get("title") or ""),
             "date": None if pd.isna(day) else day.date(), "day": "" if pd.isna(day) else day.date().isoformat(),
             "people": str(people) if people else "", "cost": f"{cost:.2f}" if cost else "", "amount": cost,
-            "note": str(row.get("note") or ""), "kind": row.get("kind"),
+            "note": str(row.get("note") or ""), "start": eventplan._hhmm(row.get("start_time")),  # noqa: SLF001
+            "end": eventplan._hhmm(row.get("end_time")), "place": eventplan.text(row.get("location")), "kind": row.get("kind"),
             # A cost made of items is the sum of its items: it is changed in the event's own form, where they are.
             "items": eventplan.plural(len(items), "item") if items else "", "remove": False,
             "by": str(row.get("updated_by") or ""),
@@ -53,7 +59,7 @@ def rows_of(planned: pd.DataFrame) -> list[dict]:
 
 def _was(row: dict) -> str:
     """A row's cells as they were drawn, sent back with it: what differs is what this person changed."""
-    return json.dumps([row[k] for k in (*SAID, "items")]) if row["id"] else ""
+    return json.dumps([row[k] for k in DRAWN]) if row["id"] else ""
 
 
 def _as_drawn(said: str) -> dict | None:
@@ -61,9 +67,9 @@ def _as_drawn(said: str) -> dict | None:
         cells = json.loads(said)
     except ValueError:
         return None
-    if not isinstance(cells, list) or len(cells) != len(SAID) + 1 or not all(isinstance(c, str) for c in cells):
+    if not isinstance(cells, list) or len(cells) not in (len(DRAWN), len(DRAWN) - len(SINCE)) or not all(isinstance(c, str) for c in cells):
         return None
-    return dict(zip((*SAID, "items"), cells, strict=True))
+    return dict(zip(DRAWN, cells, strict=False))
 
 
 def together(typed: list[dict], stored: dict[str, dict], me: str) -> tuple[list[dict], list[str]]:
@@ -77,6 +83,11 @@ def together(typed: list[dict], stored: dict[str, dict], me: str) -> tuple[list[
     rows, asked = [], []
     for row in typed:
         now, drawn = stored.get(row["id"]), _as_drawn(row["was"])
+        for k in SINCE:
+            if row[k] is None:                  # the page had no such cell: what is stored stays
+                row[k] = now[k] if now else ""
+            if drawn and k not in drawn:
+                drawn[k] = now[k] if now else ""
         mine = {k for k in SAID if drawn and not (k == "cost" and drawn["items"])
                 and " ".join(row[k].split()) != " ".join(drawn[k].split())}
         if now is None:
@@ -118,7 +129,7 @@ def sheet(rows: list[dict], window: tuple[date, date], href, today: date, opens:
     shown = [dict(r) for r in (rows if typed is None else typed)]
     if typed is None:
         shown = [r | {"was": _was(r)} for r in shown]
-        shown += [{"id": "", "was": "", "title": "", "day": "", "people": "", "cost": "", "note": "", "items": "", "remove": False}
+        shown += [{"id": "", "was": "", "items": "", "remove": False} | dict.fromkeys(SAID, "")
                   for _ in range(BLANK_ROWS if can_edit else 0)]
     held = {r["id"] for r in rows if statements.waiting(r["date"], today, opens)}
     listed = listed or {}
@@ -131,7 +142,7 @@ def sheet(rows: list[dict], window: tuple[date, date], href, today: date, opens:
         row["waiting"] = statements.WAITING if row["id"] in held else ""
     total = sum(float(r["amount"]) for r in rows)
     return {"rows": shown, "most_rows": MOST_ROWS, "low": window[0].isoformat(), "high": window[1].isoformat(),
-            "total": format_currency(total), "own": listed.get("own", ""), "away": listed.get("away", ""), "people": listed.get("people", 0), "most_title": event_ideas.MAX_TITLE, "most_note": event_ideas.MAX_NOTE,
+            "total": format_currency(total), "own": listed.get("own", ""), "away": listed.get("away", ""), "people": listed.get("people", 0), "most_title": event_ideas.MAX_TITLE, "most_note": event_ideas.MAX_NOTE, "most_place": eventplan.MOST_PLACE,
             "problems": problems}
 
 
@@ -147,6 +158,7 @@ def read(form: FormData) -> list[dict]:
         raise who.Refused("That is not a form from this page.", "Nothing was saved.", status=400)
     return [{**{cell: _said(form, f"{cell}-{i}") for cell in CELLS if cell != "remove"},
              "title": " ".join(_said(form, f"title-{i}").split()), "note": " ".join(_said(form, f"note-{i}").split()),
+             **{cell: " ".join(_said(form, f"{cell}-{i}").split()) if f"{cell}-{i}" in form else None for cell in SINCE},
              "remove": f"remove-{i}" in form, "items": ""} for i in indexes]
 
 
@@ -165,16 +177,28 @@ def checked(typed: list[dict], stored: dict[str, dict], window: tuple[date, date
             if was:
                 gone.append(was)
             continue
-        filled = any(row[k] for k in ("title", "day", "people", "cost", "note"))
+        filled = any(row[k] for k in SAID)
         if not filled and not was:
             continue
-        if was and all(row[k] == was[k] for k in ("title", "day", "people", "note")) and (was["items"] or row["cost"] == was["cost"]):
+        start, start_ok = eventplan.clock(row["start"])
+        end, end_ok = eventplan.clock(row["end"])
+        # Only what was changed of these is written, so a time stored in some other form is not lost to a save of the cost.
+        placed = {column: value or None for cell, column, value in (("start", "start_time", start), ("end", "end_time", end),
+                                                                    ("place", "location", row["place"]))
+                  if not was or " ".join((value or "").split()) != " ".join(was[cell].split())}
+        if was and not placed and start_ok and end_ok and all(row[k] == was[k] for k in ("title", "day", "people", "note")) and (was["items"] or row["cost"] == was["cost"]):
             continue
         if not row["title"]:
             problems.append(f"Row {at}: give the event a name" + (", or tick Remove to take it off." if was else "."))
             continue
         if len(row["note"]) > event_ideas.MAX_NOTE:
             problems.append(f"{name}: keep the note under {event_ideas.MAX_NOTE} characters.")
+            continue
+        if not (start_ok and end_ok):
+            problems.append(f"{name}: enter the times like 6:30 PM or 18:30, or leave them empty.")
+            continue
+        if len(row["place"]) > eventplan.MOST_PLACE and "location" in placed:
+            problems.append(f"{name}: keep the location under {eventplan.MOST_PLACE} characters.")
             continue
         people = eventplan._whole_number(row["people"].replace(",", "") or "0")  # noqa: SLF001
         if people is None or people > eventplan.MOST_PEOPLE:
@@ -198,7 +222,7 @@ def checked(typed: list[dict], stored: dict[str, dict], window: tuple[date, date
         if found or not cleaned:
             problems += found
             continue
-        values = cleaned[0]
+        values = cleaned[0] | placed
         if itemized:
             values.pop("estimated_cost")            # its items say what it costs, and they are not on this page
         else:

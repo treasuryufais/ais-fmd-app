@@ -100,6 +100,17 @@ def test_changes_to_two_cells_of_one_event_both_stay(ana):
     assert str(row["event_date"])[:10] == "2027-02-19" and float(row["estimated_cost"]) == 400.0
 
 
+def test_a_place_the_other_added_stays_and_one_both_gave_is_asked_about(ana):
+    bowling = _planned("Bowling", "2027-02-12", 320.0)
+    sent = _fields(ana.get(NEXT_SHEET).text)
+    _ben(bowling, location="Reitz Union", start_time="19:00")
+    asked = ana.post(SAVE, data=sent | {"place-0": "Palomino"})
+    assert asked.status_code == 409 and "ben@example.test changed the location to Reitz Union after you opened this page" in html.unescape(asked.text)
+    assert ana.post(SAVE, data=_fields(asked.text)).status_code == 303
+    [row] = _plan()
+    assert (row["location"], row["start_time"]) == ("Palomino", "19:00")
+
+
 def test_the_same_cell_changed_by_both_is_asked_about_and_the_second_save_goes_through(ana):
     bowling, _ = _planned("Bowling", "2027-02-12", 320.0), _planned("Trivia", "2027-03-05", 100.0)
     sent = _fields(ana.get(NEXT_SHEET).text)
