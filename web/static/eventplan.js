@@ -75,6 +75,22 @@
     }
   }
 
+  // Events ready for the other VPs: the button says how many are ticked and waits for one.
+  const bar = document.querySelector("[data-sendbar]");
+  if (bar) {
+    const form = bar.closest("form"), button = bar.querySelector("button");
+    const label = bar.querySelector("[data-send-label]"), says = bar.querySelector("[data-send-says]");
+    const idle = says.textContent;
+    const count = () => {
+      const n = form.querySelectorAll('input[name^="pick"]:checked').length;
+      button.disabled = n === 0;
+      label.textContent = n ? "Send " + n + " to calendar" : "Send to calendar";
+      says.textContent = n ? "Other VPs will see the name, date, time and place. They won't see cost or notes." : idle;
+    };
+    form.addEventListener("change", count);
+    count();
+  }
+
   if (editor) {
     editor.removeAttribute("open");
     editor.showModal();

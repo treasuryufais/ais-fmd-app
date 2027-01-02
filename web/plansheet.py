@@ -20,19 +20,25 @@ from starlette.datastructures import FormData
 import eventplan
 import identity as who
 import statements
-from ais_fmd.domain import event_ideas
+from ais_fmd.domain import event_ideas, plan_details
 from ais_fmd.domain.money import format_currency
 
 BLANK_ROWS = 4          # empty rows under the plan, for typing new events in
 MOST_ROWS = 80          # rows one save may carry; a semester's plan has twenty or so
-CELLS = ("id", "was", "title", "day", "start", "end", "place", "people", "cost", "note", "remove")
+CELLS = ("id", "was", "pick", "title", "day", "start", "end", "place", "owner", "people", "cost", "stage", "room", "marketing", "note", "remove")
 MOST_FIELDS = MOST_ROWS * len(CELLS) + 4
 SAID = {"title": "name", "day": "date", "people": "people", "cost": "cost", "note": "note",     # a cell, in words
-        "start": "start time", "end": "end time", "place": "location"}
-# What a row was drawn from, in this order. The last three came later (January 2027): a page left open from before
-# them sends the first six, and no cell for the rest.
-DRAWN = ("title", "day", "people", "cost", "note", "items", "start", "end", "place")
-SINCE = ("start", "end", "place")
+        "start": "start time", "end": "end time", "place": "location",
+        "owner": "owner", "stage": "stage", "room": "room request", "marketing": "marketing request"}
+# What a row was drawn from, in this order. Each group came later than the one before it: a page left open from
+# before it sends the cells it had, and no cell for the rest.
+LATER = (("start", "end", "place"), ("owner", "stage", "room", "marketing"))
+SINCE = tuple(k for group in LATER for k in group)
+DRAWN = ("title", "day", "people", "cost", "note", "items", *SINCE)
+LENGTHS = (len(DRAWN) - len(SINCE), len(DRAWN) - len(LATER[1]), len(DRAWN))
+TICKS = ("room", "marketing")           # "1" or nothing
+COLUMNS = {"start": "start_time", "end": "end_time", "place": "location", "owner": "owner", "stage": "stage",
+           "room": "room_requested", "marketing": "marketing_requested"}
 _FIELD = re.compile(rf"^({'|'.join(CELLS)})-(\d{{1,3}})$")
 
 
@@ -43,15 +49,16 @@ def rows_of(planned: pd.DataFrame) -> list[dict]:
         row = {k: (None if eventplan.blank(v) else v) for k, v in row.items()}
         day = pd.to_datetime(row.get("event_date"), errors="coerce")
         cost, people = float(row.get("estimated_cost") or 0), int(row.get("expected_attendance") or 0)
-        items = row.get("cost_items") or []
+        items, details = row.get("cost_items") or [], plan_details.clean(row)
         rows.append({
             "id": str(int(row["planned_event_id"])), "title": str(row.get("title") or ""),
             "date": None if pd.isna(day) else day.date(), "day": "" if pd.isna(day) else day.date().isoformat(),
             "people": str(people) if people else "", "cost": f"{cost:.2f}" if cost else "", "amount": cost,
             "note": str(row.get("note") or ""), "start": eventplan._hhmm(row.get("start_time")),  # noqa: SLF001
             "end": eventplan._hhmm(row.get("end_time")), "place": eventplan.text(row.get("location")), "kind": row.get("kind"),
+            "owner": details["owner"], "stage": plan_details.stage_of(row), **{k: "1" if details[COLUMNS[k]] else "" for k in TICKS},
             # A cost made of items is the sum of its items: it is changed in the event's own form, where they are.
-            "items": eventplan.plural(len(items), "item") if items else "", "remove": False,
+            "items": eventplan.plural(len(items), "item") if items else "", "remove": False, "pick": False,
             "by": str(row.get("updated_by") or ""),
         })
     return sorted(rows, key=lambda r: (r["day"] or "9999", r["title"].lower(), r["id"]))
@@ -67,9 +74,25 @@ def _as_drawn(said: str) -> dict | None:
         cells = json.loads(said)
     except ValueError:
         return None
-    if not isinstance(cells, list) or len(cells) not in (len(DRAWN), len(DRAWN) - len(SINCE)) or not all(isinstance(c, str) for c in cells):
+    if not isinstance(cells, list) or len(cells) not in LENGTHS or not all(isinstance(c, str) for c in cells):
         return None
     return dict(zip(DRAWN, cells, strict=False))
+
+
+def _empty(row: dict) -> bool:
+    """Nothing typed. Every row has a stage, so an idea is not something typed."""
+    return not any(row[k] for k in SAID if k != "stage") and row["stage"] in ("", plan_details.IDEA)
+
+
+def _now(cell: str, row: dict) -> str:
+    """A cell as it is stored, in words."""
+    if cell == "cost":
+        return format_currency(row["amount"])
+    if cell == "stage":
+        return plan_details.STAGES[row["stage"]]
+    if cell in TICKS:
+        return "ticked" if row[cell] else "not ticked"
+    return row[cell] or "nothing"
 
 
 def together(typed: list[dict], stored: dict[str, dict], me: str) -> tuple[list[dict], list[str]]:
@@ -85,7 +108,7 @@ def together(typed: list[dict], stored: dict[str, dict], me: str) -> tuple[list[
         now, drawn = stored.get(row["id"]), _as_drawn(row["was"])
         for k in SINCE:
             if row[k] is None:                  # the page had no such cell: what is stored stays
-                row[k] = now[k] if now else ""
+                row[k] = now[k] if now else plan_details.IDEA if k == "stage" else ""
             if drawn and k not in drawn:
                 drawn[k] = now[k] if now else ""
         mine = {k for k in SAID if drawn and not (k == "cost" and drawn["items"])
@@ -109,7 +132,7 @@ def together(typed: list[dict], stored: dict[str, dict], me: str) -> tuple[list[
                              "changed in the event's own form. The cost you typed was not kept.")
                 clash = [k for k in clash if k != "cost"]
             if clash:
-                shown = [f"the {SAID[k]} to {format_currency(now['amount']) if k == 'cost' else now[k] or 'nothing'}" for k in clash]
+                shown = [f"the {SAID[k]} to {_now(k, now)}" for k in clash]
                 asked.append(f"{now['title']}: {who_by} changed {' and '.join(shown)} after you opened this page. "
                              + ("Save again to remove it anyway." if row["remove"] else "What you typed is still below. Save again to use it."))
             row = row | {k: now[k] for k in SAID if k not in mine}
@@ -129,7 +152,7 @@ def sheet(rows: list[dict], window: tuple[date, date], href, today: date, opens:
     shown = [dict(r) for r in (rows if typed is None else typed)]
     if typed is None:
         shown = [r | {"was": _was(r)} for r in shown]
-        shown += [{"id": "", "was": "", "items": "", "remove": False} | dict.fromkeys(SAID, "")
+        shown += [{"id": "", "was": "", "items": "", "remove": False, "pick": False} | dict.fromkeys(SAID, "") | {"stage": plan_details.IDEA}
                   for _ in range(BLANK_ROWS if can_edit else 0)]
     held = {r["id"] for r in rows if statements.waiting(r["date"], today, opens)}
     listed = listed or {}
@@ -140,9 +163,11 @@ def sheet(rows: list[dict], window: tuple[date, date], href, today: date, opens:
         row["tags"] = ", ".join(t for t in (said.get("origin", ""), "not from the budget" if row["apart"] else "") if t).capitalize()
         row["href"] = href(f"p:{row['id']}") if row["id"] else ""
         row["waiting"] = statements.WAITING if row["id"] in held else ""
+        # One made from a club calendar event is on the calendar whatever its plan says.
+        row["stages"] = [(k, v) for k, v in plan_details.STAGES.items() if k != plan_details.IDEA or not said.get("on_club")]
     total = sum(float(r["amount"]) for r in rows)
     return {"rows": shown, "most_rows": MOST_ROWS, "low": window[0].isoformat(), "high": window[1].isoformat(),
-            "total": format_currency(total), "own": listed.get("own", ""), "away": listed.get("away", ""), "people": listed.get("people", 0), "most_title": event_ideas.MAX_TITLE, "most_note": event_ideas.MAX_NOTE, "most_place": eventplan.MOST_PLACE,
+            "total": format_currency(total), "own": listed.get("own", ""), "away": listed.get("away", ""), "people": listed.get("people", 0), "most_title": event_ideas.MAX_TITLE, "most_note": event_ideas.MAX_NOTE, "most_place": eventplan.MOST_PLACE, "most_owner": plan_details.MAX_OWNER,
             "problems": problems}
 
 
@@ -156,10 +181,28 @@ def read(form: FormData) -> list[dict]:
     indexes = sorted({int(m.group(2)) for name in form.keys() if (m := _FIELD.match(name))})
     if len(indexes) > MOST_ROWS:
         raise who.Refused("That is not a form from this page.", "Nothing was saved.", status=400)
-    return [{**{cell: _said(form, f"{cell}-{i}") for cell in CELLS if cell != "remove"},
-             "title": " ".join(_said(form, f"title-{i}").split()), "note": " ".join(_said(form, f"note-{i}").split()),
-             **{cell: " ".join(_said(form, f"{cell}-{i}").split()) if f"{cell}-{i}" in form else None for cell in SINCE},
-             "remove": f"remove-{i}" in form, "items": ""} for i in indexes]
+    out = []
+    for i in indexes:
+        row = {cell: " ".join(_said(form, f"{cell}-{i}").split()) for cell in CELLS} | {"was": _said(form, f"was-{i}"), "items": ""}
+        # A tick left empty sends nothing. The stage beside it says whether the page had the tick at all.
+        here = {cell: f"{'stage' if cell in TICKS else cell}-{i}" in form for cell in SINCE}
+        row |= {cell: None for cell in SINCE if not here[cell]} | {cell: "1" if f"{cell}-{i}" in form else "" for cell in TICKS if here[cell]}
+        if row["stage"] is not None and row["stage"] not in plan_details.STAGES:
+            raise who.Refused("That is not a form from this page.", "Nothing was saved.", status=400)
+        out.append(row | {"pick": f"pick-{i}" in form, "remove": f"remove-{i}" in form})
+    return out
+
+
+def send(typed: list[dict]) -> None:
+    """The ticked rows that are still ideas go to the calendar, with whatever else was typed."""
+    for row in typed:
+        if row["pick"] and not row["remove"] and row["stage"] == plan_details.IDEA and not _empty(row):
+            row["stage"] = plan_details.CALENDAR
+
+
+def sent(saves: list[tuple]) -> int:
+    """How many of these saves put an event on the calendar that was not on it."""
+    return sum(1 for was, values in saves if values.get("stage") in plan_details.SENT and (was is None or was["stage"] == plan_details.IDEA))
 
 
 def checked(typed: list[dict], stored: dict[str, dict], window: tuple[date, date], semester: str) -> tuple[list[tuple], list[str], list[dict]]:
@@ -177,15 +220,14 @@ def checked(typed: list[dict], stored: dict[str, dict], window: tuple[date, date
             if was:
                 gone.append(was)
             continue
-        filled = any(row[k] for k in SAID)
-        if not filled and not was:
+        if not was and _empty(row):
             continue
         start, start_ok = eventplan.clock(row["start"])
         end, end_ok = eventplan.clock(row["end"])
         # Only what was changed of these is written, so a time stored in some other form is not lost to a save of the cost.
-        placed = {column: value or None for cell, column, value in (("start", "start_time", start), ("end", "end_time", end),
-                                                                    ("place", "location", row["place"]))
-                  if not was or " ".join((value or "").split()) != " ".join(was[cell].split())}
+        cells = {"start": start, "end": end} | {k: row[k] for k in COLUMNS if k not in ("start", "end")}
+        placed = {COLUMNS[k]: bool(value) if k in TICKS else value or None for k, value in cells.items()
+                  if not was or " ".join((value or "").split()) != " ".join(was[k].split())}
         if was and not placed and start_ok and end_ok and all(row[k] == was[k] for k in ("title", "day", "people", "note")) and (was["items"] or row["cost"] == was["cost"]):
             continue
         if not row["title"]:
@@ -199,6 +241,12 @@ def checked(typed: list[dict], stored: dict[str, dict], window: tuple[date, date
             continue
         if len(row["place"]) > eventplan.MOST_PLACE and "location" in placed:
             problems.append(f"{name}: keep the location under {eventplan.MOST_PLACE} characters.")
+            continue
+        if len(row["owner"]) > plan_details.MAX_OWNER:
+            problems.append(f"{name}: keep the owner under {plan_details.MAX_OWNER} characters.")
+            continue
+        if row["stage"] in plan_details.SENT and not row["day"] and ("stage" in placed or (was and was["day"])):
+            problems.append(f"{name}: give it a date before it goes on the calendar.")
             continue
         people = eventplan._whole_number(row["people"].replace(",", "") or "0")  # noqa: SLF001
         if people is None or people > eventplan.MOST_PEOPLE:
@@ -239,5 +287,5 @@ def again(typed: list[dict], rows: list[dict]) -> list[dict]:
     """A refused sheet with what somebody else has added since, so the one shown is the whole plan."""
     there = {r["id"] for r in typed}
     since = [r | {"was": _was(r)} for r in rows if r["id"] not in there]
-    at = next((n for n, r in enumerate(typed) if not any(r[k] for k in ("id", *SAID))), len(typed))     # above the empty rows
+    at = next((n for n, r in enumerate(typed) if not r["id"] and _empty(r)), len(typed))     # above the empty rows
     return typed[:at] + since + typed[at:]

@@ -13,6 +13,8 @@ from what it did before.
                                  &as=sheet           the plan as a spreadsheet (`plansheet.py`) in the calendar's place;
                                                      everything around it stays as it is
   POST /events/plan/sheet        save the spreadsheet: every row changed, added or ticked to come off, or nothing
+                                 Pressed as "Send to calendar", the ticked ideas go to the calendar in the same save
+  POST /events/plan/send         the ticked events of the plan's list go on the calendar, for every VP to see
   POST /events/plan/save         the editor: a new event, a suggestion added with changes, a club calendar event
                                  given costs, or a planned event edited. The cost is one rough figure, or a list
                                  of items that adds itself up (`ais_fmd.domain.plan_costs`)
@@ -66,7 +68,7 @@ import plansheet
 import render
 from ais_fmd.auth import Identity
 from ais_fmd.data import repositories as repo
-from ais_fmd.domain import event_explain, event_ideas, game_schedule, plan_costs
+from ais_fmd.domain import event_explain, event_ideas, game_schedule, plan_costs, plan_details
 from ais_fmd.domain.money import format_currency
 
 router = APIRouter()
@@ -266,6 +268,14 @@ async def save(request: Request, identity: Identity = Depends(_gate)):
 
     typed = {k: str(form.get(k) or "") for k in ("title", "day", "start", "end", "place", "people", "rough", "note")}
     typed["items"], items, items_ok = _items(form)
+    details: dict = {}
+    if "stage" in form:                 # a page left open from before these fields sends none of them, and what is stored stays
+        typed |= {"owner": " ".join(str(form.get("owner") or "").split()), "stage": str(form.get("stage")),
+                  **{k: "1" if form.get(k) else "" for k in ("room", "marketing")}}
+        if typed["stage"] not in plan_details.STAGES:
+            raise _BAD_FORM
+        details = {"owner": typed["owner"], "stage": typed["stage"], "room_requested": bool(typed["room"]),
+                   "marketing_requested": bool(typed["marketing"])}
     problems: list[str] = []
     start, start_ok = eventplan.clock(typed["start"])
     end, end_ok = eventplan.clock(typed["end"])
@@ -281,7 +291,7 @@ async def save(request: Request, identity: Identity = Depends(_gate)):
     # With items, their total is the cost and the rough figure is not read, as on the page.
     rough = 0.0 if items else eventplan._amount(typed["rough"] or "0", event_ideas.MAX_COST)  # noqa: SLF001
     if rough is None:
-        problems.append(f"Rough cost has to be between $0 and ${event_ideas.MAX_COST:,.0f}.")
+        problems.append(f"Cost has to be between $0 and ${event_ideas.MAX_COST:,.0f}.")
     try:
         day = date.fromisoformat(typed["day"].strip())
     except ValueError:
@@ -289,6 +299,8 @@ async def save(request: Request, identity: Identity = Depends(_gate)):
         problems.append("Pick a date for the event.")
     if len(typed["place"].strip()) > eventplan.MOST_PLACE:
         problems.append(f"Keep the location under {eventplan.MOST_PLACE} characters.")
+    if len(typed.get("owner", "")) > plan_details.MAX_OWNER:
+        problems.append(f"Keep the owner under {plan_details.MAX_OWNER} characters.")
     if len(typed["note"]) > event_ideas.MAX_NOTE * 2:
         problems.append(f"Keep the note under {event_ideas.MAX_NOTE} characters.")
     cleaned: list[dict] = []
@@ -310,7 +322,7 @@ async def save(request: Request, identity: Identity = Depends(_gate)):
         return _page(request, identity, book.asked, typed=typed, problems=(_changed_since(row, identity),), code=409)
 
     values = {**cleaned[0], "start_time": start, "end_time": end, "location": typed["place"].strip() or None,
-              "cost_items": items, "fixed_cost": total, "per_head_cost": 0.0}
+              "cost_items": items, "fixed_cost": total, "per_head_cost": 0.0, **details}
     if row is not None:
         values["planned_event_id"] = int(row["planned_event_id"])
     elif rec is not None:
@@ -326,14 +338,17 @@ async def save(request: Request, identity: Identity = Depends(_gate)):
     if row is not None:
         kept = eventplan.keep_undo(
             request.session, book.owner, "revert", f"edited {row['title']}", pid=int(row["planned_event_id"]),
-            fields={k: v for k, v in _snapshot(row).items() if k not in ("source", "suggestion_key", "kind")})
+            # Of who and how far along, only what changed: the whole has to fit in a cookie.
+            fields={k: v for k, v in _snapshot(row).items() if k not in ("source", "suggestion_key", "kind")
+                    and (k not in plan_details.FIELDS or (k in details and v != details[k]))})
     else:
         key = eventplan.wk(rec.key) if rec is not None else ""
         edit = {key: book.edits[key]} if key in book.edits else {}
         kept = eventplan.keep_undo(request.session, book.owner, "added", f"added {name}", pids=[int(new_id)], edits=edit)
         if rec is not None:
             eventplan.keep_edits(request.session, book.owner, {k: v for k, v in book.edits.items() if k != key})
-    render.flash(request, "good", f"{'Saved' if row is not None else 'Added'} {name}.{_undo_note(kept)}")
+    render.flash(request, "good", f"{'Saved' if row is not None else 'Added'} {name}."
+                 f"{' Other VPs can see it in Events.' if details.get('stage') in plan_details.SENT else ''}{_undo_note(kept)}")
     return _back(book, focus=f"p:{int(new_id)}", day=day)
 
 
@@ -347,6 +362,9 @@ async def save_sheet(request: Request, identity: Identity = Depends(_gate)):
     book.asked = dataclasses.replace(book.asked, sheet=True, open="", step="", addall=False)
     rows = plansheet.rows_of(book.planned)
     stored = {r["id"]: r for r in rows}
+    sending = form.get("send") == "1"
+    if sending:
+        plansheet.send(typed)
     # Only a row of this committee's own plan for this semester keeps its number. Any other is a new event.
     typed, unclear = plansheet.together(typed, stored, identity.email)
     saves, problems, gone = ([], [], []) if unclear else plansheet.checked(typed, stored, book.window, book.semester)
@@ -354,7 +372,8 @@ async def save_sheet(request: Request, identity: Identity = Depends(_gate)):
         return _page(request, identity, book.asked, cells=plansheet.again(typed, rows), refused=tuple(unclear or problems),
                      code=409 if unclear else 422)
     if not saves and not gone:
-        render.flash(request, "info", "Nothing was changed, so nothing was saved.")
+        render.flash(request, "info", "Tick the events that are ready for the other VPs to see. Nothing was changed." if sending
+                     else "Nothing was changed, so nothing was saved.")
         return _back(book, anchor="view")
 
     done = 0
@@ -377,8 +396,46 @@ async def save_sheet(request: Request, identity: Identity = Depends(_gate)):
     added = sum(1 for was, _ in saves if was is None)
     said = ", ".join(f"{word} {eventplan.plural(n, 'event')}" for word, n in
                      (("added", added), ("changed", len(saves) - added), ("removed", len(gone))) if n)
-    render.flash(request, "good", f"Saved the plan for {book.semester}: {said}.")
+    out = plansheet.sent(saves)
+    render.flash(request, "good", f"Saved the plan for {book.semester}: {said}." + (f" {_on_calendar(out)}" if out else ""))
     return _back(book, anchor="view")
+
+
+def _on_calendar(n: int) -> str:
+    return f"{eventplan.plural(n, 'event')} {'is' if n == 1 else 'are'} on the Events calendar for every VP."
+
+
+@router.post(ROUTE + "/send")
+async def send(request: Request, identity: Identity = Depends(_gate)):
+    form = await _form(request)
+    book = _editing(request, form, identity)
+    named = [eventplan._whole_number(raw) for raw in form.getlist("pick")]  # noqa: SLF001
+    if None in named or len(set(named)) != len(named):
+        raise _BAD_FORM
+    rows = [book.row(pid) for pid in named]
+    if any(r is None for r in rows):
+        raise _CHANGED
+    ready = [r for r in rows if plan_details.stage_of(r) == plan_details.IDEA]
+    undated = [r["title"] for r in ready if eventplan.blank(r.get("event_date"))]
+    if undated or not ready:
+        render.flash(request, "warn" if undated else "info", f"Give {undated[0]} a date before it goes on the calendar. Nothing was sent." if undated
+                     else "Those events are on the calendar already." if rows else "Tick the events that are ready for the other VPs to see.")
+        return _back(book, anchor="yourplan")
+    done, failed = [], None
+    for row in ready:
+        result, _ = repo.save_planned_event(book.committee_id, book.semester,
+                                            {"planned_event_id": int(row["planned_event_id"]), "stage": plan_details.CALENDAR}, book.allowed, identity.email)
+        if result.error:
+            failed = result
+            break
+        done.append(int(row["planned_event_id"]))
+    if not done:
+        _settle(failed)
+    data.forget()
+    label = f"sent {ready[0]['title']} to the calendar" if len(done) == 1 else f"sent {eventplan.plural(len(done), 'event')} to the calendar"
+    kept = eventplan.keep_undo(request.session, book.owner, "sent", label, pids=done)
+    render.flash(request, "warn" if failed else "good", _on_calendar(len(done)) + (f" Then it stopped: {failed.error}" if failed else _undo_note(kept)))
+    return _back(book, anchor="yourplan")
 
 
 @router.post(ROUTE + "/delete")
@@ -545,7 +602,7 @@ async def undo(request: Request, identity: Identity = Depends(_gate)):
     if slot is None:
         raise _NO_UNDO
     request.session.pop(eventplan.UNDO, None)
-    touched = {"revert": [slot.get("pid")], "added": slot.get("pids") or []}.get(slot["kind"], [])
+    touched = {"revert": [slot.get("pid")], "added": slot.get("pids") or [], "sent": slot.get("pids") or []}.get(slot["kind"], [])
     for row in book.rows:
         other = eventplan.by_other(row, identity.email) if row["planned_event_id"] in touched else ""
         if other:
@@ -573,6 +630,10 @@ async def undo(request: Request, identity: Identity = Depends(_gate)):
             for pid in slot["pids"]:
                 ok = not repo.delete_planned_event(int(pid), book.allowed, identity.email).error and ok
             edits.update({str(k): dict(v) for k, v in (slot.get("edits") or {}).items()})
+        elif kind == "sent":
+            for pid in slot["pids"]:
+                ok = not repo.save_planned_event(book.committee_id, book.semester, {"planned_event_id": int(pid), "stage": plan_details.IDEA},
+                                                 book.allowed, identity.email)[0].error and ok
         elif kind == "deleted":
             result, pid = repo.save_planned_event(book.committee_id, book.semester, dict(slot["row"]), book.allowed, identity.email)
             ok = not result.error

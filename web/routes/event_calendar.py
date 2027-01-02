@@ -3,6 +3,7 @@ Events > Calendar (`ais_fmd/views/Events.py`): the club calendar next to the mon
 
   GET  /events                 ?semester= &committee=<id> | show=mine &view=list &month=2026-10
                                &conf=High,Medium &sort= &event=<id>   (event: that event's panel, open)
+                               &plan=<id>   (an event a committee sent from its plan, open)
   POST /events/sync            read a schedule workbook or calendar file; nothing is stored yet
   POST /events/sync/save       store the events that were read
   POST /events/link            link the ticked purchases in "Purchases that may belong to an event"
@@ -89,22 +90,24 @@ def _page(request: Request, identity: Identity, asked: clubevents.Asked, *, stag
         "state": "calendar", "scope": scope, "sync": clubevents.sync_status(book), "problem": problem,
         "staged": staged, "sealed": clubevents.seal(staged) if staged else "",
     }
-    if book.events.empty:
+    if book.events.empty and not book.sent:
         return render.page(request, "events.html", context | {"state": "empty"}, status=code)
     view = clubevents.term_view(book, asked)
     if not view["semesters"]:
         return render.page(request, "events.html", context | {"state": "no-term"}, status=code)
     asked = view["asked"]
     panel = clubevents.panel(book, asked.event) if asked.event is not None else None
-    if panel and not panel["missing"]:
+    if panel is None and asked.plan is not None:
+        panel = clubevents.sent_panel(book, asked.plan)
+    elif panel and not panel["missing"]:
         event = book.event(asked.event)
         named = dict(zip(book.terms["TermID"], book.terms["Semester"]))
         panel["came_href"] = attendance.link_for(identity, event, str(named.get(event["term_id"]) or ""))
         panel["came"] = pd.notna(event["attendance"])
     return render.page(request, "events.html", context | {
         "v": view, "asked": asked, "panel": panel,
-        "here": asked.href(), "closed": asked.href(event=None),
-        "month_href": asked.href(view="month", event=None), "list_href": asked.href(view="list", event=None),
+        "here": asked.href(), "closed": asked.href(event=None, plan=None),
+        "month_href": asked.href(view="month", event=None, plan=None), "list_href": asked.href(view="list", event=None, plan=None),
     }, status=code)
 
 
@@ -246,7 +249,7 @@ def link(request: Request, form: FormData = Depends(_form), identity: Identity =
         # As on the Streamlit page: a row counts if it is ticked, or if its event was changed from the guess.
         if raw in ticked or event != suggested[charge]:
             pairs.append((charge, event))
-    back = asked.href(event=None)
+    back = asked.href(event=None, plan=None)
     if not pairs:
         render.flash(request, "warn", "Nothing was linked. Tick the purchases to link, or pick the right event for one.")
         return RedirectResponse(back + "#matches", status_code=303)

@@ -17,7 +17,7 @@ import pandas as pd
 import attendance
 import eventplan
 from ais_fmd.data import repositories as repo
-from ais_fmd.domain import plan_costs
+from ais_fmd.domain import plan_costs, plan_details
 
 
 @dataclass
@@ -29,6 +29,11 @@ class Projected:
 def _number(value: object) -> float:
     number = pd.to_numeric(value, errors="coerce")
     return 0.0 if pd.isna(number) else float(number)
+
+
+def plan_href(semester: str, committee: int, planned_id: int, *, scoped: bool) -> str:
+    """A planned event's own form. A VP's address names no committee: theirs is the only one they have."""
+    return eventplan.Asked(semester=semester, committee=None if scoped else committee).href(open=f"p:{planned_id}")
 
 
 def of_term(plans: tuple[int, ...] | None | bool, events: pd.DataFrame, semester: str, names: dict[int, str], *, scoped: bool) -> Projected:
@@ -55,7 +60,8 @@ def of_term(plans: tuple[int, ...] | None | bool, events: pd.DataFrame, semester
         out.rows.append({
             "day": None if pd.isna(day) else day.date(), "title": str(row.get("title") or ""), "committee_id": committee,
             "committee": names.get(committee, ""), "cost": cost, "people": int(_number(row.get("expected_attendance"))) or None, "event": event,
-            "href": eventplan.Asked(semester=semester, committee=None if scoped else committee).href(open=f"p:{int(row['planned_event_id'])}"),
+            "id": int(row["planned_event_id"]), "sent": event is None and pd.notna(day) and plan_details.clean(row)["stage"] in plan_details.SENT,
+            "href": plan_href(semester, committee, int(row["planned_event_id"]), scoped=scoped),
         })
     out.rows.sort(key=lambda r: (r["day"] or date.max, r["title"].lower()))
     return out

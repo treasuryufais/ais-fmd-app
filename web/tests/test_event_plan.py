@@ -216,8 +216,8 @@ def test_officers_and_up_open_the_plan(visit, history, person):
     assert answer.status_code == 200
     text = _text(answer)
     assert "rough budget for Fall 2027" in text and ">GBM</b>" in text and f"Suggestions ({len(_rows(text))})" in text
-    for label in ("Rough budget", "Spent", "Planned", "Left"):
-        assert f"{label}</dt>" in text
+    for label in ("Rough budget</dt>", "Spent</dt>", "Planned</dt>", "<dt>Left after"):
+        assert label in text
     # A view of Events, or for a VP the first half of My Plan.
     # A VP's plan is a page of its own; for everyone else it is a view of Events.
     assert ('aria-current="page">Plan</a>' in answer.text) is (person != "vp") and ('class="subtabs"' in answer.text) is (person != "vp")
@@ -344,8 +344,8 @@ def test_a_rows_costs_are_the_charges_linked_to_its_past_events(history):
         linked = [float(r[3] or 0) for r in sorted(rec.profile.evidence_rows, key=lambda r: r[0], reverse=True)]
         costs = [c for c in linked if c > 0]
         if costs:
-            assert row["cost"] == f"Average {eventplan.whole(sum(costs) / len(costs))}"
-            assert row["also"] == (f"Last {eventplan.whole(linked[0])}" if linked[0] else "Last: none linked")
+            assert row["also"] == f"Average {eventplan.whole(sum(costs) / len(costs))}"
+            assert row["cost"] == (f"Last {eventplan.whole(linked[0])}" if linked[0] else "Last: none linked")
         else:
             assert row["cost"] == "No charges linked"
 
@@ -361,7 +361,7 @@ def test_a_doubted_estimate_still_opens_on_the_average_the_list_shows(history):
     # With no charge linked to any past one there is no average to start from.
     bare = dataclasses.replace(rec, excluded_from_total=True, profile=dataclasses.replace(rec.profile, evidence_rows=()))
     book.by_wk[MIXER] = bare
-    assert eventplan.editor(book, dataclasses.replace(book.asked, open=f"s:{MIXER}"))["v"]["rough"] == "0.00"
+    assert eventplan.editor(book, dataclasses.replace(book.asked, open=f"s:{MIXER}"))["v"]["rough"] == ""
 
 
 def test_an_old_address_with_the_groups_and_switches_still_opens(visit, history):
@@ -628,9 +628,9 @@ def test_editing_a_planned_event_and_undoing_it(visit, history):
     ({"end": "25:00"}, "Times need to look like 6:30 PM or 18:30, or be left empty."),
     ({"people": "a few"}, "People expected has to be a whole number from 0 to 5,000."),
     ({"people": "5001"}, "People expected has to be a whole number from 0 to 5,000."),
-    ({"rough": "-1"}, "Rough cost has to be between $0 and $50,000."),
-    ({"rough": "nan"}, "Rough cost has to be between $0 and $50,000."),
-    ({"rough": "50001"}, "Rough cost has to be between $0 and $50,000."),
+    ({"rough": "-1"}, "Cost has to be between $0 and $50,000."),
+    ({"rough": "nan"}, "Cost has to be between $0 and $50,000."),
+    ({"rough": "50001"}, "Cost has to be between $0 and $50,000."),
     ({"day": ""}, "Pick a date for the event."),
     ({"day": "2028-03-01"}, "isn't in Fall 2027"),
     ({"title": "   "}, "Every event needs a name."),
@@ -770,10 +770,10 @@ def test_restoring_with_nothing_skipped_is_refused(visit, history):
 def test_suggestions_stay_off_the_calendar_until_asked_for(visit, history):
     browser = visit("treasurer")
     plain = _text(browser.get(_here()))
-    assert 'data-state="suggested"' not in plain and "Suggested, not planned yet" not in plain
+    assert 'data-state="suggested"' not in plain and "</i>Suggested</span>" not in plain
     assert re.search(r'href="[^"]*suggest=1">Show them on the calendar</a>', plain)
     shown = _text(browser.get(_here(suggest=True, span="semester")))
-    assert shown.count('data-state="suggested"') >= 7 and "Suggested, not planned yet" in shown
+    assert shown.count('data-state="suggested"') >= 7 and "</i>Suggested</span>" in shown
     assert 'href="/events/plan?semester=Fall+2027&committee=5&span=semester">Take them off the calendar</a>' in shown
     # The + opens the suggestion filled in; it adds nothing by itself.
     assert f'class="pc-pick" href="/events/plan?semester=Fall+2027&committee=5&span=semester&suggest=1&open=s%3A{GBM1}"' in shown
@@ -1208,8 +1208,8 @@ def test_the_top_says_what_is_spent_planned_and_left(visit, history):
     browser = visit("treasurer")
     _planned(cost=120.0)
     text = _text(browser.get(_here()))
-    figures = dict(re.findall(r"<dt>(?:<i[^>]*></i>)?([^<]+)</dt>\s*<dd>([^<]+)</dd>", text))
-    assert figures == {"Rough budget": "$5,371", "Spent": "$0", "Planned": "$120", "Left": "$5,251"}
+    figures = {name.strip(): amount for name, _, amount in re.findall(r"<dt>(?:<i[^>]*></i>)?([^<]+)(.*?)</dt>\s*<dd>([^<]+)</dd>", text, re.S)}
+    assert figures == {"Rough budget": "$5,371", "Spent": "$0", "Planned": "$120", "Left after the plan": "$5,251"}
     assert "Of a $5,371 rough budget: $0 spent, $120 planned, $5,251 left." in text
     book = _book()
     room = eventplan.whole(book.fit.target - book.spent - book.ahead)
@@ -1220,7 +1220,7 @@ def test_the_top_says_what_is_spent_planned_and_left(visit, history):
     assert "past the 80% mark. It still fits the budget, with less kept for surprises." in _text(browser.get(_here()))
     _planned(title="Gala", day="2027-11-06", cost=1500.0)
     over = _text(browser.get(_here()))
-    assert "Over budget</dt>" in over and "This plan costs more than the budget. Move, trim or remove something." in over
+    assert "<dt>Over budget " in over and "This plan costs more than the budget. Move, trim or remove something." in over
     assert f"over by {eventplan.whole(6120 - book.planning_budget)}." in over
     assert "Your plan costs more than the budget." in _text(_now(visit, "vp").get(_here("vp")))
     assert "The committee can plan" not in over

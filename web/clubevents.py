@@ -22,6 +22,7 @@ import calendar
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from functools import cached_property
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
@@ -32,6 +33,7 @@ import boot  # noqa: F401
 import identity as who
 import memo
 import projected
+import sentplans
 import tables
 import timing
 import upload
@@ -89,6 +91,7 @@ class Scope:
     can_edit: bool               # the treasurer: sync, link, move, unlink
     can_add: bool                # link and confirm: the treasurer too (Mason, 2026-12-23: matching is not a VP's job)
     plans: tuple[int, ...] | None | bool = False     # whose projected costs they see: a VP's own, None for everyone's, False for none
+    sent: bool = False           # whether they see what other committees sent from their plans: anyone from a VP up
 
     def is_mine(self, committee_id: object) -> bool:
         """Whether this person sees money for an event booked to `committee_id`."""
@@ -111,6 +114,11 @@ class Book:
     money: pd.DataFrame          # the transactions this person may see money from
     today: date
     fresh: str = ""              # a VP between terms: the semester their pages open on (freshterm.py)
+
+    @cached_property
+    def sent(self) -> list[sentplans.Sent]:
+        """Planned events committees sent to the calendar, every semester. Read when a page asks: most that open this book don't."""
+        return sentplans.load(self.events) if self.scope.sent else []
 
     def event(self, event_id: int):
         hit = self.events[self.events["event_id"] == event_id]
@@ -139,6 +147,7 @@ def scope_of(identity: Identity) -> Scope:
         scoped=scoped, lines=lines, title=vp_committees.title_for(identity.committee_id) if scoped else "",
         can_edit=can_edit, can_add=can_edit,
         plans=tuple(sorted(lines)) if scoped else None if identity.can(Role.TREASURER) else False,
+        sent=identity.can(Role.OFFICER),
     )
 
 
@@ -171,6 +180,7 @@ class Asked:
     levels: tuple[str, ...] = USUAL_LEVELS
     order: str = ""
     event: int | None = None
+    plan: int | None = None          # an event sent from a plan, open
 
     def href(self, **changes) -> str:
         """This view's address with some of it changed. Only what differs from the page's own start is written."""
@@ -192,6 +202,8 @@ class Asked:
             query.append(("sort", now["order"]))
         if now["event"] is not None:
             query.append(("event", str(now["event"])))
+        elif now["plan"] is not None:
+            query.append(("plan", str(now["plan"])))
         return ROUTE + (f"?{urlencode(query)}" if query else "")
 
 
@@ -224,7 +236,7 @@ def read(params, identity: Identity) -> Asked:
         semester=str(params.get("semester") or ""), committee=committee, mine=mine,
         view="list" if params.get("view") == "list" else "month",
         month=str(params.get("month") or ""), levels=levels,
-        order=str(params.get("sort") or ""), event=_whole(params.get("event")),
+        order=str(params.get("sort") or ""), event=_whole(params.get("event")), plan=_whole(params.get("plan")),
     )
 
 
@@ -258,9 +270,12 @@ def sync_status(book: Book) -> dict:
     }
 
 
-def semesters_with_events(book: Book) -> list[str]:
+def semesters_with_events(book: Book, sent: list | tuple = ()) -> list[str]:
     stored = set(book.events["term_id"].dropna()) if not book.events.empty else set()
-    return [s for s in ordered_semesters(book.terms) if term_id_for_semester(book.terms, s) in stored]
+    planned, known = {s.semester for s in sent}, ordered_semesters(book.terms)
+    # A plan can be for a semester the treasurer hasn't added yet, which comes after the ones there are.
+    ahead = [s.semester for s in sorted(sent, key=lambda s: s.day) if s.semester not in known]
+    return [s for s in known if term_id_for_semester(book.terms, s) in stored or s in planned] + list(dict.fromkeys(ahead))
 
 
 def _current(book: Book, semesters: list[str]) -> str:
@@ -268,7 +283,7 @@ def _current(book: Book, semesters: list[str]) -> str:
     if book.fresh in semesters:
         return book.fresh
     days = pd.to_datetime(book.events["event_date"]).dt.date
-    started = set(book.events.loc[days <= book.today, "term_id"])
+    started = set(book.events.loc[days <= book.today, "term_id"].dropna())
     return next((s for s in reversed(semesters) if term_id_for_semester(book.terms, s) in started), semesters[-1])
 
 
@@ -291,14 +306,24 @@ def _chip(book: Book, event, asked: Asked) -> dict:
     return {
         "id": int(event["event_id"]), "title": str(event["title"]), "meta": meta, "committee": committee,
         "tip": " · ".join(part for part in (str(event["title"]), location, owner) if part),
-        "href": asked.href(event=int(event["event_id"])),
+        "href": asked.href(event=int(event["event_id"]), plan=None),
         "note": not meta and not location.strip() and NOTE_WORDS.search(str(event["title"])) is not None,
         "past": event["day"] < book.today,
     }
 
 
-def _month(book: Book, rows: pd.DataFrame, asked: Asked) -> dict | None:
-    months = sorted({(day.year, day.month) for day in rows["day"]})
+def _sent_chip(book: Book, s: sentplans.Sent, asked: Asked) -> dict:
+    """An event sent from a plan. What it costs is not known here, so it cannot be shown."""
+    owner = book.names.get(s.committee_id, "")
+    return {
+        "id": f"plan-{s.id}", "title": s.title, "committee": s.committee_id, "href": asked.href(event=None, plan=s.id),
+        "meta": ([{"text": _clock(s.start)}] if s.start else []) + [{"text": s.status}],
+        "tip": " · ".join(part for part in (s.title, s.place, owner) if part), "note": False, "past": s.day < book.today, "tentative": not s.final,
+    }
+
+
+def _month(book: Book, rows: pd.DataFrame, asked: Asked, sent: list) -> dict | None:
+    months = sorted({(day.year, day.month) for day in [*rows["day"], *(s.day for s in sent)]})
     if not months:
         return None
     keys = [f"{year}-{month:02d}" for year, month in months]
@@ -309,6 +334,8 @@ def _month(book: Book, rows: pd.DataFrame, asked: Asked) -> dict | None:
     chips: dict[date, list[dict]] = {}
     for _, event in rows.sort_values(["day", "start_time"], na_position="last").iterrows():
         chips.setdefault(event["day"], []).append(_chip(book, event, asked))
+    for s in sent:
+        chips.setdefault(s.day, []).append(_sent_chip(book, s, asked))
     weeks = []
     for week in calendar.Calendar(firstweekday=calendar.SUNDAY).monthdatescalendar(year, month):     # weeks start on Sunday, as on Plan
         days = []
@@ -320,23 +347,24 @@ def _month(book: Book, rows: pd.DataFrame, asked: Asked) -> dict | None:
         weeks.append(days)
     agenda = [{"weekday": f"{day:%a}", "number": day.day, "today": day == book.today, "chips": chips[day]}
               for day in sorted(chips) if (day.year, day.month) == (year, month)]
-    present = set(rows["committee_id"].dropna().astype(int))
+    present = set(rows["committee_id"].dropna().astype(int)) | {s.committee_id for s in sent}
     return {
-        "tabs": [{"label": f"{calendar.month_abbr[m]} {y}", "href": asked.href(month=key, event=None), "on": key == chosen}
+        "tentative": any(not s.final for s in sent),
+        "tabs": [{"label": f"{calendar.month_abbr[m]} {y}", "href": asked.href(month=key, event=None, plan=None), "on": key == chosen}
                  for (y, m), key in zip(months, keys)],
         "label": f"{calendar.month_name[month]} {year}", "weeks": weeks, "agenda": agenda,
         "legend": [{"committee": c, "name": book.names.get(c, "")} for c in COLOURED if c in present],
     }
 
 
-def _list(book: Book, rows: pd.DataFrame, asked: Asked) -> dict:
+def _list(book: Book, rows: pd.DataFrame, asked: Asked, sent: list) -> dict:
     drawn = []
     for _, event in rows.sort_values("day").iterrows():
         attendance = pd.to_numeric(event["attendance"], errors="coerce")
         spent = float(event["Spent"]) if event["Spent"] > 0 else None
         drawn.append({
             "id": int(event["event_id"]), "day": event["day"], "date": f"{event['day']:%a %b} {event['day'].day}",
-            "title": str(event["title"]), "href": asked.href(event=int(event["event_id"])),
+            "title": str(event["title"]), "href": asked.href(event=int(event["event_id"]), plan=None),
             "committee": book.names.get(int(event["committee_id"]), "") if pd.notna(event["committee_id"]) else "",
             "location": _text(event["location"]),
             "attendance": None if pd.isna(attendance) else int(attendance),
@@ -344,11 +372,15 @@ def _list(book: Book, rows: pd.DataFrame, asked: Asked) -> dict:
             "each": spent / float(attendance) if spent and not pd.isna(attendance) and attendance else None,
             "status": _text(event["status"]),
         })
+    drawn += [{"id": f"plan-{s.id}", "day": s.day, "date": f"{s.day:%a %b} {s.day.day}", "title": s.title, "href": asked.href(event=None, plan=s.id),
+               "committee": book.names.get(s.committee_id, ""), "location": s.place, "attendance": None, "spent": None, "projected": None,
+               "each": None, "status": s.status} for s in sent]
+    drawn.sort(key=lambda row: row["day"])
     columns = [c for c in LIST if c.key != "projected" or book.scope.plans is not False]
     ordered, spec = tables.order(drawn, columns, asked.order)
     return {
         "projected": sum(row["projected"] or 0.0 for row in drawn) if book.scope.plans is not False else None,
-        "rows": ordered, "headers": tables.headers(columns, spec, lambda order: asked.href(order=order, event=None)),
+        "rows": ordered, "headers": tables.headers(columns, spec, lambda order: asked.href(order=order, event=None, plan=None)),
         "spent": sum(row["spent"] or 0.0 for row in drawn),
         "came": sum(row["attendance"] or 0 for row in drawn),
     }
@@ -359,7 +391,7 @@ def _projected(plans: list[dict], rows: pd.DataFrame, asked: Asked) -> dict:
     spent = dict(zip(rows["event_id"].astype(int), rows["Spent"]))
     drawn = [row | {"date": f"{row['day']:%a %b} {row['day'].day}" if row["day"] else "No date yet",
                     "spent": float(spent.get(row["event"], 0.0)) or None,
-                    "panel": asked.href(event=row["event"]) if row["event"] in spent else ""} for row in plans]
+                    "panel": asked.href(event=row["event"]) if row["event"] in spent else asked.href(event=None, plan=row["id"]) if row["sent"] else ""} for row in plans]
     missing, n = sum(1 for row in drawn if not row["cost"]), len(drawn)
     return {
         "rows": drawn, "total": sum(row["cost"] for row in drawn), "spent": sum(row["spent"] or 0.0 for row in {r["event"] or id(r): r for r in drawn}.values()),
@@ -385,7 +417,7 @@ def _matches(book: Book, suggestions: list, choices: list[int], asked: Asked) ->
     return {
         "rows": rows,
         "levels": [{"label": level, "on": level in asked.levels,
-                    "href": asked.href(levels=tuple(l for l in LEVELS if (l in asked.levels) != (l == level)), event=None)}
+                    "href": asked.href(levels=tuple(l for l in LEVELS if (l in asked.levels) != (l == level)), event=None, plan=None)}
                    for level in LEVELS],
         "choices": [{"id": event_id, "name": book.event_name(event_id)} for event_id in choices],
         "can_add": scope.can_add,
@@ -402,7 +434,7 @@ def term_view(book: Book, asked: Asked) -> dict:
     this person may book a purchase to). The link route checks against both.
     """
     scope = book.scope
-    semesters = semesters_with_events(book)
+    semesters = semesters_with_events(book, book.sent)
     if not semesters:
         return {"semesters": [], "suggested": {}, "choices": []}
     semester = asked.semester if asked.semester in semesters else _current(book, semesters)
@@ -410,13 +442,16 @@ def term_view(book: Book, asked: Asked) -> dict:
     rows = book.events[book.events["term_id"] == term_id].copy()
     rows["day"] = pd.to_datetime(rows["event_date"]).dt.date
     plans = projected.of_term(scope.plans, book.events, semester, book.names, scoped=scope.scoped)
-    present = sorted({int(c) for c in rows["committee_id"].dropna()} | {r["committee_id"] for r in plans.rows}, key=lambda c: book.names.get(c, ""))
+    sent = [s for s in book.sent if s.semester == semester]
+    present = sorted({int(c) for c in rows["committee_id"].dropna()} | {r["committee_id"] for r in plans.rows} | {s.committee_id for s in sent}, key=lambda c: book.names.get(c, ""))
     committee = asked.committee if asked.committee in present else None
     if scope.scoped:
         if asked.mine:
-            rows = rows[rows["committee_id"].map(scope.is_mine)]
+            rows = rows[rows["committee_id"].map(scope.is_mine).astype(bool)]
+            sent = [s for s in sent if scope.is_mine(s.committee_id)]
     elif committee is not None:
         rows = rows[rows["committee_id"] == committee]
+        sent = [s for s in sent if s.committee_id == committee]
     asked = Asked(**{**asked.__dict__, "semester": semester, "committee": committee})
 
     spending = events_domain.event_spending(book.money, book.links)
@@ -444,11 +479,12 @@ def term_view(book: Book, asked: Asked) -> dict:
 
     held = rows[rows["day"] <= book.today]
     attended = held["attendance"].dropna()
+    total, past = len(rows) + len(sent), len(held) + sum(1 for s in sent if s.day <= book.today)
     costed = rows[rows["Spent"] > 0]
     to_review = [s for s in term_suggestions if s.confidence != events_domain.LOW]
     guessed = float(rows["Inferred"].sum())
     tiles = [
-        {"label": "Events", "value": f"{len(rows):,}", "note": f"{len(held):,} so far, {len(rows) - len(held):,} to come"},
+        {"label": "Events", "value": f"{total:,}", "note": f"{past:,} so far, {total - past:,} to come"},
         {"label": "Your spending linked" if scope.scoped else "Spending linked",
          "value": format_currency(float(costed["Spent"].sum())),
          "note": f"across {len(costed):,} events" + (f" · {format_currency(guessed)} not yet confirmed" if guessed > 0 else "")},
@@ -465,8 +501,8 @@ def term_view(book: Book, asked: Asked) -> dict:
         "semesters": semesters, "semester": semester, "asked": asked,
         "committees": [{"id": c, "name": book.names.get(c, str(c))} for c in present], "committee": committee,
         "tiles": tiles, "projected": costs, "to_review": len(to_review),
-        "month": _month(book, rows, asked) if asked.view == "month" else None,
-        "list": _list(book, rows, asked) if asked.view == "list" else None,
+        "month": _month(book, rows, asked, sent) if asked.view == "month" else None,
+        "list": _list(book, rows, asked, sent) if asked.view == "list" else None,
         "matches": None if scope.scoped else _matches(book, term_suggestions, choices, asked),
         "suggested": {s.transaction_id: s.event_id for s in term_suggestions}, "choices": choices,
     }
@@ -609,6 +645,20 @@ def panel(book: Book, event_id: int) -> dict:
                      "another event moves here."),
         }
     return out
+
+
+def sent_panel(book: Book, plan_id: int) -> dict:
+    """An event a committee sent from its plan: what every VP may know of it, and a way to the plan for whoever may open it."""
+    s = next((s for s in book.sent if s.id == plan_id), None)
+    if s is None:
+        return {"missing": True, "id": plan_id, "title": "Event"}
+    start, end, owner = _clock(s.start) if s.start else "", _clock(s.end) if s.end else "", book.names.get(s.committee_id, "")
+    facts = [("When", f"{s.day:%A, %b} {s.day.day}" + (f", {start}" if start else "") + (f" to {end}" if start and end else ""))]
+    if s.place:
+        facts.append(("Where", s.place))
+    facts.append(("Stage", "Finalized" if s.final else "On calendar. Details may still change."))
+    return {"missing": False, "id": plan_id, "title": s.title, "owner": owner or "No committee", "facts": facts, "description": "", "sent": True,
+            "plan_href": projected.plan_href(s.semester, s.committee_id, s.id, scoped=book.scope.scoped) if book.scope.is_mine(s.committee_id) else ""}
 
 
 # --- Reading a file to sync --------------------------------------------------------------

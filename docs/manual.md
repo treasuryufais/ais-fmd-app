@@ -102,6 +102,15 @@ so is the semester you picked. Your plan is your own estimate. It doesn't move o
   suggested on several dates, you can add them all at once. **Stop suggesting** takes it off the list; bring it back
   under **More**. **More** also shows the suggestions on the calendar and adds all that fit the budget.
 - **Add event** adds one by hand. So does pressing a day's number.
+- **Owner** is who is running the event, so everybody on the committee knows whom to ask. Type a name once and it is
+  offered the next time.
+- **Stage** says how far along it is: **Idea**, **On calendar** or **Finalized**. An idea stays between your committee and
+  the treasurer. **Room requested** and **Marketing requested** are ticks of their own, so an event can have both, at any
+  stage. On the calendar an idea has a dashed outline, an event on the calendar is light blue and a final one is solid blue.
+- **Send it to the calendar when it is ready.** Tick the event in the list under the calendar, or in the spreadsheet, and
+  press **Send to calendar**. Every VP then sees it in Events, and on their own plan in grey. They see its name, date,
+  time, place, committee and stage. They don't see its cost, notes, owner or how many people you expect. It needs a date
+  first. To take it back, set its stage to Idea.
 - **The cost** of an event is either one rough figure or a list. Open **Itemize the cost** and list
   what you will buy (Pizza, 10 at $15); the list adds itself up and its total becomes the cost. The
   buttons under Rough cost fill in what that kind of event cost before.
@@ -111,10 +120,10 @@ so is the semester you picked. Your plan is your own estimate. It doesn't move o
   only sports with games that semester are listed. Pick a game to plan something around it. Dates and times come from
   floridagators.com and change here as they are announced. **Download** saves the club calendar and your plan as a
   spreadsheet laid out like the club's event schedule, with a sheet for each semester: put a copy in the Drive as a backup.
-- The top of the page keeps score with four figures. **Budget** is what the treasurer set for that
+- The top of the page keeps score. The large figure is what your plan leaves. **Budget** is what the treasurer set for that
   semester. If they have not set one yet it says **Rough budget** instead: what your committee had in
   the same season last year. **Spent** is what the bank has reported. **Planned** is the cost of your events still to
-  come, and of past ones until the treasurer uploads the statements with their charges. **Left** is the budget minus both. The mark on the bar, "Plan up to here (80%)", leaves a
+  come, and of past ones until the treasurer uploads the statements with their charges. **Left after your plan** is the budget minus both. The mark on the bar, "Plan up to here (80%)", leaves a
   fifth of the budget free for charges nobody planned.
 - The calendar saves as you go. There is no Submit. **Undo last change** takes back the last thing you did.
 - There is **one plan per committee per semester**. You and the treasurer both see it and can both
@@ -135,8 +144,9 @@ so is the semester you picked. Your plan is your own estimate. It doesn't move o
 
 **The spreadsheet** has every event as a row. Good for typing or pasting a whole list.
 
-- **The rows** are event, date, start, end, location, people expected, cost and note. Type in the empty rows, or
-  copy rows in Excel and paste them into the first box (columns in that order; times like 6:30 PM are fine).
+- **The rows** are event, date, start, end, location, owner, people expected, cost, progress (stage, room, marketing) and
+  notes. Type in the empty rows, or copy rows in Excel and paste them into the first box (event, date, start, end,
+  location, owner, people, cost, notes, in that order; times like 6:30 PM are fine). **Send to calendar** saves what you typed too.
   In a narrow window the sheet scrolls sideways and the event's name stays put. Enter goes down, Tab goes across. Press **Save plan**.
   Nothing is saved until you do. If one row has a problem, nothing is saved, your typing stays, and the
   page says which row.
@@ -152,7 +162,8 @@ set.
 
 ### 4. Events: what is the club doing, and what did ours cost?
 
-The club calendar, with what each of your own events cost once the treasurer has matched its charges. Click an event
+The club calendar, with what each of your own events cost once the treasurer has matched its charges. Events the
+committees sent from their plans are on it too: a dashed one is **Not final yet**, so its details may still change. Click an event
 to see its purchases. Events with a cost in your plan show it too, and **Projected costs**, under the calendar, lists
 everything in your plan with what you expected it to cost beside what was spent. You see your own committee's only.
 

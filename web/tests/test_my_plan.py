@@ -90,7 +90,8 @@ def _whole(amount: float) -> str:
 def _money(text: str) -> dict[str, str]:
     """The budget card's figures by name."""
     card = text.split('<section class="card planfit', 1)[1].split("</section>")[0]
-    return dict(re.findall(r"<dt>(?:<i[^>]*></i>)?([^<]*)</dt>\s*<dd>([^<]*)</dd>", card))
+    figures = re.findall(r"<dt>(?:<i[^>]*></i>)?([^<]*)(.*?)</dt>\s*<dd>([^<]*)</dd>", card, re.S)
+    return {name.strip().replace("Left after your plan", "Left"): amount for name, _, amount in figures}
 
 
 def _sheet(text: str) -> list[dict]:
@@ -102,7 +103,10 @@ def _sheet(text: str) -> list[dict]:
         for box in re.findall(r"<input[^>]*>", row):
             name = re.search(r'name="(\w+)-\d+"', box).group(1)
             value = re.search(r' value="([^"]*)"', box).group(1)
-            cells[name] = "checked" in box if name == "remove" else html.unescape(value)
+            ticked = " checked" in box
+            cells[name] = ticked if name in ("remove", "pick") else ("1" if ticked else "") if name in page_module.TICKS else html.unescape(value)
+        for name, options in re.findall(r'<select[^>]*name="(\w+)-\d+"[^>]*>(.*?)</select>', row, re.S):
+            cells[name] = re.search(r'value="(\w+)" selected', options).group(1)
         rows.append(cells)
     return rows
 
@@ -113,9 +117,10 @@ def _save(browser, change=lambda rows: None, address: str = NEXT_SHEET, back: st
     change(rows)
     fields = {"back": back or address}
     for at, row in enumerate(rows):
-        fields |= {f"{name}-{at}": value for name, value in row.items() if name != "remove"}
-        if row.get("remove"):
-            fields[f"remove-{at}"] = "1"
+        # As a browser does, a box that isn't ticked sends nothing.
+        boxes = ("remove", "pick", *page_module.TICKS)
+        fields |= {f"{name}-{at}": value for name, value in row.items() if name not in boxes}
+        fields |= {f"{name}-{at}": "1" for name in boxes if row.get(name)}
     return browser.post(SAVE, data=fields | more)
 
 
@@ -316,7 +321,8 @@ def test_the_calendar_and_the_spreadsheet_show_the_same_events(visit):
     assert "February 2027" in month and "Bowling Night" in month and "$320" in month and f'data-id="p:{bowling}"' in month
     rows = _sheet(browser.get(NEXT_SHEET).text)
     assert rows[0].pop("was") and rows[0] == {"id": str(bowling), "title": "Bowling Night", "day": "2027-02-12", "start": "19:00", "end": "21:30",
-                       "place": "Reitz Union", "people": "40", "cost": "320.00", "note": "Lanes for two hours", "remove": False}
+                       "place": "Reitz Union", "people": "40", "cost": "320.00", "note": "Lanes for two hours", "remove": False,
+                       "pick": False, "owner": "", "stage": "idea", "room": "", "marketing": ""}
     assert rows[1]["title"] == "Someday" and rows[1]["day"] == "" and len(rows) == 2 + page_module.BLANK_ROWS
     assert "Consulting only" not in month
     listed = re.sub(r"<[^>]+>", " ", month.split('id="yourplan"', 1)[1].split("</section>")[0])
@@ -401,21 +407,24 @@ def test_times_and_a_place_typed_into_the_spreadsheet_are_kept_and_open_in_the_e
     assert not row["start_time"] and (row["end_time"], row["location"]) == ("21:30", "Level 1")
 
 
-def test_a_sheet_left_open_from_before_times_and_places_does_not_clear_them(visit):
+@pytest.mark.parametrize("groups", [page_module.LATER, page_module.LATER[1:]], ids=["before times and places", "before owners and stages"])
+def test_a_sheet_left_open_from_before_some_columns_does_not_clear_them(visit, groups):
     """It sends neither the cells nor what they held, so only what it does send is its to change."""
-    _planned("Bowling", "2027-02-12", 320.0, start_time="19:00", end_time="21:30", location="Reitz Union")
-    browser = visit("vp")
+    told = {"start_time": "19:00", "end_time": "21:30", "location": "Reitz Union", "owner": "Ana", "stage": "final", "room_requested": True,
+            "marketing_requested": True}
+    _planned("Bowling", "2027-02-12", 320.0, **told)
+    browser, gone = visit("vp"), [cell for group in groups for cell in group]
 
     def change(rows):
         for row in rows:
-            for cell in page_module.SINCE:
+            for cell in gone:
                 del row[cell]
             if row["was"]:
-                row["was"] = json.dumps(json.loads(row["was"])[:6])
+                row["was"] = json.dumps(json.loads(row["was"])[:-len(gone)])
         rows[0]["cost"] = "400"
     assert _save(browser, change).status_code == 303
     [row] = _plan()
-    assert float(row["estimated_cost"]) == 400.0 and (row["start_time"], row["end_time"], row["location"]) == ("19:00", "21:30", "Reitz Union")
+    assert float(row["estimated_cost"]) == 400.0 and {k: row[k] for k in told} == told
 
 
 @pytest.mark.parametrize("typed, kept", [("18:30", "18:30"), ("6:30 PM", "18:30"), ("7pm", "19:00"), ("12 a.m.", "00:00"), ("12:05 PM", "12:05"),

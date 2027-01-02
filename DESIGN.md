@@ -99,6 +99,11 @@ typeface exchanged for this site's as each is built (`web/charts.py`, `SITE`).
   It stays at the top: Safari on an iPhone floats its own bar at the bottom.
 - **A choice of one** (`.subtabs`, `.segs`, `.segmented`): a grey track with the chosen item raised in
   white. Use it for views of one thing, never for actions.
+- **How settled a planned event is** reads from its outline and fill, and is said in words in its label: dashed outline for
+  an idea, tinted for on the calendar, solid action blue for finalized. On Events a sent event that isn't final is dashed
+  and says "Not final yet".
+- **Editing an event** happens in a drawer on the right (`dialog.planeditor`), so the calendar stays in view. On a phone it
+  fills the screen.
 - **Buttons:** one primary per region, solid `--action` with white text. Every other button is thick
   glass. Destructive actions ask first.
 - **Tables:** real `<table>`s in a pane, hairline row rules, no column rules, 40px rows. On a phone each
