@@ -146,7 +146,7 @@ so is the semester you picked. Your plan is your own estimate. It doesn't move o
 
 - **The rows** are event, date, start, end, location, owner, people expected, cost, progress (stage, room, marketing) and
   notes. Type in the empty rows, or copy rows in Excel and paste them into the first box (event, date, start, end,
-  location, owner, people, cost, in that order; times like 6:30 PM are fine). **Send to calendar** saves what you typed too.
+  location, owner, people, cost, notes, in that order; times like 6:30 PM are fine). **Send to calendar** saves what you typed too.
   In a narrow window the sheet scrolls sideways and the event's name stays put. Enter goes down, Tab goes across. Press **Save plan**.
   Nothing is saved until you do. If one row has a problem, nothing is saved, your typing stays, and the
   page says which row.
