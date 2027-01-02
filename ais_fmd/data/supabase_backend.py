@@ -1845,7 +1845,8 @@ class SupabaseBackend(Backend):
             "fixed_cost": fixed,
             "per_head_cost": per_head,
             "source": source if source in ("manual", "suggested") else "manual",
-            "suggestion_key": text("suggestion_key"),
+            # Not trimmed: what is stored after the key (plan_costs, plan_details) starts with a line break.
+            "suggestion_key": None if blank(event.get("suggestion_key")) else str(event["suggestion_key"]),
         }, None
 
     def replace_planned_events(
