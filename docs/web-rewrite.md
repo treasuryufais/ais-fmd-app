@@ -1270,6 +1270,11 @@ Streamlit page still reads it; nothing on this page reads or writes it.
   written. It carries a fingerprint of the plan it was drawn from, so a plan changed in the planner or by the
   treasurer meanwhile is refused (409), never overwritten. An event priced by a list of items shows its total
   and keeps its list.
+- **Start, end and location are columns too (2027-01-01, after the membership VP's notes)**, with people expected and the
+  note; the list under the calendar shows the same, and the event's form already edited them. They are existing columns
+  of `planned_events`, so no database change. Of the three only what was changed is written, and a page left open from
+  before they existed cannot clear them. Times are read as 18:30, 6:30 PM or 7pm. Owner and progress are not built: they
+  need new columns.
 - Rows can be pasted from Excel, Enter goes down a column, and leaving with unsaved rows asks first
   (`static/plansheet.js`). Without JavaScript the form still saves; there are four empty rows each time.
 - **The charts are of this plan and this semester**: planned and spent by month, and the plan by kind of event.

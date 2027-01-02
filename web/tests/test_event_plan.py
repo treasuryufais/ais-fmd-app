@@ -624,8 +624,8 @@ def test_editing_a_planned_event_and_undoing_it(visit, history):
 
 
 @pytest.mark.parametrize("changes, words", [
-    ({"start": "7pm"}, "Times need to look like 18:30, or be left empty."),
-    ({"end": "25:00"}, "Times need to look like 18:30, or be left empty."),
+    ({"start": "half seven"}, "Times need to look like 6:30 PM or 18:30, or be left empty."),
+    ({"end": "25:00"}, "Times need to look like 6:30 PM or 18:30, or be left empty."),
     ({"people": "a few"}, "People expected has to be a whole number from 0 to 5,000."),
     ({"people": "5001"}, "People expected has to be a whole number from 0 to 5,000."),
     ({"rough": "-1"}, "Rough cost has to be between $0 and $50,000."),

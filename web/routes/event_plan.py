@@ -270,7 +270,7 @@ async def save(request: Request, identity: Identity = Depends(_gate)):
     start, start_ok = eventplan.clock(typed["start"])
     end, end_ok = eventplan.clock(typed["end"])
     if not (start_ok and end_ok):
-        problems.append("Times need to look like 18:30, or be left empty.")
+        problems.append("Times need to look like 6:30 PM or 18:30, or be left empty.")
     people = eventplan._whole_number(typed["people"] or "0")  # noqa: SLF001
     if people is None or people > eventplan.MOST_PEOPLE:
         problems.append(f"People expected has to be a whole number from 0 to {eventplan.MOST_PEOPLE:,}.")

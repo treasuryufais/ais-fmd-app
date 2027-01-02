@@ -75,7 +75,7 @@ _LEAD = {PLANNED: "Planned", SUGGESTED: "Suggested", SUGGESTED_OVER: "Suggested,
 MOST_PEOPLE, MOST_PER_HEAD, MOST_PLACE = 5000, 1000.0, 120
 ROW_FIELDS = ("event_date", "title", "kind", "estimated_cost", "expected_attendance", "start_time", "end_time",
               "location", "fixed_cost", "per_head_cost", "source", "suggestion_key", "note", "cost_items")
-_TIME = re.compile(r"^\s*([01]?\d|2[0-3]):([0-5]\d)\s*$")
+_TIME = re.compile(r"^\s*(\d{1,2})(?::([0-5]\d))?\s*(?:([ap])\.?m\.?)?\s*$", re.I)
 
 
 # --- Small words -----------------------------------------------------------------------------
@@ -107,11 +107,18 @@ def text(value) -> str:
 
 
 def clock(typed: str) -> tuple[str | None, bool]:
-    """(normalised 'HH:MM' or None, valid)."""
+    """(normalised 'HH:MM' or None, valid). Takes 18:30, 6:30 PM and 7pm."""
     if not typed.strip():
         return None, True
     match = _TIME.match(typed)
-    return (f"{int(match.group(1)):02d}:{match.group(2)}", True) if match else (None, False)
+    if not match or not (match.group(2) or match.group(3)):
+        return None, False
+    hour, half = int(match.group(1)), (match.group(3) or "").lower()
+    if not (1 <= hour <= 12 if half else hour <= 23):
+        return None, False
+    if half:
+        hour = hour % 12 + (12 if half == "p" else 0)
+    return f"{hour:02d}:{match.group(2) or '00'}", True
 
 
 def _clock12(typed: str | None) -> str | None:
@@ -887,6 +894,8 @@ def _plan_list(book: Book, asked: Asked) -> dict:
             "itemized": plural(len(row.get("cost_items") or []), "item") if row.get("cost_items") else "",
             "day": fmt(day.date()) if pd.notna(day) else "Not dated yet",
             "waiting": statements.WAITING if pd.notna(day) and statements.waiting(day.date(), book.today, book.opens) else "",
+            "at": " to ".join(t for t in (_clock12(text(row.get(k))) for k in ("start_time", "end_time")) if t),
+            "place": text(row.get("location")), "note": text(row.get("note")),
             "people": f"{int(row['expected_attendance']):,}" if row.get("expected_attendance") else "",
             "cost": format_currency(cost) if cost > 0 else "",
             "apart": apart.of(row, book.committee_id) is not None,

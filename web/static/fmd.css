@@ -1153,33 +1153,38 @@ table.plansheet .control { width: 100%; min-width: 0; height: 44px; border: 0; b
 table.plansheet .control:hover { background-color: var(--fill); }
 table.plansheet .control:focus { background-color: var(--card); outline: 2px solid var(--ring); outline-offset: -2px; }
 table.plansheet .control.num { text-align: right; font-variant-numeric: tabular-nums; }
-table.plansheet td:nth-child(1) { min-width: 220px; }
-table.plansheet td:nth-child(2) { width: 160px; }
-table.plansheet td:nth-child(3) { width: 96px; }
-table.plansheet td:nth-child(4) { width: 150px; }
-table.plansheet td:nth-child(5) { min-width: 180px; }
-table.plansheet td.act { width: 80px; text-align: center; }
-table.plansheet tfoot td { border: 0; padding: 0 14px; }
-@media (min-width: 701px) and (max-width: 960px) {
-  table.plansheet td:nth-child(1), table.plansheet td:nth-child(5) { min-width: 120px; }
-  table.plansheet td:nth-child(2) { width: 140px; }
-  table.plansheet td:nth-child(3), table.plansheet td.act { width: 72px; }
-  table.plansheet td:nth-child(4) { width: 136px; }
-  table.plansheet .control, .plansheet .itemcost { padding: 0 8px; }
-  .plansheet :is(thead th, tfoot th, tfoot td) { padding-left: 8px; padding-right: 8px; }
+table.plansheet .control.unset:not(:focus) { color: var(--ink-mute); }        /* a date or a time nobody has given */
+/* Event, date, starts, ends, location, people, cost, note, remove. Where they don't all fit the sheet scrolls sideways
+   inside itself and the event's name stays put, as a frozen column does. */
+table.plansheet td:nth-child(1) { min-width: 200px; }
+table.plansheet td:nth-child(2) { width: 148px; min-width: 148px; }
+table.plansheet td:nth-child(3), table.plansheet td:nth-child(4) { width: 116px; min-width: 116px; }
+table.plansheet td:nth-child(5) { min-width: 190px; }
+table.plansheet td:nth-child(6) { width: 88px; min-width: 88px; }
+table.plansheet td:nth-child(7) { width: 128px; min-width: 128px; }
+table.plansheet td:nth-child(8) { min-width: 200px; }
+table.plansheet td.act { width: 76px; text-align: center; }
+table.plansheet .control, .plansheet .itemcost { padding: 0 10px; }
+.plansheet :is(thead th, tfoot th, tfoot td) { padding-left: 10px; padding-right: 10px; }
+.grid thead th.two { white-space: normal; line-height: 1.2; }
+table.plansheet tfoot td { border: 0; }
+@media (min-width: 641px) {
+  .plansheet tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--card); }
+  .plansheet thead tr > :first-child { z-index: 2; }
+  .plansheet tbody tr:hover > :first-child { background: linear-gradient(var(--fill), var(--fill)), var(--card); }
 }
 .tick { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; cursor: pointer; }
-.plansheet .itemcost { display: inline-block; padding: 0 14px; white-space: nowrap; }
-.plansheet .sheetwait { display: block; padding: 0 14px 8px; white-space: normal; margin-top: -6px; font-size: 12.5px; color: var(--ink-soft); }
+.plansheet .itemcost { display: inline-block; white-space: nowrap; }
+.plansheet .sheetwait { display: block; padding: 0 10px 8px; white-space: normal; margin-top: -6px; font-size: 12.5px; color: var(--ink-soft); }
 .plansheet td a { color: inherit; font-weight: 600; text-underline-offset: 2px; }
 .plansheet tr.going .control, .plansheet tr.going .itemcost { text-decoration: line-through; color: var(--ink-mute); }
-@media (min-width: 701px) and (max-width: 960px) { .plansheet .itemcost { padding: 0 8px; } .plansheet .sheetwait { padding: 0 8px 8px; } }
 .pair.plancharts { margin-top: 32px; }
 @media (max-width: 640px) {
   table.plansheet td, table.plansheet td:nth-child(n) { width: auto; min-width: 0; border: 0; padding: 4px 0; }
   table.plansheet .control { border-radius: 12px; background-color: var(--fill); }
   table.plansheet .control.num { text-align: left; }
   table.plansheet td.act { text-align: left; }
+  .plansheet .sheetwait { grid-column: 2; margin-top: -4px; }
   .plansheet .tick { justify-content: flex-start; }
   .plansheet .itemcost { padding: 0; }
 }
@@ -1684,6 +1689,8 @@ a.pc-num:hover { text-decoration: underline; }
 .plantable .mute { color: var(--ink-mute); font-weight: 400; }
 .plantable tr.sum th, .plantable tr.sum td { font-weight: 700; }
 .plantable td.acts { text-align: right; }
+/* An event's note and its place can run long: they wrap, so the table keeps its width. */
+.plantable tbody td:is(:nth-child(1), :nth-child(3)) { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; padding-top: 6px; padding-bottom: 6px; }
 
 .plangames .grid { margin-bottom: 8px; }
 .plangames > form.inline { margin: 0 16px 14px; }
