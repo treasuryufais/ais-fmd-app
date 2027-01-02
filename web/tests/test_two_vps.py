@@ -16,6 +16,7 @@ import pytest
 import data
 import eventplan
 import identity as who
+import plansheet
 from ais_fmd.auth import Identity, Role
 from ais_fmd.data import repositories as repo
 
@@ -62,9 +63,9 @@ def _fields(text: str) -> dict:
     rows = _sheet(text)
     out = {"back": NEXT_SHEET}
     for at, row in enumerate(rows):
-        out |= {f"{name}-{at}": value for name, value in row.items() if name != "remove"}
-        if row.get("remove"):
-            out[f"remove-{at}"] = "1"
+        boxes = ("remove", "pick", *plansheet.TICKS)
+        out |= {f"{name}-{at}": value for name, value in row.items() if name not in boxes}
+        out |= {f"{name}-{at}": "1" for name in boxes if row.get(name)}
     return out
 
 

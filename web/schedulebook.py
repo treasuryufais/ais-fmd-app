@@ -5,7 +5,7 @@ each event under its week.
 
 It has what is on the club calendar and what is only in a plan so far, each event once. Three columns the club's sheet
 does not have come last: the committee, the attendance estimate and the estimated cost. A VP's file has their own
-plan and the club calendar; another committee's plan is never read for it.
+plan, the club calendar, and what other committees sent to the calendar (never what those cost).
 
 Events > Calendar can read the file back (`ais_fmd/domain/events.parse_schedule_workbook`); a test holds the two together.
 """
@@ -19,10 +19,11 @@ from datetime import date, datetime, timedelta
 import boot  # noqa: F401
 import attendance
 import pandas as pd
+import sentplans
 from ais_fmd.config.categories import committee_name
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import events as events_domain
-from ais_fmd.domain import plan_costs
+from ais_fmd.domain import plan_costs, plan_details
 from ais_fmd.domain.terms import ordered_semesters
 
 NAME = "AIS Event Schedule"
@@ -84,8 +85,8 @@ def lines(events: pd.DataFrame, planned: pd.DataFrame | None) -> list[Line]:
         if plan is not None:
             used.add(id(plan))
         out.append(Line(day.date(), str(row["title"]).strip(), {
-            "Notes": _words(plan.get("note")) if plan else None, "Progress": _words(row.get("status")), "Location": _words(row.get("location")),
-            "Start Time": _clock(row.get("start_time")), "End Time": _clock(row.get("end_time")), "Owner": _words(row.get("owner")),
+            "Notes": _words(plan.get("note")) if plan else None, "Progress": _words(row.get("status")) or (_progress(plan) if plan else None), "Location": _words(row.get("location")),
+            "Start Time": _clock(row.get("start_time")), "End Time": _clock(row.get("end_time")), "Owner": _words(row.get("owner")) or (plan_details.clean(plan)["owner"] or None if plan else None),
             "Audience": _words(row.get("audience")), "Attendance": _count(row.get("attendance")),
             "Event Description": _words(row.get("description")), "Committee": _committee(row.get("committee_id")),
         } | (_costs(plan) if plan else {})))
@@ -94,11 +95,18 @@ def lines(events: pd.DataFrame, planned: pd.DataFrame | None) -> list[Line]:
         if id(plan) in used or pd.isna(day) or _blank(plan.get("title")):
             continue
         out.append(Line(day.date(), str(plan["title"]).strip(), {
-            "Notes": _words(plan.get("note")), "Progress": PLANNED, "Location": _words(plan.get("location")),
+            "Notes": _words(plan.get("note")), "Progress": _progress(plan), "Owner": plan_details.clean(plan)["owner"] or None, "Location": _words(plan.get("location")),
             "Start Time": _clock(plan.get("start_time")), "End Time": _clock(plan.get("end_time")),
             "Committee": _committee(plan.get("committee_id")),
         } | _costs(plan)))
     return sorted(out, key=lambda line: (line.day, line.values.get("Start Time") is None, line.title.lower()))
+
+
+def _progress(plan: dict) -> str:
+    """ "Finalized, room requested": the stage, then what has been asked for. """
+    details, stage = plan_details.clean(plan), plan_details.stage_of(plan)
+    return ", ".join([PLANNED if stage == plan_details.IDEA else plan_details.STAGES[stage],
+                      *(word for on, word in ((details["room_requested"], "room requested"), (details["marketing_requested"], "marketing requested")) if on)])
 
 
 def _costs(plan: dict) -> dict:
@@ -149,6 +157,14 @@ def _sheet(book, semester: str, rows: list[Line]) -> None:
     sheet.page_setup.orientation, sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = "landscape", 1, 0
 
 
+def _others(own: tuple[int, ...], events: pd.DataFrame) -> pd.DataFrame:
+    """What the other committees sent to the calendar: there is no cost, note or owner to give (`sentplans.py`)."""
+    return pd.DataFrame([{"semester": s.semester, "committee_id": s.committee_id, "event_date": s.day.isoformat(), "title": s.title,
+                          "start_time": s.start, "end_time": s.end, "location": s.place,
+                          "stage": plan_details.FINAL if s.final else plan_details.CALENDAR}
+                         for s in sentplans.load(events) if s.committee_id not in own])
+
+
 def build(own: tuple[int, ...] | None, *, plans: bool, opens_on: str) -> bytes | None:
     """
     The workbook: every semester that has an event, oldest first, opened on `opens_on`. None when there is no event at all.
@@ -166,6 +182,8 @@ def build(own: tuple[int, ...] | None, *, plans: bool, opens_on: str) -> bytes |
             planned = repo.load_planned_events(own, None)
         except Exception:  # noqa: BLE001 - a site that can't store plans still has a calendar to back up
             planned = pd.DataFrame()
+        if own is not None and not (shared := _others(own, events)).empty:
+            planned = pd.concat([planned, shared], ignore_index=True) if not planned.empty else shared
     book = Workbook()
     book.remove(book.active)
     windows = dict(zip(bundle.terms["Semester"], bundle.terms["TermID"])) if not bundle.terms.empty else {}

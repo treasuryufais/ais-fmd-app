@@ -6,7 +6,7 @@
   const form = document.getElementById("sheet"), table = form?.querySelector(".plansheet");
   if (!table || !form.querySelector("[data-add-row]")) return;       // nothing to type in for someone who only looks
   const body = table.tBodies[0], most = Number(table.dataset.most), add = form.querySelector("[data-add-row]");
-  const cells = ["title", "day", "start", "end", "place", "people", "cost", "note"];
+  const cells = ["title", "day", "start", "end", "place", "owner", "people", "cost", "note"];
   const box = (row, cell) => row.querySelector(`[name^="${cell}-"]`);
   let dirty = Boolean(form.querySelector(".notice.error"));
 
@@ -17,6 +17,11 @@
       input.name = input.name.replace(/-\d+$/, "-" + at);
       input.setAttribute("aria-label", (input.getAttribute("aria-label") || "").replace(/\d+$/, at + 1));
       if (input.type === "checkbox") input.checked = false; else input.value = "";
+    });
+    row.querySelectorAll("select").forEach((select) => {
+      select.name = select.name.replace(/-\d+$/, "-" + at);
+      select.setAttribute("aria-label", (select.getAttribute("aria-label") || "").replace(/\d+$/, at + 1));
+      select.selectedIndex = 0;
     });
     if (!box(row, "cost")) {                       // the last row's cost was made of items: a new row's is typed
       const cost = document.createElement("input");
@@ -52,8 +57,19 @@
     show("[data-apart]", money(away));
     show("[data-people]", people ? people.toLocaleString("en-US") : "");
   };
+  // Only an idea can be sent: the tick goes once its stage says it is on the calendar.
+  const stages = () => {
+    for (const row of body.rows) {
+      const pick = box(row, "pick"), stage = box(row, "stage");
+      if (!pick || !stage) continue;
+      pick.disabled = stage.value !== "idea";
+      if (pick.disabled) pick.checked = false;
+      pick.closest(".tick").style.visibility = pick.disabled ? "hidden" : "";
+    }
+  };
   const changed = (row) => {
     dirty = true;
+    stages();
     sum();
     if (row === body.rows[body.rows.length - 1] && cells.some((c) => box(row, c)?.value)) grow();
   };
@@ -76,7 +92,7 @@
   add.addEventListener("click", () => { const row = grow(); if (row) box(row, "title").focus(); });
   table.addEventListener("input", (e) => changed(e.target.closest("tr")));
   table.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || e.target.type === "checkbox" || !e.target.name) return;
+    if (e.key !== "Enter" || e.target.type === "checkbox" || e.target.tagName === "SELECT" || !e.target.name) return;
     e.preventDefault();
     const row = e.target.closest("tr"), cell = e.target.name.replace(/-\d+$/, "");
     const next = e.shiftKey ? row.previousElementSibling : row.nextElementSibling || grow();

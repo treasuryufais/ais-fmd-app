@@ -10,7 +10,7 @@
 {% endblock %}
 
 {% macro chip(c) %}
-<a class="cal-ev c{{ c.committee if c.committee is not none else 0 }}{% if c.past %} past{% endif %}{% if c.note %} note{% endif %}" href="{{ c.href }}" title="{{ c.tip }}" data-event>
+<a class="cal-ev c{{ c.committee if c.committee is not none else 0 }}{% if c.past %} past{% endif %}{% if c.note %} note{% endif %}{% if c.tentative %} tentative{% endif %}" href="{{ c.href }}" title="{{ c.tip }}" data-event>
   <b>{{ c.title }}</b>
   <span class="cal-meta">{% for m in c.meta %}{% if not loop.first %} · {% endif %}<span{% if m.spent %} class="spent"{% endif %}{% if m.tip %} title="{{ m.tip }}"{% endif %}>{{ m.text }}</span>{% else %}&nbsp;{% endfor %}</span>
 </a>
@@ -110,7 +110,7 @@
 {% if v.month %}
 <div class="calhead">
   <nav class="segs" aria-label="Month">{% for t in v.month.tabs %}<a href="{{ t.href }}" {% if t.on %}aria-current="page"{% endif %}>{{ t.label }}</a>{% endfor %}</nav>
-  <p class="legend callegend">{% for l in v.month.legend %}<span><i class="c{{ l.committee }}"></i>{{ l.name }}</span>{% endfor %}</p>
+  <p class="legend callegend">{% for l in v.month.legend %}<span><i class="c{{ l.committee }}"></i>{{ l.name }}</span>{% endfor %}{% if v.month.tentative %}<span><i class="tentative"></i>Not final yet</span>{% endif %}</p>
 </div>
 <div class="cal" aria-label="{{ v.month.label }}">
   {% for name in ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat") %}<div class="cal-dow">{{ name }}</div>{% endfor %}
@@ -212,7 +212,10 @@
 
   {% if panel.came_href %}<p><a class="btn" href="{{ panel.came_href }}">{{ "Change attendance" if panel.came else "Add attendance" }}</a></p>{% endif %}
 
-  {% if not panel.mine %}
+  {% if panel.sent %}
+  <p class="caption">{{ panel.owner }} sent this from its plan.{% if not panel.plan_href %} What it should cost stays with that committee and the treasurer.{% endif %}</p>
+  {% if panel.plan_href %}<p><a class="btn" href="{{ panel.plan_href }}">Open it in the plan</a></p>{% endif %}
+  {% elif not panel.mine %}
   <h3>What it cost</h3>
   <p class="caption">{{ panel.hidden }}</p>
   {% else %}
