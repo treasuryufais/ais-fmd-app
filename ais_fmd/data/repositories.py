@@ -29,7 +29,7 @@ import streamlit as st
 
 from .. import auth
 from ..config.categories import current_booking
-from ..domain import plan_costs, roster
+from ..domain import plan_costs, plan_details, roster
 from . import outbox, predict
 from .backend import Backend, TransactionChange, UpdateResult, UploadReceipt, get_backend
 from .fold import fold_budgets, fold_transactions, retired_budgets_to_clear
@@ -870,7 +870,7 @@ def load_plan_lines(
 def _planned_events(
     version: int, committee_ids: tuple[int, ...] | None, semester: str | None
 ) -> tuple[float, pd.DataFrame]:
-    return time.time(), plan_costs.unpack_frame(backend().fetch_planned_events(committee_ids, semester))
+    return time.time(), plan_details.unpack_frame(backend().fetch_planned_events(committee_ids, semester))
 
 
 def load_planned_events(
@@ -896,16 +896,28 @@ def replace_planned_events(
     return result
 
 
-def _stored_costs(store, event: dict, row_id: int | None, committee_id: int, semester: str) -> tuple:
-    """(suggestion key, cost items) to store: whichever `event` leaves out stays as saved."""
-    key, items = event.get("suggestion_key"), event.get("cost_items")
-    if row_id is not None and not ("suggestion_key" in event and "cost_items" in event):
+def load_shared_plans(semester: str | None = None) -> pd.DataFrame:
+    """
+    Every committee's planned events that were sent to the calendar, for anyone from a VP up: the name, date, time,
+    place, committee and stage, and nothing else of them (`plan_details.SHARED`).
+    """
+    return plan_details.shared(load_planned_events(None, semester))
+
+
+_PACKED = ("suggestion_key", "cost_items", *plan_details.FIELDS)     # stored together, in one column
+
+
+def _packed(store, event: dict, row_id: int | None, committee_id: int, semester: str) -> str | None:
+    """The text to store for an event's suggestion, cost items, owner, stage and requests. Whichever `event` leaves out stays as saved."""
+    saved: dict = {}
+    if row_id is not None and not all(name in event for name in _PACKED):
         rows = store.fetch_planned_events((int(committee_id),), semester)
         match = rows[rows["planned_event_id"].astype(int) == int(row_id)] if not rows.empty else rows
-        saved_key, saved_items = plan_costs.unpack(match.iloc[0]["suggestion_key"]) if not match.empty else (None, [])
-        key = key if "suggestion_key" in event else saved_key
-        items = items if "cost_items" in event else saved_items
-    return key, items
+        if not match.empty:
+            rest, saved = plan_details.unpack(match.iloc[0]["suggestion_key"])
+            saved["suggestion_key"], saved["cost_items"] = plan_costs.unpack(rest, match.iloc[0]["estimated_cost"])
+    now = saved | {name: event[name] for name in _PACKED if name in event}
+    return plan_details.pack(now.get("suggestion_key"), now.get("cost_items"), now)
 
 
 @_blocked_when_read_only(lambda *a, **k: (_update_refusal(), None), in_background=True)
@@ -923,12 +935,12 @@ def save_planned_event(
     row_id = outbox.temporary_id() if adding else int(given)
 
     def run() -> UpdateResult:
-        sent = {k: v for k, v in event.items() if k != "cost_items"}
+        sent = {k: v for k, v in event.items() if k not in _PACKED}
         real = None if adding else outbox.real_id(row_id)
         if not adding:
             sent["planned_event_id"] = real
-        if "cost_items" in event or "suggestion_key" in event:
-            sent["suggestion_key"] = plan_costs.pack(*_stored_costs(store, event, real, committee_id, semester))
+        if any(name in event for name in _PACKED):
+            sent["suggestion_key"] = _packed(store, event, real, committee_id, semester)
         result, new_id = store.save_planned_event(committee_id, semester, sent, allowed_committee_ids, actor)
         if adding and new_id is not None:
             outbox.resolved(row_id, new_id)
