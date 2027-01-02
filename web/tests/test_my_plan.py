@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 from datetime import timedelta
 
@@ -89,7 +90,8 @@ def _whole(amount: float) -> str:
 def _money(text: str) -> dict[str, str]:
     """The budget card's figures by name."""
     card = text.split('<section class="card planfit', 1)[1].split("</section>")[0]
-    return dict(re.findall(r"<dt>(?:<i[^>]*></i>)?([^<]*)</dt>\s*<dd>([^<]*)</dd>", card))
+    figures = re.findall(r"<dt>(?:<i[^>]*></i>)?([^<]*)(.*?)</dt>\s*<dd>([^<]*)</dd>", card, re.S)
+    return {name.strip().replace("Left after your plan", "Left"): amount for name, _, amount in figures}
 
 
 def _sheet(text: str) -> list[dict]:
@@ -101,7 +103,10 @@ def _sheet(text: str) -> list[dict]:
         for box in re.findall(r"<input[^>]*>", row):
             name = re.search(r'name="(\w+)-\d+"', box).group(1)
             value = re.search(r' value="([^"]*)"', box).group(1)
-            cells[name] = "checked" in box if name == "remove" else html.unescape(value)
+            ticked = " checked" in box
+            cells[name] = ticked if name in ("remove", "pick") else ("1" if ticked else "") if name in page_module.TICKS else html.unescape(value)
+        for name, options in re.findall(r'<select[^>]*name="(\w+)-\d+"[^>]*>(.*?)</select>', row, re.S):
+            cells[name] = re.search(r'value="(\w+)" selected', options).group(1)
         rows.append(cells)
     return rows
 
@@ -112,9 +117,10 @@ def _save(browser, change=lambda rows: None, address: str = NEXT_SHEET, back: st
     change(rows)
     fields = {"back": back or address}
     for at, row in enumerate(rows):
-        fields |= {f"{name}-{at}": value for name, value in row.items() if name != "remove"}
-        if row.get("remove"):
-            fields[f"remove-{at}"] = "1"
+        # As a browser does, a box that isn't ticked sends nothing.
+        boxes = ("remove", "pick", *page_module.TICKS)
+        fields |= {f"{name}-{at}": value for name, value in row.items() if name not in boxes}
+        fields |= {f"{name}-{at}": "1" for name in boxes if row.get(name)}
     return browser.post(SAVE, data=fields | more)
 
 
@@ -306,17 +312,21 @@ def test_a_site_that_cannot_store_events_says_so(visit, monkeypatch, address):
 
 
 def test_the_calendar_and_the_spreadsheet_show_the_same_events(visit):
-    bowling = _planned("Bowling Night", "2027-02-12", 320.0, expected_attendance=40, note="Lanes for two hours")
+    bowling = _planned("Bowling Night", "2027-02-12", 320.0, expected_attendance=40, note="Lanes for two hours",
+                       start_time="19:00", end_time="21:30", location="Reitz Union")
     _planned("Someday", None, 100.0)
     _planned("Consulting only", "2027-02-13", 77.0, committee=OTHER_COMMITTEE)
     browser = visit("vp")
     month = browser.get("/events/plan?semester=Spring+2027&month=2027-02").text
     assert "February 2027" in month and "Bowling Night" in month and "$320" in month and f'data-id="p:{bowling}"' in month
     rows = _sheet(browser.get(NEXT_SHEET).text)
-    assert rows[0].pop("was") and rows[0] == {"id": str(bowling), "title": "Bowling Night", "day": "2027-02-12", "people": "40", "cost": "320.00",
-                       "note": "Lanes for two hours", "remove": False}
+    assert rows[0].pop("was") and rows[0] == {"id": str(bowling), "title": "Bowling Night", "day": "2027-02-12", "start": "19:00", "end": "21:30",
+                       "place": "Reitz Union", "people": "40", "cost": "320.00", "note": "Lanes for two hours", "remove": False,
+                       "pick": False, "owner": "", "stage": "idea", "room": "", "marketing": ""}
     assert rows[1]["title"] == "Someday" and rows[1]["day"] == "" and len(rows) == 2 + page_module.BLANK_ROWS
     assert "Consulting only" not in month
+    listed = re.sub(r"<[^>]+>", " ", month.split('id="yourplan"', 1)[1].split("</section>")[0])
+    assert all(said in listed for said in ("7:00 PM to 9:30 PM", "Reitz Union", "Lanes for two hours")), "the list under the calendar says them too"
 
 
 def test_the_spreadsheet_says_what_the_calendar_says_about_an_event_and_its_total(visit):
@@ -385,6 +395,49 @@ def test_rows_typed_into_the_spreadsheet_become_planned_events(visit):
     assert "Bowling Night" in browser.get("/events/plan?semester=Spring+2027&month=2027-02").text
 
 
+def test_times_and_a_place_typed_into_the_spreadsheet_are_kept_and_open_in_the_events_own_form(visit):
+    browser = visit("vp")
+    assert _save(browser, _type({"title": "Bowling", "day": "2027-02-12", "start": "7pm", "end": "21:30", "place": " Reitz   Union "})).status_code == 303
+    [row] = _plan()
+    assert (row["start_time"], row["end_time"], row["location"]) == ("19:00", "21:30", "Reitz Union")
+    form = browser.get(f"/events/plan?semester=Spring+2027&open=p:{int(row['planned_event_id'])}").text
+    assert 'name="start" value="19:00"' in form and 'name="end" value="21:30"' in form and 'name="place" maxlength="120" value="Reitz Union"' in form
+    _save(browser, lambda rows: rows[0].update(start="", place="Level 1"))
+    [row] = _plan()
+    assert not row["start_time"] and (row["end_time"], row["location"]) == ("21:30", "Level 1")
+
+
+@pytest.mark.parametrize("groups", [page_module.LATER, page_module.LATER[1:]], ids=["before times and places", "before owners and stages"])
+def test_a_sheet_left_open_from_before_some_columns_does_not_clear_them(visit, groups):
+    """It sends neither the cells nor what they held, so only what it does send is its to change."""
+    told = {"start_time": "19:00", "end_time": "21:30", "location": "Reitz Union", "owner": "Ana", "stage": "final", "room_requested": True,
+            "marketing_requested": True}
+    _planned("Bowling", "2027-02-12", 320.0, **told)
+    browser, gone = visit("vp"), [cell for group in groups for cell in group]
+
+    def change(rows):
+        for row in rows:
+            for cell in gone:
+                del row[cell]
+            if row["was"]:
+                row["was"] = json.dumps(json.loads(row["was"])[:-len(gone)])
+        rows[0]["cost"] = "400"
+    assert _save(browser, change).status_code == 303
+    [row] = _plan()
+    assert float(row["estimated_cost"]) == 400.0 and {k: row[k] for k in told} == told
+
+
+@pytest.mark.parametrize("typed, kept", [("18:30", "18:30"), ("6:30 PM", "18:30"), ("7pm", "19:00"), ("12 a.m.", "00:00"), ("12:05 PM", "12:05"),
+                                         ("9:00", "09:00"), ("", None)])
+def test_a_time_is_read_however_it_is_written(typed, kept):
+    assert eventplan.clock(typed) == (kept, True)
+
+
+@pytest.mark.parametrize("typed", ["7", "25:00", "13 PM", "0:30 am", "18:60", "Never"])
+def test_what_is_not_a_time_is_refused(typed):
+    assert eventplan.clock(typed) == (None, False)
+
+
 def test_only_the_rows_that_changed_are_written(visit, monkeypatch):
     _planned("Bowling Night", "2027-02-12", 320.0)
     _planned("Formal", "2027-04-09", 1450.0)
@@ -430,6 +483,10 @@ def test_an_event_priced_by_its_items_keeps_them(visit):
     ({"title": "Bowling", "cost": "50000.01"}, "Bowling: enter the cost as a number"),
     ({"title": "Bowling", "people": "some"}, "Bowling: people has to be a whole number, up to 5,000."),
     ({"title": "Bowling", "people": "5001"}, "Bowling: people has to be a whole number"),
+    ({"title": "Bowling", "start": "25:00"}, "Bowling: enter the times like 6:30 PM or 18:30, or leave them empty."),
+    ({"title": "Bowling", "end": "late"}, "Bowling: enter the times like"),
+    ({"title": "Bowling", "place": "p" * 121}, "Bowling: keep the location under 120 characters."),
+    ({"place": "Reitz"}, "Row 2: give the event a name."),
     ({"title": "Bowling", "day": "soon"}, "Bowling: enter the date as a day in the semester."),
     ({"title": "Bowling", "day": "2026-10-01"}, "Bowling"),
     ({"title": "x" * 121}, "120"),

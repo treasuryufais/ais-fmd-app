@@ -1130,6 +1130,8 @@ table.sponsors td .control { width: 100%; min-width: 180px; }
 
 /* Each committee's colour (ais_fmd/ui/committee_charts.py), for the calendar's events and the charge map. */
 .cal-ev, .callegend i, .cc { --pc: var(--ink-mute); }
+.cal-ev.tentative { background: transparent; outline: 1.5px dashed var(--ink-soft); outline-offset: -1.5px; }
+.callegend i.tentative { background: transparent; border: 1.5px dashed var(--ink-soft); box-sizing: border-box; }
 .cal-ev.c5, .callegend .c5, .cc.c5 { --pc: var(--attention); }
 .cal-ev.c4, .callegend .c4, .cc.c4 { --pc: var(--ink); }
 .cal-ev.c10, .callegend .c10, .cc.c10 { --pc: var(--positive); }
@@ -1153,33 +1155,44 @@ table.plansheet .control { width: 100%; min-width: 0; height: 44px; border: 0; b
 table.plansheet .control:hover { background-color: var(--fill); }
 table.plansheet .control:focus { background-color: var(--card); outline: 2px solid var(--ring); outline-offset: -2px; }
 table.plansheet .control.num { text-align: right; font-variant-numeric: tabular-nums; }
-table.plansheet td:nth-child(1) { min-width: 220px; }
-table.plansheet td:nth-child(2) { width: 160px; }
-table.plansheet td:nth-child(3) { width: 96px; }
-table.plansheet td:nth-child(4) { width: 150px; }
-table.plansheet td:nth-child(5) { min-width: 180px; }
-table.plansheet td.act { width: 80px; text-align: center; }
-table.plansheet tfoot td { border: 0; padding: 0 14px; }
-@media (min-width: 701px) and (max-width: 960px) {
-  table.plansheet td:nth-child(1), table.plansheet td:nth-child(5) { min-width: 120px; }
-  table.plansheet td:nth-child(2) { width: 140px; }
-  table.plansheet td:nth-child(3), table.plansheet td.act { width: 72px; }
-  table.plansheet td:nth-child(4) { width: 136px; }
-  table.plansheet .control, .plansheet .itemcost { padding: 0 8px; }
-  .plansheet :is(thead th, tfoot th, tfoot td) { padding-left: 8px; padding-right: 8px; }
+table.plansheet .control.unset:not(:focus) { color: var(--ink-mute); }        /* a date or a time nobody has given */
+/* Where the columns don't all fit the sheet scrolls sideways inside itself and the tick and the event's name stay put, as
+   frozen columns do. */
+table.plansheet td.pk { width: 44px; min-width: 44px; padding: 0; }
+table.plansheet td.nm { min-width: 168px; }
+table.plansheet td.dt { width: 132px; min-width: 132px; }
+table.plansheet td.tm { width: 104px; min-width: 104px; }
+table.plansheet td.pl { min-width: 140px; }
+table.plansheet td.ow { min-width: 108px; }
+table.plansheet td.pp { width: 64px; min-width: 64px; }
+table.plansheet td.co { width: 112px; min-width: 112px; }
+table.plansheet td.pg { padding: 0 8px; white-space: nowrap; }
+table.plansheet td.nt { min-width: 200px; }
+/* A cell's clock and calendar sit close to what they set. */
+.plansheet ::-webkit-calendar-picker-indicator { margin-left: 2px; }
+.plansheet .prog { gap: 8px; }
+table.plansheet td.act { width: 76px; text-align: center; }
+table.plansheet .control, .plansheet .itemcost { padding: 0 8px; }
+.plansheet :is(thead th, tfoot th, tfoot td) { padding-left: 8px; padding-right: 8px; }
+table.plansheet tfoot td { border: 0; }
+@media (min-width: 641px) {
+  .plansheet tr > :is(.pk, .nm) { position: sticky; left: 0; z-index: 1; background: var(--card); }
+  .plansheet tr > .nm { left: 44px; }
+  .plansheet thead tr > :is(.pk, .nm) { z-index: 2; }
+  .plansheet tbody tr:hover > :is(.pk, .nm) { background: linear-gradient(var(--fill), var(--fill)), var(--card); }
 }
 .tick { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; cursor: pointer; }
-.plansheet .itemcost { display: inline-block; padding: 0 14px; white-space: nowrap; }
-.plansheet .sheetwait { display: block; padding: 0 14px 8px; white-space: normal; margin-top: -6px; font-size: 12.5px; color: var(--ink-soft); }
+.plansheet .itemcost { display: inline-block; white-space: nowrap; }
+.plansheet .sheetwait { display: block; padding: 0 8px 8px; white-space: normal; margin-top: -6px; font-size: 12.5px; color: var(--ink-soft); }
 .plansheet td a { color: inherit; font-weight: 600; text-underline-offset: 2px; }
 .plansheet tr.going .control, .plansheet tr.going .itemcost { text-decoration: line-through; color: var(--ink-mute); }
-@media (min-width: 701px) and (max-width: 960px) { .plansheet .itemcost { padding: 0 8px; } .plansheet .sheetwait { padding: 0 8px 8px; } }
 .pair.plancharts { margin-top: 32px; }
 @media (max-width: 640px) {
   table.plansheet td, table.plansheet td:nth-child(n) { width: auto; min-width: 0; border: 0; padding: 4px 0; }
   table.plansheet .control { border-radius: 12px; background-color: var(--fill); }
   table.plansheet .control.num { text-align: left; }
   table.plansheet td.act { text-align: left; }
+  .plansheet .sheetwait { grid-column: 2; margin-top: -4px; }
   .plansheet .tick { justify-content: flex-start; }
   .plansheet .itemcost { padding: 0; }
 }
@@ -1528,28 +1541,35 @@ dialog.chargepanel { width: min(560px, 94vw); }
 @media (prefers-reduced-motion: reduce) { .cm *, .cm-list * { transition: none !important; } }
 
 /* --- Events > Plan ----------------------------------------------------------------------- */
-.planpick { grid-template-columns: minmax(0, 320px) minmax(0, 320px); margin-bottom: 20px; }
+.plantop { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 32px; }
+.plantop > div { flex: 1 1 420px; min-width: 0; }
+.planpick { display: flex; flex: 0 1 auto; gap: 12px; }
+.planpick .field { min-width: 184px; }
 .planfit h2 { margin: 0 0 12px; }
-/* Four figures, then one bar the length of the budget: spent is solid, planned is striped, left is empty. */
-.planfigs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 20px; margin: 0; }
+/* What is left leads; the figures it comes from sit beside it, then one bar the length of the budget: spent is solid,
+   planned is striped, left is empty. */
+.planhead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 32px; }
+.planleft { margin: 0; }
+.planleft dt { display: flex; align-items: center; gap: 4px; font-size: 15px; color: var(--ink-soft); }
+.planleft dd { margin: 0; font-size: 44px; font-weight: 700; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.planleft.warn dd { color: var(--warning); }
+.planfigs { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
 .planfigs .fig { min-width: 0; }
 .planfigs dt { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-soft); }
 .planfigs dd { margin: 2px 0 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
-.planfigs .fig.big dd { font-size: 28px; line-height: 1.1; }
 .planfigs .fig.warn dd { color: var(--warning); }
 .planfigs .sw { flex: none; width: 12px; height: 12px; border-radius: 3px; box-sizing: border-box; }
 .planfigs .sw.spent, .planbar-track .seg.spent { background: var(--ink); }
 .planfigs .sw.ahead, .planbar-track .seg.ahead {
   background: repeating-linear-gradient(135deg, var(--action) 0 5px, color-mix(in srgb, var(--action) 55%, var(--card)) 5px 10px);
 }
-.planfigs .sw.left { background: var(--fill); box-shadow: inset 0 0 0 1px var(--ink-mute); }
 .planbar { position: relative; padding-top: 22px; margin-top: 14px; }
 .planbar-label { position: absolute; top: 0; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .planbar-track { display: flex; height: 16px; border-radius: 8px; overflow: hidden; background: var(--fill); box-shadow: inset 0 0 0 1px var(--grid); }
 .planbar-track .seg { display: block; flex: none; height: 100%; }
-.planlegend .l-planned { background: var(--pc, var(--action)); }
 .planbar-tick { position: absolute; top: 17px; height: 26px; border-left: 2px solid var(--ink); }
-.plansay { margin: 12px 0 0; font-size: 15px; font-weight: 600; }
+.plansay { display: flex; align-items: center; gap: 4px; margin: 12px 0 0; font-size: 15px; font-weight: 600; }
+.plansay p { margin: 0; }
 .planfit .caption.small { margin: 10px 0 0; }
 .plannote { margin: 8px 0 0; font-size: 13.5px; color: var(--ink-soft); }
 .pc-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); margin-right: 5px; }
@@ -1561,20 +1581,24 @@ dialog.chargepanel { width: min(560px, 94vw); }
 
 .planlayout { margin-top: 24px; }
 .plancol { min-width: 0; }
-.tipbar { display: flex; align-items: center; gap: 8px 12px; margin-bottom: 12px; position: relative; z-index: 6; flex-wrap: wrap; min-height: 36px; }
-.tipbar .caption { margin: 0; }
-.tipbar form { margin-left: auto; }
+/* What you can do with the plan, beside the switch and right above what it changes. */
+.plantools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: relative; z-index: 6; }
 #plantip { margin: 6px 0 0; }
 .switch.off { color: var(--ink-mute); cursor: default; }
-.planlegend { margin: 10px 0; gap: 14px; }
-.planlegend i { width: 22px; height: 10px; border-radius: 3px; box-sizing: border-box; background: var(--subtle); }
-
-.planlegend .l-suggested { border: 1.5px dashed var(--ink-soft); }
+.planlegend { margin: 12px 0 0; gap: 8px 16px; }
+.planlegend > span:not(.tip) { display: inline-flex; align-items: center; gap: 6px; }
+.planlegend i { width: 22px; height: 12px; border-radius: 4px; box-sizing: border-box; background: var(--subtle); }
+.planlegend .icon { font-size: 16px; }
+.planlegend .l-idea { background: transparent; border: 1.5px dashed var(--ink-soft); }
+.planlegend .l-calendar { background: color-mix(in srgb, var(--action) 28%, var(--card)); box-shadow: inset 0 0 0 1px var(--action); }
+.planlegend .l-final { background: var(--action); }
+.planlegend .l-suggested { border: 1.5px dotted var(--ink-soft); }
 .planlegend .l-over { border: 1.5px dotted var(--warning); }
-.planlegend .l-club { border-left: 3px solid var(--ink-mute); }
-.planlegend .l-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
-.monthnav { display: grid; grid-template-columns: 40px 1fr auto 40px; align-items: center; gap: 10px; margin-bottom: 6px; }
-.monthnav .monthname { margin: 0; font-size: 16px; font-weight: 600; text-align: center; }
+.planlegend .l-club { background: var(--subtle); box-shadow: inset 0 0 0 1px var(--ink-mute); }
+.monthnav { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
+.monthnav .planspan { justify-self: start; }
+.monthnav .monthstep { align-items: center; justify-self: end; gap: 4px; }
+.monthnav .monthname { margin: 0; font-size: 20px; font-weight: 600; text-align: center; }
 
 .pc-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .pc-dow { font-size: 11.5px; color: var(--ink-mute); text-transform: uppercase; letter-spacing: .04em; padding: 0 6px; }
@@ -1598,22 +1622,29 @@ a.pc-num:hover { text-decoration: underline; }
 .pc-day.today .pc-num, .cal-day.today .cal-num, a.pc-num:hover { color: var(--action-ink); }
 .pc-day.empty .pc-num { color: var(--ink-mute); font-weight: 500; }
 
-.pc-chip { --pc: var(--ink-mute); position: relative; font-size: 12px; line-height: 1.2; padding: 3px 6px; border-radius: 6px; background: var(--subtle); border-left: 3px solid var(--pc); color: var(--ink); overflow: hidden; }
+.pc-chip { --pc: var(--ink-mute); position: relative; font-size: 12px; line-height: 1.2; padding: 5px 8px; border-radius: 8px; background: var(--subtle); color: var(--ink); overflow: hidden; }
 .pc-chip b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-weight: 600; overflow: hidden; overflow-wrap: anywhere; }
 .pc-chip .pc-open { color: inherit; text-decoration: none; display: block; border-radius: 4px; }
 .pc-chip .pc-open::after { content: ""; position: absolute; inset: 0; }
 .pc-meta { display: block; color: var(--ink-soft); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 13px; }
 .pc-chip .pc-dot { margin-right: 4px; }
 .pc-chip .pc-wait { white-space: normal; font-weight: 500; color: var(--ink); }
-.pc-chip.is-planned { background: color-mix(in srgb, var(--pc) 16%, var(--card)); }
+/* How far along it is: an outline, a tint, then solid. The words say it too, in the name a reader hears and in the key. */
+.pc-chip.st-idea { background: transparent; border: 1.5px dashed var(--ink-soft); padding: 3.5px 6.5px; }
+.pc-chip.st-calendar { background: color-mix(in srgb, var(--action) 18%, var(--card)); }
+.pc-chip.st-final { background: var(--action); color: #fff; }
+.pc-chip.st-final :is(.pc-meta, .pc-wait) { color: #fff; }
+.pc-who { display: flex; align-items: center; gap: 3px; }
+.pc-who .icon { flex: none; font-size: 14px; }
+.pc-who > span:last-child:not(.icon) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pc-chip[draggable="true"] { cursor: grab; }
-.pc-chip.is-suggested, .pc-chip.is-suggested_over_budget { --pc: var(--ink-soft); background: var(--subtle); border: 1.5px dashed var(--ink-soft); border-left-width: 3px; color: var(--ink-soft); padding-right: 32px; min-height: 30px; }
-.pc-day.we .pc-chip.is-club, .pc-day.we .pc-chip.is-suggested, .pc-day.we .pc-chip.is-suggested_over_budget { background: var(--card); }
+.pc-chip.is-suggested, .pc-chip.is-suggested_over_budget { --pc: var(--ink-soft); background: var(--subtle); border: 1.5px dotted var(--ink-soft); color: var(--ink-soft); padding-right: 32px; min-height: 30px; }
+.pc-day.we :is(.pc-chip.is-club, .pc-chip.is-sent), .pc-day.we .pc-chip.is-suggested, .pc-day.we .pc-chip.is-suggested_over_budget { background: var(--card); }
 .pc-chip.is-suggested b, .pc-chip.is-suggested_over_budget b { font-style: italic; }
-.pc-chip.is-suggested_over_budget { border-style: dotted; border-color: var(--warning); }
+.pc-chip.is-suggested_over_budget { border-color: var(--warning); }
 .pc-chip.is-suggested_over_budget .pc-meta { white-space: normal; }
-.pc-chip.is-club { color: var(--ink-soft); font-size: 11.5px; }
-.pc-chip.is-club b { font-weight: 500; }
+:is(.pc-chip.is-club, .pc-chip.is-sent) { color: var(--ink-soft); font-size: 11.5px; }
+:is(.pc-chip.is-club, .pc-chip.is-sent) b { font-weight: 500; }
 .pc-chip.dragging { opacity: .35; }
 .pc-pick:focus-visible, .pc-add:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 /* The whole card is the link, so the card wears the ring and the name inside it does not wear a second. */
@@ -1649,7 +1680,6 @@ a.pc-num:hover { text-decoration: underline; }
 .viewswitch a { gap: 6px; min-height: 38px; padding: 4px 16px; }
 .viewswitch .icon { font-size: 18px; }
 .sheetnone { padding: 14px !important; color: var(--ink-soft); }
-.monthnav.whole { grid-template-columns: 1fr; }
 .pc-mon { font-weight: 700; color: var(--ink); text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
 .pc-more { display: none; }
 .pc-day.near { border-style: dotted; }
@@ -1684,6 +1714,28 @@ a.pc-num:hover { text-decoration: underline; }
 .plantable .mute { color: var(--ink-mute); font-weight: 400; }
 .plantable tr.sum th, .plantable tr.sum td { font-weight: 700; }
 .plantable td.acts { text-align: right; }
+/* An event's note and its place can run long: they wrap, so the table keeps its width. */
+.plantable td.pk { width: 44px; padding: 0 0 0 4px; }
+.plantable { position: relative; }      /* keeps the words only a screen reader gets inside the part that scrolls */
+.plantable td.ow { min-width: 104px; }
+@media (min-width: 641px) and (max-width: 1240px) {
+  /* The stage with its requests under it, so the whole table fits. */
+  .plantable .prog { flex-direction: column; align-items: flex-start; gap: 4px; padding: 6px 0; }
+  .plantable :is(th, td):not(.pk) { padding-left: 8px; padding-right: 8px; }
+  .plantable tbody td:not(.acts) { white-space: normal; line-height: 1.35; }
+  .plantable :is(.stage, .ck, .prog) { white-space: nowrap; }
+  .plantable td.ow { min-width: 56px; }
+  .plantable td.on { min-width: 96px; }
+  .plantable .itemized { display: block; }
+}
+@media (min-width: 641px) and (max-width: 860px) {
+  .plantable :is(th, td):not(.pk) { padding-left: 5px; padding-right: 5px; }
+  .plantable td.acts .btn { padding-inline: 10px; }
+  .plantable td.pk { width: 36px; padding: 0; }
+  .plantable td.pk .tick { width: 36px; }
+}
+.yourplan .plannote { margin: 0 0 12px; }
+.plantable tbody td.wr { white-space: normal; overflow-wrap: break-word; line-height: 1.35; padding-top: 6px; padding-bottom: 6px; }
 
 .plangames .grid { margin-bottom: 8px; }
 .plangames > form.inline { margin: 0 16px 14px; }
@@ -1714,8 +1766,8 @@ a.pc-game:hover { color: var(--action-ink); text-decoration: underline; }
 .plangames > .caption.small { margin: 0 16px 12px; }
 .idealist .btn { width: 100%; justify-content: flex-start; height: auto; min-height: 36px; white-space: normal; text-align: left; }
 .bulkask .actrow { margin-top: 10px; }
-.tipbar .btn { min-height: 44px; }
-.tipbar form.inline { margin: 0; }
+.plantools .btn { min-height: 44px; }
+.plantools form.inline { margin: 0; }
 .sugpop { position: relative; }
 .tiphead { display: flex; align-items: center; gap: 4px; margin-bottom: 12px; }
 .tiphead .sectionhead { margin: 0; }
@@ -1723,7 +1775,7 @@ a.pc-game:hover { color: var(--action-ink); text-decoration: underline; }
 .sugpop > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; }
 .sugpop > summary::-webkit-details-marker { display: none; }
 .suglist {
-  position: absolute; left: 0; top: calc(100% + 8px); z-index: 12; width: min(460px, calc(100vw - 48px)); padding: 12px; border-radius: 20px;
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 12; width: min(460px, calc(100vw - 48px)); padding: 12px; border-radius: 20px;
   background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--grid), 0 16px 40px rgba(0,0,0,.28);
 }
 .suglist > .caption { margin: 8px 12px; }
@@ -1749,10 +1801,57 @@ a.pc-game:hover { color: var(--action-ink); text-decoration: underline; }
 .sg-said:empty { display: none; }
 .sg-said.htmx-request::before { content: "Working out why this was suggested…"; }
 
-dialog.planeditor { width: min(620px, 94vw); }
+/* A drawer at the side, so the calendar it changes stays in view. */
+dialog.planeditor:modal {
+  inset: 12px 12px 12px auto; margin: 0; width: min(480px, calc(100vw - 24px)); height: auto; max-height: none; max-width: none;
+  padding: 22px 24px; border-radius: 26px; background: var(--card); overscroll-behavior: contain;
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.planeditor:modal:not([data-changed]) { animation: drawer .24s cubic-bezier(.32,.72,0,1); }
+  @keyframes drawer { from { transform: translateX(24px); opacity: 0; } }
+}
+.planeditor .editrow .control, .planeditor .editfields > .field > .control { min-height: 44px; font-size: 16px; }
+.labtip { display: flex; align-items: center; gap: 4px; height: 21.6px; }
+.labtip label { font: inherit; }
+.stageset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.stageset legend { padding: 0; margin-bottom: 4px; font-size: 13.5px; font-weight: 500; line-height: 21.6px; color: var(--ink-soft); }
+.stageset .hint { margin: 6px 0 0; font-size: 13.5px; line-height: 1.4; color: var(--ink-soft); }
+.stagesegs { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--fill); }
+.stagesegs label { position: relative; flex: 1 1 0; }
+.stagesegs input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.stagesegs span { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 8px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; }
+.stagesegs input:checked + span { background: var(--action); color: #fff; }
+.stagesegs input:focus-visible + span { outline: 2px solid var(--ring); outline-offset: 2px; }
+.tickrow { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 16px; cursor: pointer; }
+.tickrow input { width: 22px; height: 22px; margin: 0; accent-color: var(--action); }
+/* An event's stage, and what has been asked for, in the list and the spreadsheet. */
+.prog { display: inline-flex; align-items: center; gap: 12px; }
+.stage { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.stage .icon { font-size: 16px; }
+.stage.s-idea { box-shadow: inset 0 0 0 1.5px var(--edge); color: var(--ink-soft); }
+.stage.s-calendar { background: var(--action-tint); color: var(--action-ink); }
+.stage.s-final { background: var(--action); color: #fff; }
+.ck { display: inline-flex; align-items: center; gap: 4px; font-size: 13.5px; color: var(--ink-mute); white-space: nowrap; }
+.ck.on, label.ck:has(:checked) { color: var(--ink); }
+.ck .icon { font-size: 18px; }
+label.ck { min-height: 44px; cursor: pointer; }
+label.ck input, .tick input { width: 18px; height: 18px; margin: 0; accent-color: var(--action); }
+.stagepick {
+  height: 32px; padding: 0 24px 0 10px; border: 0; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; appearance: none; -webkit-appearance: none;
+  background-color: transparent; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 13px center, right 8px center; background-size: 5px 5px; background-repeat: no-repeat; box-shadow: inset 0 0 0 1.5px var(--edge); color: var(--ink-soft);
+}
+.stagepick:has([value="calendar"]:checked) { background-color: var(--action-tint); color: var(--action-ink); box-shadow: none; }
+.stagepick:has([value="final"]:checked) { background-color: var(--action); color: #fff; box-shadow: none; }
+.stagepick option { background: var(--card); color: var(--ink); }
+.stagepick:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* A box to tick, in a table of them: square, so it isn't read as one choice out of the column. */
+:is(.plansheet, .plantable) :is(.tick, .ck) input[type="checkbox"] { appearance: auto; -webkit-appearance: auto; width: 18px; height: 18px; border-radius: 4px; }
+.sendbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 12px; }
+.sendbar .btn { min-height: 44px; }
+.sendbar .caption { flex: 1 1 280px; margin: 0; }
 .editfields { border: 0; margin: 0; padding: 0; display: grid; gap: 12px; min-width: 0; }
 .editrow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.editrow.when { grid-template-columns: 2fr 1fr 1fr; }
 .planeditor textarea.control { height: auto; font: inherit; padding-top: 8px; padding-bottom: 8px; resize: vertical; }
 .editrow.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .editfields > .caption.small { margin: -6px 0 0; }
@@ -1761,7 +1860,7 @@ dialog.planeditor { width: min(620px, 94vw); }
 .costitems > summary { cursor: pointer; font-weight: 600; font-size: 14.5px; }
 .costitems > .caption.small { margin: 6px 0 10px; }
 .itemrows { display: grid; gap: 8px; }
-.itemhead, .itemrow { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(56px, auto) 32px; gap: 8px; align-items: center; }
+.itemhead, .itemrow { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(56px, auto) 44px; gap: 8px; align-items: center; }
 .itemhead { font-size: 12.5px; color: var(--ink-soft); }
 .itemhead span:nth-child(4), .itemsum { text-align: right; }
 .itemrow { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -1769,7 +1868,7 @@ dialog.planeditor { width: min(620px, 94vw); }
 .itemrow .lab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .itemrow .control { width: 100%; }
 .itemsum { font-size: 14px; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
-.itemdrop { width: 32px; height: 32px; padding: 0; justify-content: center; }
+.itemrow .itemdrop { width: 44px; min-width: 44px; padding: 0; justify-content: center; }
 .costitems .actrow { margin-top: 10px; }
 .edittotal { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; padding-top: 10px; border-top: 1px solid var(--grid); font-size: 14.5px; }
 .edittotal span { color: var(--ink-soft); }
@@ -1781,20 +1880,36 @@ dialog.planeditor { width: min(620px, 94vw); }
   .sportbar .switch, .viewbar .segs a { min-height: 44px; }
   .viewswitch { display: flex; }
   .viewswitch a { flex: 1 1 0; justify-content: center; }
-  .planpick { grid-template-columns: minmax(0, 1fr); }
+  .planpick { flex: 1 1 100%; }
+  .planpick .field { flex: 1 1 0; min-width: 0; }
   .pc-grid { display: none; }
   .pc-agenda { display: block; }
-  #plantip, .planlegend { display: none; }
-  .planfigs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #plantip { display: none; }
+  .plantools { width: 100%; gap: 6px; }
+  .plantools .btn { padding-inline: 10px; white-space: nowrap; }
+  .plantools .undo { width: 44px; min-width: 44px; padding: 0; justify-content: center; }
+  .plantools .sugpop { flex: 1 1 0; min-width: 0; position: static; }
+  .sugpop > summary, .plantools > .btn.primary { justify-content: center; }
+  .suglist { right: auto; left: 0; }
+  .plantools .undo span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .monthnav { grid-template-columns: 1fr auto; }
+  .monthnav .planspan { grid-column: 1 / -1; display: flex; justify-self: stretch; }
+  .monthnav .planspan a { flex: 1; justify-content: center; min-height: 44px; }
+  .monthnav .monthname { text-align: left; }
+  .plansheet td.pg .prog, .plantable .prog { flex-wrap: wrap; gap: 4px 12px; }
+  .stagepick { height: 44px; font-size: 16px; }
+  :is(.plansheet, .plantable) td.pk:empty { display: none; }
+  .plantable td.pk { width: auto; padding: 0; }
+  .plantable td.pk .tick { justify-content: flex-start; }
   .planfigs dd { font-size: 20px; }
-  .planfigs .fig.big dd { font-size: 24px; }
+  .planleft dd { font-size: 38px; }
+  .planfigs { gap: 8px 24px; }
   .itemhead { display: none; }
-  .itemrow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto 32px; align-items: end; padding-bottom: 10px; border-bottom: 1px dashed var(--grid); }
+  .itemrow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto 44px; align-items: end; padding-bottom: 10px; border-bottom: 1px dashed var(--grid); }
   .itemrow > label:first-of-type { grid-column: 1 / -1; }
   .itemrow .lab { position: static; width: auto; height: auto; clip: auto; display: block; font-size: 12.5px; color: var(--ink-soft); margin-bottom: 2px; }
   .itemsum { align-self: center; padding-top: 16px; }
-  .editrow, .editrow.when { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .editrow.when > :first-child { grid-column: 1 / -1; }
+  .editrow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .gamerow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .gamerow > :nth-child(3) { grid-column: 1 / -1; }
   .gamerow:not(:first-of-type) .field > span { position: static; width: auto; height: auto; clip: auto; }

@@ -62,13 +62,23 @@ def pack(suggestion_key: object, items: object) -> str | None:
     return key or None
 
 
-def unpack(stored: object) -> tuple[str | None, list[dict]]:
+def unpack(stored: object, cost: object = None) -> tuple[str | None, list[dict]]:
+    """
+    (key, items). `cost` is the event's stored estimate, when the caller has it.
+
+    Until 2027-01-01 the live backend trimmed the text, and an event with items and no key lost the line break its
+    list starts with. That list is read all the same, unless the estimate was typed over since and no longer matches.
+    """
     if stored is None or (isinstance(stored, float) and pd.isna(stored)):
         return None, []
-    key, _, raw = str(stored).partition(MARK)
+    text = str(stored)
+    trimmed = text.startswith(MARK.strip())
+    key, _, raw = ("\n" + text if trimmed else text).partition(MARK)
     try:
         items = clean_items(json.loads(raw)) if raw else []
     except ValueError:
+        items = []
+    if trimmed and items and cost is not None and abs(total(items) - float(pd.to_numeric(cost, errors="coerce") or 0)) >= 0.01:
         items = []
     return key or None, items
 
@@ -77,7 +87,8 @@ def unpack_frame(frame: pd.DataFrame) -> pd.DataFrame:
     if frame is None or "suggestion_key" not in getattr(frame, "columns", ()):
         return frame
     frame = frame.copy()
-    pairs = [unpack(v) for v in frame["suggestion_key"]]
+    costs = frame["estimated_cost"] if "estimated_cost" in frame.columns else [None] * len(frame)
+    pairs = [unpack(v, c) for v, c in zip(frame["suggestion_key"], costs)]
     frame["suggestion_key"] = pd.Series([p[0] for p in pairs], index=frame.index, dtype=object)
     frame["cost_items"] = pd.Series([p[1] for p in pairs], index=frame.index, dtype=object)
     return frame

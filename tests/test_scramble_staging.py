@@ -242,3 +242,18 @@ def test_every_column_the_repository_creates_has_a_decision():
             columns = re.findall(r"^\s+([a-z_]+)\s+(?:text|integer|bigint|bigserial|serial|numeric|date|timestamptz|boolean|jsonb|double)",
                                  body, re.M | re.I)
             assert policy == sc.DROP_ROWS or set(columns) <= set(policy), (path.name, name, set(columns) - set(policy))
+
+
+def test_a_planned_events_owner_is_not_copied_but_its_plan_is():
+    from ais_fmd.domain import plan_details
+    made = sc.Scrambler(KEY)
+    stored = plan_details.pack("5|GBM", [{"name": "Pizza", "each": 15, "count": 10}], {"owner": "Zelda", "stage": "final"})
+    columns = {c: "" for c in sc.POLICY["planned_events"]} | {
+        "suggestion_key": stored, "title": "GBM", "committee_id": sc.Raw("5"),
+        **{c: sc.NULL for c in ("estimated_cost", "fixed_cost", "per_head_cost")}}
+    row = dict(zip(columns, made.row("planned_events", columns, {})))
+    assert "Zelda" not in row["suggestion_key"]
+    rest, details = plan_details.unpack(row["suggestion_key"])
+    assert details["stage"] == "final" and rest.startswith("5|GBM") and "Pizza" in rest
+    empty = dict(zip(columns, made.row("planned_events", columns | {"suggestion_key": sc.NULL}, {})))
+    assert empty["suggestion_key"] == sc.NULL

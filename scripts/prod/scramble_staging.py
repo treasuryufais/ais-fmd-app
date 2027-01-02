@@ -45,6 +45,7 @@ if str(ROOT) not in sys.path:
 
 import pandas as pd  # noqa: E402
 
+from ais_fmd.domain import plan_details  # noqa: E402
 from ais_fmd.domain.details import tidy  # noqa: E402
 from ais_fmd.domain.dues import extract_payer  # noqa: E402
 from ais_fmd.domain.roster import (  # noqa: E402
@@ -191,6 +192,7 @@ ACTOR = "actor"        # who did it: a made-up staging address, steady per perso
 COST = "cost"          # an amount outside the ledger: moved by one factor per committee
 TITLE = "title"        # an event or idea name: kept unless it names a member
 NOTE = "note"          # free text: replaced by one plain sentence where there was any
+PLAN_KEY = "plan key"  # a suggestion's key and what is stored after it: the owner's name comes off, then as a title
 BUILT = "built"        # made by the table's own function below
 DROP_ROWS = "drop"     # the table is left empty
 
@@ -248,7 +250,7 @@ POLICY: dict[str, dict[str, str] | str] = {
                       "note": BLANK, "updated_by": ACTOR},
     "planned_events": {**_keep("planned_event_id", "committee_id", "semester", "event_date", "kind",
                                "expected_attendance", "updated_at", "start_time", "end_time", "source"),
-                       "title": TITLE, "suggestion_key": TITLE, "estimated_cost": COST, "fixed_cost": COST,
+                       "title": TITLE, "suggestion_key": PLAN_KEY, "estimated_cost": COST, "fixed_cost": COST,
                        "per_head_cost": COST, "note": BLANK, "location": BLANK, "updated_by": ACTOR},
     "budget_requests": {**_keep("request_id", "committee_id", "semester", "requested_at"),
                         "amount": COST, "reason": NOTE, "requested_by": ACTOR},
@@ -449,7 +451,9 @@ class Scrambler:
                 value = NOTE_TEXT if _text(value) else value
             elif what == COST:
                 value = self.moved(Decimal(value.text), ("plan", getattr(row["committee_id"], "text", "")), None)
-            elif what == TITLE:
+            elif what in (TITLE, PLAN_KEY):
+                if what == PLAN_KEY:
+                    value = plan_details.without_owner(_text(value)) or NULL
                 if self.names_someone(_text(value)):
                     value = f"Event {self._number('title', _text(value)) % 9000 + 1000}"
             out.append(value)

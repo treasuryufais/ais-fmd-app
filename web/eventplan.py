@@ -44,10 +44,12 @@ import pandas as pd
 import apart
 import attendance
 import boot  # noqa: F401
+import clubevents
 import gators
 import identity as who
 import memo
 import rough
+import sentplans
 import statements
 from ais_fmd.auth import Identity
 from ais_fmd.config import vp_committees
@@ -55,7 +57,7 @@ from ais_fmd.config.categories import committee_name
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import budgets as budget_domain
 from ais_fmd.domain import committee_plan as plan
-from ais_fmd.domain import event_explain, event_ideas, game_schedule, plan_costs, vp_metrics
+from ais_fmd.domain import event_explain, event_ideas, game_schedule, plan_costs, plan_details, vp_metrics
 from ais_fmd.domain import event_recommender as recommender
 from ais_fmd.domain.money import format_currency
 from ais_fmd.domain.terms import date_range_for_semester, ordered_semesters
@@ -68,14 +70,14 @@ MOST_UNDO = 900             # characters of JSON; a bigger undo is not kept (the
 DEFAULT_SHARE = recommender.DEFAULT_BUDGET_SHARE
 SPANS = (("month", "Month"), ("semester", "Semester"), ("week", "Week"))
 CAMPUS = ZoneInfo("America/New_York")
-PLANNED, SUGGESTED, SUGGESTED_OVER, CLUB = "planned", "suggested", "suggested_over_budget", "club"
+PLANNED, SUGGESTED, SUGGESTED_OVER, CLUB, SENT = "planned", "suggested", "suggested_over_budget", "club", "sent"
 SPORTS_KEY = "plan_sports"     # which games this person has switched on, kept in their session
-_ORDER = {PLANNED: 0, SUGGESTED: 1, SUGGESTED_OVER: 2, CLUB: 3}
-_LEAD = {PLANNED: "Planned", SUGGESTED: "Suggested", SUGGESTED_OVER: "Suggested, over budget", CLUB: "On the club calendar"}
+_ORDER = {PLANNED: 0, SUGGESTED: 1, SUGGESTED_OVER: 2, CLUB: 3, SENT: 4}
+_LEAD = {PLANNED: "Planned", SUGGESTED: "Suggested", SUGGESTED_OVER: "Suggested, over budget", CLUB: "On the club calendar", SENT: "Another committee's"}
 MOST_PEOPLE, MOST_PER_HEAD, MOST_PLACE = 5000, 1000.0, 120
 ROW_FIELDS = ("event_date", "title", "kind", "estimated_cost", "expected_attendance", "start_time", "end_time",
-              "location", "fixed_cost", "per_head_cost", "source", "suggestion_key", "note", "cost_items")
-_TIME = re.compile(r"^\s*([01]?\d|2[0-3]):([0-5]\d)\s*$")
+              "location", "fixed_cost", "per_head_cost", "source", "suggestion_key", "note", "cost_items", *plan_details.FIELDS)
+_TIME = re.compile(r"^\s*(\d{1,2})(?::([0-5]\d))?\s*(?:([ap])\.?m\.?)?\s*$", re.I)
 
 
 # --- Small words -----------------------------------------------------------------------------
@@ -107,11 +109,18 @@ def text(value) -> str:
 
 
 def clock(typed: str) -> tuple[str | None, bool]:
-    """(normalised 'HH:MM' or None, valid)."""
+    """(normalised 'HH:MM' or None, valid). Takes 18:30, 6:30 PM and 7pm."""
     if not typed.strip():
         return None, True
     match = _TIME.match(typed)
-    return (f"{int(match.group(1)):02d}:{match.group(2)}", True) if match else (None, False)
+    if not match or not (match.group(2) or match.group(3)):
+        return None, False
+    hour, half = int(match.group(1)), (match.group(3) or "").lower()
+    if not (1 <= hour <= 12 if half else hour <= 23):
+        return None, False
+    if half:
+        hour = hour % 12 + (12 if half == "p" else 0)
+    return f"{hour:02d}:{match.group(2) or '00'}", True
 
 
 def _clock12(typed: str | None) -> str | None:
@@ -120,6 +129,11 @@ def _clock12(typed: str | None) -> str | None:
         return None
     hour, minute = int(match.group(1)), int(match.group(2))
     return f"{hour % 12 or 12}:{minute:02d} {'AM' if hour < 12 else 'PM'}"
+
+
+def _short12(typed: str | None) -> str:
+    """ "19:00" -> "7 PM", for a calendar's narrow days."""
+    return (_clock12(typed) or "").replace(":00 ", " ")
 
 
 # --- What a suggestion knows about itself ------------------------------------------------------
@@ -380,6 +394,7 @@ class Book:
     fit: object = None
     club: pd.DataFrame = field(default_factory=pd.DataFrame)
     games: pd.DataFrame = field(default_factory=pd.DataFrame)
+    sent: list = field(default_factory=list)             # what other committees sent to the calendar (sentplans.py)
     schedule: gators.Schedule = field(default_factory=gators.Schedule)     # every sport's games inside the semester
     sports: tuple[str, ...] = gators.USUAL               # which of them this person has switched on
     ideas: list[str] = field(default_factory=list)
@@ -474,6 +489,7 @@ def stamp(row: dict | None) -> str:
         return ""
     said = {k: row.get(k) for k in ROW_FIELDS} | {"event_date": text(row.get("event_date"))[:10]}
     # A whole number reads as 20 or 20.0 by what the other rows hold.
+    said |= plan_details.clean(row)
     said |= {k: float(said[k] or 0) for k in ("estimated_cost", "expected_attendance", "fixed_cost", "per_head_cost")}
     return hashlib.sha256(json.dumps(said, default=str, sort_keys=True).encode()).hexdigest()[:16]
 
@@ -536,6 +552,10 @@ def open_book(identity: Identity, asked: Asked, session: dict | None = None, tod
         inside = days.map(lambda d: d is not None and not pd.isna(d) and book.window[0] <= d <= book.window[1])
         book.club = all_events[inside].copy()
         book.club["day"] = days[book.club.index]
+
+    # Read again with the plan, above: another committee may have just sent something.
+    book.sent = [s for s in sentplans.load(all_events, semester)
+                 if s.committee_id != committee_id and book.window[0] <= s.day <= book.window[1]]
 
     def position(name: str) -> tuple[float, float, float]:
         """The committee's budget for a semester, what it has already spent of it, and what the treasurer set."""
@@ -698,14 +718,19 @@ def _items(book: Book, asked: Asked) -> list[dict]:
             continue
         cost = float(row.get("estimated_cost") or 0)
         said = whole(cost) if cost > 0 else "No cost yet"
-        people = row.get("expected_attendance")
+        people, details = row.get("expected_attendance"), plan_details.clean(row)
         waits = statements.waiting(day.date(), book.today, book.opens)
+        stage = plan_details.stage_of(row)
+        asks = [word for on, word in ((details["room_requested"], "room requested"), (details["marketing_requested"], "marketing requested")) if on]
         items.append({"id": f"p:{int(row['planned_event_id'])}", "day": day.date(), "title": str(row["title"]),
-                      "at": _clock12(text(row.get("start_time"))) or "", "place": text(row.get("location")),
-                      "meta": _meta(said, people), "state": PLANNED, "warn": cost <= 0,
-                      "detail": _detail(said.lower() if cost <= 0 else said, people),
+                      "at": "", "place": " · ".join(t for t in (text(row.get("location")), f"~{int(people)} people" if people else "") if t),
+                      "meta": ", ".join(t for t in (_short12(text(row.get("start_time"))), said) if t), "state": PLANNED, "warn": False,
+                      "stage": stage, "owner": details["owner"], "room": details["room_requested"], "marketing": details["marketing_requested"],
+                      "detail": ", ".join([_detail(said.lower() if cost <= 0 else said, people), *asks,
+                                           *([f"owner {details['owner']}"] if details["owner"] else [])]),
                       "waiting": statements.WAITING if waits else "",
-                      "tip": f"Planned: {row['title']}. " + (f"{statements.WAITING_LONG} " if waits else "") + "Drag to move, click to edit."})
+                      "tip": f"{plan_details.STAGES[stage]}: {row['title']}. " + (f"{statements.WAITING_LONG} " if waits else "")
+                             + ("Drag to move, click to edit." if book.scope.can_edit else "Click to view.")})
     for rec in book.recs if asked.suggest else []:
         nocost = no_cost(rec)
         said = "No cost yet" if nocost else whole(rec.estimated_cost)
@@ -723,6 +748,11 @@ def _items(book: Book, asked: Asked) -> list[dict]:
                       "at": _clock12(starts) or "", "place": text(getattr(event, "location", "")),
                       "meta": _clock12(starts) or starts, "state": CLUB, "warn": False, "detail": "",
                       "tip": f"On the club calendar: {event.title}." + (" Click to add costs." if book.scope.can_edit else "")})
+    for s in book.sent:
+        whose = committees().get(s.committee_id) or committee_name(s.committee_id)
+        items.append({"id": f"x:{s.id}", "day": s.day, "title": s.title, "at": "", "place": s.place, "meta": ", ".join(t for t in (_short12(s.start), whose) if t),
+                      "state": SENT, "warn": False, "detail": "", "tip": f"{whose}: {s.title}. {s.status}.",
+                      "href": clubevents.Asked(semester=book.semester, month=f"{s.day:%Y-%m}", plan=s.id).href()})
     return items
 
 
@@ -733,20 +763,20 @@ def _chip(item: dict, book: Book, asked: Asked) -> dict:
     keys = {PLANNED: " Enter to edit. Alt plus arrow keys move it." if editable else " Enter to view.",
             SUGGESTED: " Enter or plus opens it filled in, ready to add." if editable else " Enter to view.",
             SUGGESTED_OVER: " Enter or plus opens it filled in, ready to add." if editable else " Enter to view.",
-            CLUB: " Enter to add costs." if editable else " Enter to view."}[state]
-    href = asked.href(open=item["id"], step="", addall=False)
+            CLUB: " Enter to add costs." if editable else " Enter to view.", SENT: " Enter to see it in Events."}[state]
+    href = item.get("href") or asked.href(open=item["id"], step="", addall=False)
     return {
         "id": item["id"], "state": state, "title": item["title"], "meta": item["meta"], "warn": item["warn"],
-        "waiting": item.get("waiting", ""),
+        "waiting": item.get("waiting", ""), "away": state == SENT,
+        "stage": item.get("stage", ""), "owner": item.get("owner", ""), "room": item.get("room", False), "marketing": item.get("marketing", False),
         # The semester's chips show the title only, so the rest is in the tooltip there.
         "tip": item["tip"] + (f" ({item['detail'] or item['meta']})" if asked.span == "semester" and (item["detail"] or item["meta"]).strip() else ""),
         # A club event's own line is its time, so the wider line does not say the time again.
         "more": " · ".join(bit for bit in (item["at"] if item["at"] != item["meta"] else "", item["place"]) if bit),
-        "says": f"{_LEAD[state]}: {', '.join(bits)}.{keys}", "href": href,
-        "draggable": editable and state != CLUB,
+        "says": f"{plan_details.STAGES[item['stage']] if state == PLANNED else _LEAD[state]}: {', '.join(bits)}.{keys}", "href": href,
+        "draggable": editable and state not in (CLUB, SENT),
         # The + on a suggestion opens it filled in, ready to change before it is added.
         "pick": href if editable and state in (SUGGESTED, SUGGESTED_OVER) else "",
-        "committee": book.committee_id if state == PLANNED else None,
     }
 
 
@@ -858,6 +888,7 @@ def _calendar(book: Book, asked: Asked) -> tuple[dict, Asked]:
         "earlier": earlier, "later": later, "today": today, "step": "week" if span == "week" else "month",
         "says": says + (": drag a chip to move it, or use the arrow keys to move between days and Alt plus arrow to move an event"
                         if scope.can_edit else ""),
+        "club": any(i["state"] in (CLUB, SENT) for i in items),
         "low": low.isoformat(), "high": high.isoformat(), "sports": _switches(book, asked),
         "suggest": {"on": asked.suggest, "count": len(book.recs),
                     "href": asked.href(suggest=not asked.suggest, open="", addall=False) if book.recs or asked.suggest else ""},
@@ -876,17 +907,28 @@ def _last_change(book: Book) -> str:
     return f"Last changed by {name}" + (f" on {fmt(when.tz_convert(CAMPUS).date())}" if pd.notna(when) else "") + "."
 
 
+def owners(book: Book) -> list[str]:
+    """The names already given to this plan's events, to pick from."""
+    return sorted({name for r in book.rows if (name := plan_details.clean(r)["owner"])}, key=str.lower)
+
+
 def _plan_list(book: Book, asked: Asked) -> dict:
     rows = []
     for row in sorted(book.rows, key=lambda r: (text(r.get("event_date")) or "9999", str(r["title"]))):
         day = pd.to_datetime(row.get("event_date"), errors="coerce")
-        cost = float(row.get("estimated_cost") or 0)
+        cost, details, stage = float(row.get("estimated_cost") or 0), plan_details.clean(row), plan_details.stage_of(row)
         rows.append({
+            "owner": details["owner"], "stage": stage, "stage_name": plan_details.STAGES[stage],
+            "room": details["room_requested"], "marketing": details["marketing_requested"],
+            "on_club": plan_costs.club_event_id(row.get("suggestion_key")) is not None,
+            "can_send": book.scope.can_edit and stage == plan_details.IDEA and pd.notna(day), "pid": int(row["planned_event_id"]),
             "id": str(int(row["planned_event_id"])), "title": str(row["title"]), "origin": ("from the club calendar" if plan_costs.club_event_id(row.get("suggestion_key"))
                                                   else "from suggestions" if row.get("source") == "suggested" else ""),
             "itemized": plural(len(row.get("cost_items") or []), "item") if row.get("cost_items") else "",
             "day": fmt(day.date()) if pd.notna(day) else "Not dated yet",
             "waiting": statements.WAITING if pd.notna(day) and statements.waiting(day.date(), book.today, book.opens) else "",
+            "at": " to ".join(t for t in (_clock12(text(row.get(k))) for k in ("start_time", "end_time")) if t),
+            "place": text(row.get("location")), "note": text(row.get("note")),
             "people": f"{int(row['expected_attendance']):,}" if row.get("expected_attendance") else "",
             "cost": format_currency(cost) if cost > 0 else "",
             "apart": apart.of(row, book.committee_id) is not None,
@@ -896,7 +938,7 @@ def _plan_list(book: Book, asked: Asked) -> dict:
     away = sum(float(r.get("estimated_cost") or 0) for r in book.rows if apart.of(r, book.committee_id))
     return {
         "own": format_currency(book.planned_cost - away), "away": format_currency(away) if away else "",
-        "count": plural(len(book.rows), "event"), "total": format_currency(book.planned_cost), "rows": rows,
+        "can_send": any(r["can_send"] for r in rows), "owners": owners(book), "count": plural(len(book.rows), "event"), "total": format_currency(book.planned_cost), "rows": rows,
         "missing": f"{plural(missing, 'event')} {'has' if missing == 1 else 'have'} no cost yet, so this total is low." if missing else "",
         "new": asked.href(open="new", step="", addall=False) if book.scope.can_edit else "",
         "people": sum(int(r.get("expected_attendance") or 0) for r in book.rows),
@@ -939,8 +981,8 @@ def _row(kind: str, group: list, asked: Asked) -> dict:
     last = past[0][1] if past else 0.0
     # No charge linked is not the same as free: nobody may have matched it yet.
     if average:
-        cost = f"Average {whole(average)}"
-        also = f"Last {whole(last)}" if last > 0 else "Last: none linked"
+        cost = f"Last {whole(last)}" if last > 0 else "Last: none linked"
+        also = f"Average {whole(average)}"
     else:
         cost, also = "No charges linked", "" if no_cost(lead) else f"Usually about {whole(lead.estimated_cost)}"
     more = len(group) - 1
@@ -1124,7 +1166,7 @@ def editor(book: Book, asked: Asked, typed: dict | None = None) -> dict | None:
     ref = f"p:{int(row['planned_event_id'])}" if row is not None else asked.open
     out = {"mode": mode, "ref": ref, "heading": titles[mode], "locked": locked, "missing": False, "suggestion": "", "club": "",
            "low": book.window[0].isoformat(), "high": book.window[1].isoformat(), "asking": False, "no_date": False, "seen": stamp(row),
-           "label": "Save changes" if mode == "planned" else "Add to plan"}
+           "label": "Save event" if mode == "planned" else "Add to plan", "owners": owners(book), "most_owner": plan_details.MAX_OWNER}
     if ((mode == "planned" and row is None) or (mode == "suggested" and rec is None) or (mode == "club" and club is None)
             or (mode == "game" and game is None) or (mode in ("new", "game") and locked)):
         return out | {"missing": True}
@@ -1177,8 +1219,13 @@ def editor(book: Book, asked: Asked, typed: dict | None = None) -> dict | None:
                 "start": "", "end": "", "place": "", "people": 0, "cost": 0.0, "items": [], "note": ""}
     out["no_date"] = base["day"] is None
     day = base["day"] if base["day"] and book.in_window(base["day"]) else book.window[0]
-    values = {"title": base["title"], "day": day.isoformat(), "start": base["start"], "end": base["end"], "place": base["place"],
-              "people": str(base["people"]), "rough": f"{base['cost']:.2f}", "note": base["note"]}
+    made_from = row.get("suggestion_key") if row is not None else plan_costs.club_key(int(club["event_id"])) if club is not None else None
+    details = plan_details.clean(row) | {"stage": plan_details.stage_of({"suggestion_key": made_from, "stage": (row or {}).get("stage")})}
+    # What is on the club calendar already is not an idea.
+    out["stages"] = [(k, v) for k, v in plan_details.STAGES.items() if k != plan_details.IDEA or plan_costs.club_event_id(made_from) is None]
+    values = {"owner": details["owner"], "stage": details["stage"], "room": "1" if details["room_requested"] else "",
+              "marketing": "1" if details["marketing_requested"] else "", "title": base["title"], "day": day.isoformat(), "start": base["start"], "end": base["end"], "place": base["place"],
+              "people": str(base["people"] or ""), "rough": f"{base['cost']:.2f}" if base["cost"] else "", "note": base["note"]}
     lines = [{"name": i["name"], "each": f"{i['each']:.2f}", "count": str(i["count"])} for i in plan_costs.clean_items(base["items"])]
     if typed:
         values |= {k: str(v) for k, v in typed.items() if k in values}

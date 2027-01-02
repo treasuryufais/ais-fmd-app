@@ -13,7 +13,7 @@ import schedulebook
 from ais_fmd.config.categories import committee_name
 from ais_fmd.data import repositories as repo
 from ais_fmd.domain import events as events_domain
-from ais_fmd.domain import plan_costs
+from ais_fmd.domain import plan_costs, plan_details
 
 from .conftest import OTHER_COMMITTEE, OWN_COMMITTEE
 from .test_event_plan import _a_fixed_today, _sample_again, history  # noqa: F401 - fixtures
@@ -57,6 +57,11 @@ def term(monkeypatch):
 
     monkeypatch.setattr(repo, "load_events", lambda term_id=None: events)
     monkeypatch.setattr(repo, "load_planned_events", load)
+    monkeypatch.setattr(repo, "load_shared_plans", lambda semester=None: plan_details.shared(pd.DataFrame([
+        _idea("2026-11-12", "Their trivia", OTHER_COMMITTEE, planned_event_id=9, stage="final", owner="Ana", note="Their note",
+              estimated_cost=640, expected_attendance=77, location="Hub", start_time="18:00"),
+        _idea("2026-11-04", "Their secret dinner", OTHER_COMMITTEE, planned_event_id=8, stage="idea"),
+        _idea("2026-11-05", "My own, sent", planned_event_id=7, stage="final")])))
     return asked
 
 
@@ -101,6 +106,10 @@ def test_a_vps_copy_has_their_own_plan_and_the_club_calendar(visit, term):
     rows = _rows(visit("vp").get(SHEET).content)
     assert "Movie Night" in rows and "Case Night" in rows and "Their secret dinner" not in rows
     assert term == [(OWN_COMMITTEE,)] and rows["Case Night"]["Committee"] == committee_name(OTHER_COMMITTEE)
+    sent = rows["Their trivia"]
+    assert (sent["Progress"], sent["Location"], sent["Start Time"], sent["Committee"]) == ("Finalized", "Hub", "6:00 PM", committee_name(OTHER_COMMITTEE))
+    assert not any(sent[kept] for kept in ("Owner", "Notes", "Estimated Cost", "Attendance Estimate")), "what stays with that committee"
+    assert "My own, sent" not in rows, "their own comes from their own plan"
 
 
 def test_a_member_gets_the_club_calendar_without_any_plan(visit, term):
